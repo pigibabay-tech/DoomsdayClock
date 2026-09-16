@@ -1,0 +1,1785 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#ff2a4b">
+  <meta name="description" content="Интерактивный расчет Часов Судного Дня на основе анализа мировых новостей и угроз цивилизации.">
+  <title>Часы Судного Дня // Doomsday Clock Live</title>
+  <link rel="manifest" href="./manifest.json">
+  <style>
+    :root {
+      --bg-dark: #090c10;
+      --bg-card: #111620;
+      --bg-card-hover: #161c28;
+      --border-color: #212936;
+      --text-main: #e6edf3;
+      --text-muted: #8b949e;
+      --accent-red: #ff334b;
+      --accent-red-glow: rgba(255, 51, 75, 0.35);
+      --accent-orange: #ff9800;
+      --accent-yellow: #f5c518;
+      --accent-green: #00e676;
+      --accent-cyan: #00d2ff;
+      --font-mono: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: var(--font-sans);
+      line-height: 1.5;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+      background-image: 
+        radial-gradient(circle at 50% 10%, rgba(255, 51, 75, 0.08) 0%, transparent 50%),
+        linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+      background-size: 100% 100%, 30px 30px, 30px 30px;
+    }
+
+    /* Header */
+    header {
+      background: rgba(17, 22, 32, 0.85);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border-color);
+      padding: 12px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .header-logo { display: flex; align-items: center; gap: 12px; }
+
+    .logo-pulse {
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--accent-red);
+      box-shadow: 0 0 12px var(--accent-red);
+      animation: pulse 1.6s infinite ease-in-out;
+    }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(0.9); opacity: 0.7; }
+      50% { transform: scale(1.25); opacity: 1; box-shadow: 0 0 20px var(--accent-red); }
+    }
+
+    .header-title {
+      font-family: var(--font-mono);
+      font-size: 1.1rem;
+      font-weight: 700;
+      letter-spacing: 1.5px;
+      color: var(--text-main);
+      text-transform: uppercase;
+    }
+
+    .header-sub {
+      font-size: 0.75rem;
+      color: var(--accent-red);
+      letter-spacing: 1px;
+    }
+
+    .header-actions { display: flex; gap: 10px; align-items: center; }
+
+    .btn {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      padding: 7px 14px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.2s ease;
+      user-select: none;
+    }
+
+    .btn:hover {
+      background: var(--bg-card-hover);
+      border-color: var(--text-muted);
+    }
+
+    .btn-primary {
+      background: rgba(255, 51, 75, 0.15);
+      border-color: var(--accent-red);
+      color: #ff8595;
+    }
+
+    .btn-primary:hover {
+      background: rgba(255, 51, 75, 0.3);
+      box-shadow: 0 0 10px var(--accent-red-glow);
+    }
+
+    .btn-cyan {
+      background: rgba(0, 210, 255, 0.12);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    .btn-cyan:hover { background: rgba(0, 210, 255, 0.25); }
+
+    /* Main Container */
+    main {
+      max-width: 1380px;
+      margin: 0 auto;
+      padding: 24px 20px;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+      flex: 1;
+    }
+
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: 1fr 1.25fr;
+      gap: 24px;
+    }
+
+    @media (max-width: 950px) {
+      .telemetry-grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      padding: 22px;
+      position: relative;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    }
+
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 18px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+      padding-bottom: 10px;
+    }
+
+    .card-title {
+      font-family: var(--font-mono);
+      font-size: 0.95rem;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Clock Card */
+    .clock-display-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+    }
+
+    .clock-canvas-container {
+      position: relative;
+      width: 280px;
+      height: 280px;
+    }
+
+    #clockCanvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .digital-readout { text-align: center; }
+
+    .digital-time {
+      font-family: var(--font-mono);
+      font-size: 3rem;
+      font-weight: 800;
+      color: var(--accent-red);
+      text-shadow: 0 0 20px var(--accent-red-glow);
+      letter-spacing: 3px;
+      line-height: 1;
+    }
+
+    .digital-seconds {
+      font-size: 1.15rem;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      color: var(--text-main);
+      margin-top: 6px;
+      letter-spacing: 1px;
+    }
+
+    .status-badge-container {
+      display: flex;
+      gap: 12px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .defcon-badge {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      font-weight: 700;
+      padding: 4px 12px;
+      border-radius: 4px;
+      background: #331015;
+      border: 1px solid var(--accent-red);
+      color: var(--accent-red);
+      letter-spacing: 1px;
+    }
+
+    .level-badge {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      padding: 4px 12px;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+    }
+
+    .clock-meta-info {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      text-align: center;
+      margin-top: 8px;
+      border-top: 1px dashed var(--border-color);
+      padding-top: 10px;
+      width: 100%;
+    }
+
+    /* Telemetry Vectors */
+    .vectors-list {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .vector-item {
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+
+    .vector-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+
+    .vector-name {
+      font-size: 0.88rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .vector-stat {
+      font-family: var(--font-mono);
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    .vector-delta {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      font-weight: bold;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    .delta-pos {
+      background: rgba(255, 51, 75, 0.15);
+      color: var(--accent-red);
+    }
+
+    .delta-neg {
+      background: rgba(0, 230, 118, 0.15);
+      color: var(--accent-green);
+    }
+
+    .progress-bar-wrap {
+      width: 100%;
+      height: 7px;
+      background: rgba(255, 255, 255, 0.07);
+      border-radius: 4px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      border-radius: 4px;
+      transition: width 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Scenarios */
+    .scenarios-box {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px solid var(--border-color);
+    }
+
+    .scenarios-title {
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+
+    .scenario-buttons {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .btn-scenario {
+      font-size: 0.76rem;
+      padding: 5px 10px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border-color);
+      border-radius: 5px;
+      color: var(--text-main);
+      cursor: pointer;
+      font-family: var(--font-mono);
+      transition: all 0.2s ease;
+    }
+
+    .btn-scenario:hover {
+      background: rgba(255, 255, 255, 0.1);
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    /* News Section */
+    .news-section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 14px;
+      margin-bottom: 16px;
+    }
+
+    .news-filters { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    .filter-chip {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      color: var(--text-muted);
+      padding: 5px 12px;
+      border-radius: 20px;
+      font-size: 0.8rem;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      transition: all 0.2s ease;
+    }
+
+    .filter-chip.active, .filter-chip:hover {
+      background: rgba(255, 255, 255, 0.1);
+      color: var(--text-main);
+      border-color: var(--text-muted);
+    }
+
+    .filter-chip.active {
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    .news-controls-right { display: flex; gap: 8px; align-items: center; }
+
+    /* Custom News Input */
+    .custom-input-box {
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px dashed var(--border-color);
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 16px;
+      display: none;
+    }
+
+    .custom-input-box.open {
+      display: block;
+      animation: fadeIn 0.3s ease;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .custom-input-form { display: flex; flex-direction: column; gap: 10px; }
+
+    .input-field {
+      background: #0d1117;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      color: var(--text-main);
+      padding: 8px 12px;
+      font-size: 0.9rem;
+      width: 100%;
+      font-family: var(--font-sans);
+    }
+
+    .input-field:focus { outline: none; border-color: var(--accent-cyan); }
+
+    .form-row { display: flex; gap: 10px; flex-wrap: wrap; }
+
+    .select-field {
+      background: #0d1117;
+      border: 1px solid var(--border-color);
+      border-radius: 6px;
+      color: var(--text-main);
+      padding: 8px 12px;
+      font-size: 0.85rem;
+      font-family: var(--font-mono);
+    }
+
+    /* News Cards */
+    .news-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      max-height: 540px;
+      overflow-y: auto;
+      padding-right: 6px;
+    }
+
+    .news-list::-webkit-scrollbar { width: 6px; }
+    .news-list::-webkit-scrollbar-thumb {
+      background: var(--border-color);
+      border-radius: 3px;
+    }
+
+    .news-card {
+      background: rgba(255, 255, 255, 0.02);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      padding: 14px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 16px;
+      transition: all 0.2s ease;
+    }
+
+    .news-card:hover {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.15);
+      transform: translateX(2px);
+    }
+
+    .news-card-content { flex: 1; }
+
+    .news-card-title {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text-main);
+      margin-bottom: 6px;
+      line-height: 1.4;
+    }
+
+    .news-card-meta {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      flex-wrap: wrap;
+    }
+
+    .category-badge {
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      font-size: 0.72rem;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+    }
+
+    .cat-nuclear { background: rgba(255, 51, 75, 0.18); color: #ff6677; border: 1px solid rgba(255, 51, 75, 0.4); }
+    .cat-conflict { background: rgba(255, 152, 0, 0.18); color: #ffb74d; border: 1px solid rgba(255, 152, 0, 0.4); }
+    .cat-climate { background: rgba(0, 230, 118, 0.18); color: #69f0ae; border: 1px solid rgba(0, 230, 118, 0.4); }
+    .cat-technology { background: rgba(0, 210, 255, 0.18); color: #80d8ff; border: 1px solid rgba(0, 210, 255, 0.4); }
+    .cat-biology { background: rgba(224, 64, 251, 0.18); color: #ea80fc; border: 1px solid rgba(224, 64, 251, 0.4); }
+
+    .news-card-impact { text-align: right; min-width: 90px; }
+    .impact-val { font-family: var(--font-mono); font-weight: 700; font-size: 0.88rem; }
+    .impact-desc { font-size: 0.7rem; color: var(--text-muted); font-family: var(--font-mono); }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(4px);
+      display: none;
+      justify-content: center;
+      align-items: center;
+      z-index: 1000;
+      padding: 20px;
+    }
+
+    .modal-backdrop.open { display: flex; }
+
+    .modal-dialog {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      max-width: 680px;
+      width: 100%;
+      max-height: 85vh;
+      overflow-y: auto;
+      padding: 24px;
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6);
+    }
+
+    .modal-dialog h3 {
+      font-family: var(--font-mono);
+      font-size: 1.1rem;
+      color: var(--accent-red);
+      margin-bottom: 14px;
+    }
+
+    .modal-dialog p {
+      font-size: 0.9rem;
+      color: var(--text-main);
+      margin-bottom: 12px;
+    }
+
+    .modal-dialog ul {
+      margin-left: 20px;
+      margin-bottom: 14px;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+    }
+
+    .modal-dialog li { margin-bottom: 6px; }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border-color);
+      padding: 16px 24px;
+      background: rgba(17, 22, 32, 0.6);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .footer-links { display: flex; gap: 16px; }
+    .footer-links a { color: var(--text-muted); text-decoration: none; }
+    .footer-links a:hover { color: var(--accent-cyan); }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      color: var(--text-main);
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      box-shadow: 0 4px 18px rgba(0,0,0,0.5);
+      z-index: 2000;
+      opacity: 0;
+      transform: translateY(10px);
+      transition: all 0.3s ease;
+      pointer-events: none;
+    }
+
+    #toast.show { opacity: 1; transform: translateY(0); }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="header-logo">
+      <div class="logo-pulse"></div>
+      <div>
+        <div class="header-title">ЧАСЫ СУДНОГО ДНЯ</div>
+        <div class="header-sub">DOOMSDAY CLOCK // МОНИТОРИНГ УГРОЗ ЦИВИЛИЗАЦИИ</div>
+      </div>
+    </div>
+    <div class="header-actions">
+      <button class="btn" id="audioBtn" title="Включить/выключить звук">
+        <span id="audioIcon">🔇</span> Звук
+      </button>
+      <button class="btn btn-cyan" id="installBtn" style="display:none;" title="Установить ярлык на экран">
+        📥 Установить ярлык
+      </button>
+      <button class="btn" id="methodologyBtn">
+        ℹ️ Методология
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <div class="telemetry-grid">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <span>⏱️</span> ТАКТИЧЕСКИЙ ЦИФЕРБЛАТ
+          </div>
+          <div id="liveNetBadge" style="font-family: var(--font-mono); font-size: 0.72rem; color: var(--accent-green);">
+            ● АКТИВНО
+          </div>
+        </div>
+
+        <div class="clock-display-wrap">
+          <div class="clock-canvas-container">
+            <canvas id="clockCanvas" width="560" height="560"></canvas>
+          </div>
+
+          <div class="digital-readout">
+            <div class="digital-time" id="digitalClockTime">23:58:30</div>
+            <div class="digital-seconds" id="digitalSeconds">90 СЕКУНД ДО ПОЛУНОЧИ</div>
+          </div>
+
+          <div class="status-badge-container">
+            <div class="defcon-badge" id="defconBadge">DEFCON 2</div>
+            <div class="level-badge" id="threatLevelBadge">КРИТИЧЕСКИЙ УРОВЕНЬ</div>
+          </div>
+
+          <div class="clock-meta-info" id="clockDeltaMeta">
+            Официальный базис Bulletin: 90 сек. | Расчетный сдвиг: 0.0 сек.
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">
+            <span>📡</span> ТЕЛЕМЕТРИЯ 5 ВЕКТОРОВ УГРОЗ
+          </div>
+          <div style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-muted);" id="vectorLastUpdate">
+            Обновлено: только что
+          </div>
+        </div>
+
+        <div class="vectors-list" id="vectorsContainer"></div>
+
+        <div class="scenarios-box">
+          <div class="scenarios-title">🧪 СИМУЛЯТОР ГЛОБАЛЬНЫХ СЦЕНАРИЕВ</div>
+          <div class="scenario-buttons">
+            <button class="btn-scenario" data-scenario="caribbean">🚀 Карибский кризис 2.0 (25с)</button>
+            <button class="btn-scenario" data-scenario="cyberai">🤖 Киберколлапс & Неконтролируемый ИИ (45с)</button>
+            <button class="btn-scenario" data-scenario="climate">🌊 Коллапс ледников и засуха (60с)</button>
+            <button class="btn-scenario" data-scenario="peace">🕊️ Глобальный мирный договор (190с)</button>
+            <button class="btn-scenario" data-scenario="reset">🔄 Сброс к официальному (90с)</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="news-section-header">
+        <div>
+          <div class="card-title" style="margin-bottom: 4px;">
+            <span>🌐</span> МИРОВОЙ НОВОСТНОЙ ПОТОК И АНАЛИЗ УГРОЗ
+          </div>
+          <div style="font-size: 0.78rem; color: var(--text-muted);">
+            Автоматическая семантическая оценка эскалации и деэскалации на основе ключевых маркеров
+          </div>
+        </div>
+
+        <div class="news-controls-right">
+          <button class="btn btn-primary" id="syncNewsBtn" title="Получить свежие мировые новости онлайн">
+            🔄 Загрузить новости онлайн
+          </button>
+          <button class="btn" id="toggleCustomInputBtn" title="Добавить свою новость или текст для анализа">
+            ✍️ Свой инцидент
+          </button>
+        </div>
+      </div>
+
+      <div class="custom-input-box" id="customInputBox">
+        <form class="custom-input-form" id="customNewsForm">
+          <input type="text" class="input-field" id="customTitle" placeholder="Введите заголовок события или мировой новости..." required>
+          <div class="form-row">
+            <select class="select-field" id="customCategory">
+              <option value="auto">Автоопределение категории</option>
+              <option value="nuclear">Ядерная угроза и ОМП</option>
+              <option value="conflict">Геополитика и Войны</option>
+              <option value="climate">Климат и Экология</option>
+              <option value="technology">ИИ и Кибервойны</option>
+              <option value="biology">Биобезопасность</option>
+            </select>
+            <input type="text" class="input-field" id="customSummary" style="flex: 2;" placeholder="Краткое описание / подробности (необязательно)">
+            <button type="submit" class="btn btn-primary">
+              ⚡ Интерполировать угрозу
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+        <div class="news-filters">
+          <div class="filter-chip active" data-filter="all">Все категории (<span id="countAll">0</span>)</div>
+          <div class="filter-chip" data-filter="nuclear">Ядерные (<span id="countNuclear">0</span>)</div>
+          <div class="filter-chip" data-filter="conflict">Конфликты (<span id="countConflict">0</span>)</div>
+          <div class="filter-chip" data-filter="climate">Климат (<span id="countClimate">0</span>)</div>
+          <div class="filter-chip" data-filter="technology">ИИ & Кибер (<span id="countTechnology">0</span>)</div>
+          <div class="filter-chip" data-filter="biology">Био (<span id="countBiology">0</span>)</div>
+        </div>
+        <div style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-muted);" id="feedStatus">
+          Источник: оперативная база
+        </div>
+      </div>
+
+      <div class="news-list" id="newsContainer"></div>
+    </div>
+  </main>
+
+  <div class="modal-backdrop" id="methodologyModal">
+    <div class="modal-dialog">
+      <h3>О МЕТОДОЛОГИИ ЧАСОВ СУДНОГО ДНЯ</h3>
+      <p>
+        <strong>Часы Судного дня (Doomsday Clock)</strong> — проект журнала <em>Bulletin of the Atomic Scientists</em>, учрежденный в 1947 году создателями первой американской атомной бомбы. Полночь символизирует катастрофический цивилизационный коллапс.
+      </p>
+      <p>
+        <strong>Как работает онлайн-программа:</strong>
+      </p>
+      <ul>
+        <li><strong>5 ключевых векторов угроз:</strong> Мониторинг ядерного потенциала, геополитических войн, климатического кризиса, разрушительного ИИ и биологических угроз.</li>
+        <li><strong>Семантическая интерполяция:</strong> Каждая мировая новость оценивается по факторам эскалации (+угроза, двигает стрелку к полуночи) и деэскалации (-угроза, например пакты о разоружении, экологические прорывы — отодвигает стрелку назад).</li>
+        <li><strong>Нелинейная функция насыщения:</strong> Смещение рассчитывается через гиперболический тангенс (tanh), исключая аномальные скачки и сохраняя устойчивость модели.</li>
+        <li><strong>Официальный базис:</strong> Базовое положение установлено на <strong>90 секунд до полуночи</strong> (23:58:30).</li>
+      </ul>
+      <p style="font-size: 0.8rem; color: var(--text-muted); border-top: 1px solid var(--border-color); padding-top: 10px;">
+        Программа оптимизирована для работы в любом браузере, поддерживает офлайн-режим (PWA), установку ярлыка на рабочий стол ПК и смартфоны.
+      </p>
+      <div style="text-align: right; margin-top: 16px;">
+        <button class="btn btn-primary" id="closeMethodologyBtn">Понятно</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast">Уведомление</div>
+
+  <footer>
+    <div>Часы Судного Дня // Doomsday Clock Online Monitor &bull; PWA Ready</div>
+    <div class="footer-links">
+      <a href="https://thebulletin.org/doomsday-clock/" target="_blank" rel="noopener">Bulletin of the Atomic Scientists</a>
+      <a href="#" id="openMethodologyLink">Методология расчета</a>
+    </div>
+  </footer>
+
+  <script>
+    const THREAT_CATEGORIES = {
+      nuclear: {
+        id: 'nuclear',
+        name: "Ядерная угроза и ОМП",
+        icon: "☢️",
+        color: "#ff334b",
+        weight: 2.2,
+        escalationKeywords: [
+          "nuclear", "warhead", "icbm", "enrichment", "uranium", "plutonium", "tactical nuke",
+          "atomic", "missile test", "deterrence", "sarmat", "yars", "hypersonic", "proliferation",
+          "ядерн", "боеголовк", "мбр", "обогащени", "уран", "плутони", "тактическ", "полигон",
+          "сдерживани", "сармат", "ярс", "триад", "атомн", "ракета", "баллистическ"
+        ],
+        deescalationKeywords: [
+          "disarmament", "iaea", "non-proliferation", "nuclear treaty", "new start", "inspection",
+          "разоружени", "магатэ", "снв", "нераспространени", "инспекци", "денуклеаризаци"
+        ]
+      },
+      conflict: {
+        id: 'conflict',
+        name: "Геополитические конфликты",
+        icon: "⚔️",
+        color: "#ff9800",
+        weight: 1.7,
+        escalationKeywords: [
+          "war", "invasion", "airstrike", "offensive", "mobilization", "tanks", "drone strike",
+          "casualties", "martial law", "frontline", "escalation", "skirmish", "missile", "combat",
+          "войн", "вторжени", "наступлени", "мобилизаци", "военное положени", "авиаудар", "беспилотник",
+          "дрон", "эскалаци", "обстрел", "фронт", "ракетн", "боевые действия", "нато"
+        ],
+        deescalationKeywords: [
+          "ceasefire", "peace talks", "truce", "peace treaty", "diplomacy", "prisoner exchange",
+          "demilitarized", "negotiations", "перемири", "мирн", "дипломати", "обмен пленными",
+          "демилитаризаци", "переговор", "соглашени"
+        ]
+      },
+      climate: {
+        id: 'climate',
+        name: "Климатический кризис",
+        icon: "🌱",
+        color: "#00e676",
+        weight: 1.4,
+        escalationKeywords: [
+          "climate", "global warming", "heatwave", "glacier melt", "drought", "emissions", "wildfire",
+          "tipping point", "permafrost", "sea level", "acidification", "catastrophe", "antarctica",
+          "климат", "потепление", "рекордная жара", "таяние ледник", "засух", "выброс", "пожар",
+          "мерзлот", "уровень океан", "наводнени", "экологическ", "ледник"
+        ],
+        deescalationKeywords: [
+          "renewable", "emissions cut", "green energy", "reforestation", "climate pact", "paris agreement",
+          "возобновляем", "сокращение выбросов", "зеленая энергетик", "лесовосстановлени", "климатическ пакт"
+        ]
+      },
+      technology: {
+        id: 'technology',
+        name: "ИИ и разрушительные технологии",
+        icon: "🤖",
+        color: "#00d2ff",
+        weight: 1.3,
+        escalationKeywords: [
+          "ai", "artificial intelligence", "superintelligence", "agi", "autonomous weapon", "cyberattack",
+          "grid hack", "deepfake", "zero-day", "malware", "bioweapon", "infrastructure attack",
+          "ии", "искусственный интеллект", "сверхинтеллект", "автономное оружие", "кибератак",
+          "взлом энергосистем", "уязвимост", "боевой робот", "дипфейк"
+        ],
+        deescalationKeywords: [
+          "ai safety", "ai regulation", "cyber treaty", "ethical ai", "tech pact",
+          "безопасность ии", "регулирование ии", "киберпакт", "этичный ии", "мораторий"
+        ]
+      },
+      biology: {
+        id: 'biology',
+        name: "Биобезопасность и пандемии",
+        icon: "☣️",
+        color: "#ea80fc",
+        weight: 1.3,
+        escalationKeywords: [
+          "pandemic", "bird flu", "h5n1", "gain of function", "pathogen", "virus outbreak", "biohazard",
+          "laboratory leak", "contagion", "mutation", "ebola",
+          "пандеми", "птичий грипп", "биологическое оружие", "патоген", "вспышк", "вирус",
+          "лабораторн утечк", "мутаци", "эпидеми"
+        ],
+        deescalationKeywords: [
+          "vaccine", "who treaty", "containment", "cure", "eradication",
+          "вакцин", "пакт воз", "локализаци", "ликвидация эпидеми", "противовирусн"
+        ]
+      }
+    };
+
+    const INITIAL_NEWS = [
+      {
+        id: "ev-1",
+        title: "КНДР провела испытания твердотопливной МБР с гиперзвуковым планирующим блоком",
+        summary: "Пхеньян заявляет об успешном запуске стратегического комплекса нового поколения.",
+        category: "nuclear",
+        date: "2026-09-14",
+        source: "Global Defense Monitor"
+      },
+      {
+        id: "ev-2",
+        title: "Температурный рекорд в Атлантике угрожает коллапсом меридиональной циркуляции (AMOC)",
+        summary: "Океанографы фиксируют ускоренное замедление Гольфстрима и рекордное таяние ледникового щита.",
+        category: "climate",
+        date: "2026-09-12",
+        source: "Earth & Climate Science"
+      },
+      {
+        id: "ev-3",
+        title: "Военные ведомства ведущих держав ускорили внедрение автономных боевых роев БПЛА с элементами ИИ",
+        summary: "Отсутствие международного регулирования автономного летального оружия создает риск мгновенной эскалации.",
+        category: "technology",
+        date: "2026-09-10",
+        source: "Tech Security Review"
+      },
+      {
+        id: "ev-4",
+        title: "В Женеве подписана многосторонняя рамочная конвенция о раннем оповещении зоонозных вспышек",
+        summary: "142 государства согласились на взаимный обмен биометрическими и штаммовыми данными.",
+        category: "biology",
+        date: "2026-09-08",
+        source: "WHO Press"
+      },
+      {
+        id: "ev-5",
+        title: "МАГАТЭ провело внеплановую инспекцию реакторных блоков в зоне конфликта, радиационный фон в норме",
+        summary: "Достигнуто временное локальное соглашение о демилитаризованной зоне вокруг АЭС.",
+        category: "nuclear",
+        date: "2026-09-06",
+        source: "IAEA Bulletin"
+      },
+      {
+        id: "ev-6",
+        title: "Кибератака неизвестного актора вывела из строя подстанции распределительной сети в ряде регионов",
+        summary: "Специалисты отмечают применение уязвимостей нулевого дня против промышленного оборудования SCADA.",
+        category: "technology",
+        date: "2026-09-04",
+        source: "Cyber Intel Hub"
+      },
+      {
+        id: "ev-7",
+        title: "Достигнуто соглашение об обмене пленными и гуманитарных коридорах при посредничестве ООН",
+        summary: "Дипломатический прогресс позволил снизить интенсивность артиллерийских обстрелов на южном участке.",
+        category: "conflict",
+        date: "2026-09-01",
+        source: "UN News"
+      }
+    ];
+
+    const state = {
+      baseSeconds: 90,
+      currentSeconds: 90,
+      calculatedShift: 0,
+      newsList: [...INITIAL_NEWS],
+      currentFilter: 'all',
+      audioEnabled: false,
+      audioCtx: null
+    };
+
+    function initAudio() {
+      if (!state.audioCtx) {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        state.audioCtx = new AudioContext();
+      }
+      if (state.audioCtx.state === 'suspended') {
+        state.audioCtx.resume();
+      }
+    }
+
+    function playTickSound() {
+      if (!state.audioEnabled || !state.audioCtx) return;
+      try {
+        const osc = state.audioCtx.createOscillator();
+        const gain = state.audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(800, state.audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(120, state.audioCtx.currentTime + 0.04);
+        gain.gain.setValueAtTime(0.06, state.audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + 0.04);
+        osc.connect(gain);
+        gain.connect(state.audioCtx.destination);
+        osc.start();
+        osc.stop(state.audioCtx.currentTime + 0.05);
+      } catch (e) {}
+    }
+
+    function playAlertSound() {
+      if (!state.audioEnabled || !state.audioCtx) return;
+      try {
+        const now = state.audioCtx.currentTime;
+        const osc = state.audioCtx.createOscillator();
+        const gain = state.audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(440, now);
+        osc.frequency.setValueAtTime(880, now + 0.1);
+        gain.gain.setValueAtTime(0.08, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+        osc.connect(gain);
+        gain.connect(state.audioCtx.destination);
+        osc.start();
+        osc.stop(now + 0.26);
+      } catch (e) {}
+    }
+
+    function analyzeArticle(title, summary = "") {
+      const fullText = (title + " " + summary).toLowerCase();
+      let bestCategory = null;
+      let maxCatScore = -1;
+      let totalEscalation = 0;
+      let totalDeescalation = 0;
+      const detectedKeywords = [];
+
+      for (const [catKey, cat] of Object.entries(THREAT_CATEGORIES)) {
+        let esc = 0;
+        let de = 0;
+
+        for (const kw of cat.escalationKeywords) {
+          if (fullText.includes(kw)) {
+            esc++;
+            if (!detectedKeywords.includes(kw)) detectedKeywords.push(kw);
+          }
+        }
+
+        for (const kw of cat.deescalationKeywords) {
+          if (fullText.includes(kw)) {
+            de++;
+            if (!detectedKeywords.includes(kw)) detectedKeywords.push("✓ " + kw);
+          }
+        }
+
+        const score = (esc * 1.0 - de * 1.25) * cat.weight;
+        totalEscalation += esc * cat.weight;
+        totalDeescalation += de * cat.weight * 1.25;
+
+        if (Math.abs(score) > maxCatScore) {
+          maxCatScore = Math.abs(score);
+          bestCategory = catKey;
+        }
+      }
+
+      const net = totalEscalation - totalDeescalation;
+      const itemDeltaSec = Math.tanh(net / 3.5) * 3.2;
+
+      return {
+        category: bestCategory || 'conflict',
+        netScore: net,
+        itemDeltaSec: Math.round(itemDeltaSec * 10) / 10,
+        keywords: detectedKeywords.slice(0, 4)
+      };
+    }
+
+    function recomputeClock() {
+      const vectorTotals = {
+        nuclear: { sumDelta: 0, count: 0 },
+        conflict: { sumDelta: 0, count: 0 },
+        climate: { sumDelta: 0, count: 0 },
+        technology: { sumDelta: 0, count: 0 },
+        biology: { sumDelta: 0, count: 0 }
+      };
+
+      let totalRawDelta = 0;
+
+      state.newsList.forEach((item) => {
+        const analysis = analyzeArticle(item.title, item.summary);
+        item.computedCategory = item.category || analysis.category;
+        item.computedDelta = analysis.itemDeltaSec;
+        item.detectedKeywords = analysis.keywords;
+
+        totalRawDelta += item.computedDelta;
+        if (vectorTotals[item.computedCategory]) {
+          vectorTotals[item.computedCategory].sumDelta += item.computedDelta;
+          vectorTotals[item.computedCategory].count++;
+        }
+      });
+
+      const maxRange = totalRawDelta >= 0 ? 65 : 120;
+      const shift = Math.tanh(totalRawDelta / 16) * maxRange;
+      state.calculatedShift = Math.round(shift * 10) / 10;
+
+      state.currentSeconds = Math.max(10, Math.min(600, Math.round(state.baseSeconds - state.calculatedShift)));
+
+      updateUI(vectorTotals);
+    }
+
+    function drawClockCanvas(secondsRemaining) {
+      const canvas = document.getElementById('clockCanvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+      const cx = w / 2;
+      const cy = h / 2;
+      const radius = w * 0.42;
+
+      ctx.clearRect(0, 0, w, h);
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius + 14, 0, Math.PI * 2);
+      ctx.strokeStyle = '#1a2230';
+      ctx.lineWidth = 10;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.fillStyle = '#0a0d14';
+      ctx.fill();
+      ctx.strokeStyle = '#222d3d';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      const startAngle = -Math.PI / 2 - (Math.PI / 6);
+      const endAngle = -Math.PI / 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius - 6, startAngle, endAngle);
+      ctx.strokeStyle = 'rgba(255, 51, 75, 0.4)';
+      ctx.lineWidth = 14;
+      ctx.stroke();
+
+      for (let i = 0; i < 60; i++) {
+        const angle = (i * Math.PI / 30) - Math.PI / 2;
+        const isMajor = i % 5 === 0;
+        const isDangerZone = i >= 50 || i === 0;
+        const len = isMajor ? 16 : 8;
+        const x1 = cx + Math.cos(angle) * (radius - 4);
+        const y1 = cy + Math.sin(angle) * (radius - 4);
+        const x2 = cx + Math.cos(angle) * (radius - 4 - len);
+        const y2 = cy + Math.sin(angle) * (radius - 4 - len);
+
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = isDangerZone 
+          ? (isMajor ? '#ff334b' : 'rgba(255, 51, 75, 0.7)') 
+          : (isMajor ? '#e6edf3' : '#3d485a');
+        ctx.lineWidth = isMajor ? 3.5 : 1.5;
+        ctx.stroke();
+      }
+
+      ctx.font = 'bold 24px monospace';
+      ctx.fillStyle = '#ff334b';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('XII', cx, cy - radius + 40);
+
+      ctx.fillStyle = '#8b949e';
+      ctx.fillText('XI', cx - radius * 0.48, cy - radius * 0.78);
+      ctx.fillText('I', cx + radius * 0.48, cy - radius * 0.78);
+
+      const totalDaySeconds = 24 * 3600 - secondsRemaining;
+      const hrs = Math.floor(totalDaySeconds / 3600) % 12;
+      const mins = Math.floor((totalDaySeconds % 3600) / 60);
+      const secs = totalDaySeconds % 60;
+
+      const hourAngle = ((hrs + mins / 60) * Math.PI / 6) - Math.PI / 2;
+      const minuteAngle = ((mins + secs / 60) * Math.PI / 30) - Math.PI / 2;
+      const secondAngle = (secs * Math.PI / 30) - Math.PI / 2;
+
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(hourAngle) * (radius * 0.52), cy + Math.sin(hourAngle) * (radius * 0.52));
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(minuteAngle) * (radius * 0.78), cy + Math.sin(minuteAngle) * (radius * 0.78));
+      ctx.strokeStyle = '#e6edf3';
+      ctx.lineWidth = 4.5;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      ctx.shadowColor = '#ff334b';
+      ctx.shadowBlur = 14;
+      ctx.beginPath();
+      ctx.moveTo(cx - Math.cos(secondAngle) * 25, cy - Math.sin(secondAngle) * 25);
+      ctx.lineTo(cx + Math.cos(secondAngle) * (radius * 0.88), cy + Math.sin(secondAngle) * (radius * 0.88));
+      ctx.strokeStyle = '#ff334b';
+      ctx.lineWidth = 2.5;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      ctx.beginPath();
+      ctx.arc(cx, cy, 9, 0, Math.PI * 2);
+      ctx.fillStyle = '#ff334b';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    }
+
+    function formatClockTime(secondsRemaining) {
+      const midnightSec = 24 * 3600;
+      const cur = midnightSec - secondsRemaining;
+      const h = Math.floor(cur / 3600);
+      const m = Math.floor((cur % 3600) / 60);
+      const s = cur % 60;
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(h)}:${pad(m)}:${pad(s)}`;
+    }
+
+    function getRussianSecondsWord(n) {
+      const absN = Math.abs(n) % 100;
+      const d = absN % 10;
+      if (absN > 10 && absN < 20) return 'СЕКУНД';
+      if (d > 1 && d < 5) return 'СЕКУНДЫ';
+      if (d === 1) return 'СЕКУНДА';
+      return 'СЕКУНД';
+    }
+
+    function updateUI(vectorTotals) {
+      const timeStr = formatClockTime(state.currentSeconds);
+      document.getElementById('digitalClockTime').textContent = timeStr;
+      
+      const secWord = getRussianSecondsWord(state.currentSeconds);
+      document.getElementById('digitalSeconds').textContent = `${state.currentSeconds} ${secWord} ДО ПОЛУНОЧИ`;
+
+      const defconEl = document.getElementById('defconBadge');
+      const levelEl = document.getElementById('threatLevelBadge');
+      const deltaMetaEl = document.getElementById('clockDeltaMeta');
+
+      let defcon = 5;
+      let levelText = "СТАБИЛЬНЫЙ";
+      let defconBg = "#1b3a2a";
+      let defconColor = "#00e676";
+
+      if (state.currentSeconds <= 30) {
+        defcon = 1;
+        levelText = "КАТАСТРОФИЧЕСКИЙ (КОЛЛАПС)";
+        defconBg = "#4a0f16";
+        defconColor = "#ff334b";
+      } else if (state.currentSeconds <= 60) {
+        defcon = 2;
+        levelText = "КРИТИЧЕСКИЙ (ПРЕДПОРОГОВЫЙ)";
+        defconBg = "#421808";
+        defconColor = "#ff7537";
+      } else if (state.currentSeconds <= 100) {
+        defcon = 3;
+        levelText = "ВЫСОКИЙ (БОЕГОТОВНОСТЬ)";
+        defconBg = "#3d3209";
+        defconColor = "#fad165";
+      } else if (state.currentSeconds <= 200) {
+        defcon = 4;
+        levelText = "ПОВЫШЕННАЯ НАПРЯЖЕННОСТЬ";
+        defconBg = "#13233b";
+        defconColor = "#4a86e8";
+      }
+
+      defconEl.textContent = `DEFCON ${defcon}`;
+      defconEl.style.background = defconBg;
+      defconEl.style.borderColor = defconColor;
+      defconEl.style.color = defconColor;
+
+      levelEl.textContent = levelText;
+      levelEl.style.color = defconColor;
+
+      const shiftPrefix = state.calculatedShift >= 0 ? "+" : "";
+      deltaMetaEl.textContent = `Официальный базис: 90 сек. | Расчетный сдвиг новостей: ${shiftPrefix}${state.calculatedShift} сек.`;
+
+      const container = document.getElementById('vectorsContainer');
+      container.innerHTML = '';
+
+      for (const [key, cat] of Object.entries(THREAT_CATEGORIES)) {
+        const data = vectorTotals ? vectorTotals[key] : { sumDelta: 0, count: 0 };
+        const rawImpact = data ? Math.round(data.sumDelta * 10) / 10 : 0;
+        
+        let percent = Math.min(100, Math.max(10, Math.round(50 + rawImpact * 5)));
+        const deltaSign = rawImpact >= 0 ? `+${rawImpact}с` : `${rawImpact}с`;
+        const deltaClass = rawImpact >= 0 ? 'delta-pos' : 'delta-neg';
+
+        const itemEl = document.createElement('div');
+        itemEl.className = 'vector-item';
+        itemEl.innerHTML = `
+          <div class="vector-header">
+            <div class="vector-name">
+              <span>${cat.icon}</span>
+              <span>${cat.name}</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <span class="vector-delta ${deltaClass}">${deltaSign}</span>
+              <span class="vector-stat">${percent}%</span>
+            </div>
+          </div>
+          <div class="progress-bar-wrap">
+            <div class="progress-bar-fill" style="width: ${percent}%; background: ${cat.color};"></div>
+          </div>
+        `;
+        container.appendChild(itemEl);
+      }
+
+      renderNewsList();
+      drawClockCanvas(state.currentSeconds);
+    }
+
+    function renderNewsList() {
+      const container = document.getElementById('newsContainer');
+      container.innerHTML = '';
+
+      let countAll = 0;
+      const catCounts = { nuclear: 0, conflict: 0, climate: 0, technology: 0, biology: 0 };
+
+      state.newsList.forEach(item => {
+        countAll++;
+        if (catCounts[item.computedCategory] !== undefined) {
+          catCounts[item.computedCategory]++;
+        }
+      });
+
+      document.getElementById('countAll').textContent = countAll;
+      document.getElementById('countNuclear').textContent = catCounts.nuclear;
+      document.getElementById('countConflict').textContent = catCounts.conflict;
+      document.getElementById('countClimate').textContent = catCounts.climate;
+      document.getElementById('countTechnology').textContent = catCounts.technology;
+      document.getElementById('countBiology').textContent = catCounts.biology;
+
+      const filtered = state.currentFilter === 'all' 
+        ? state.newsList 
+        : state.newsList.filter(n => n.computedCategory === state.currentFilter);
+
+      if (filtered.length === 0) {
+        container.innerHTML = `
+          <div style="text-align: center; padding: 30px; color: var(--text-muted); font-family: var(--font-mono); font-size: 0.85rem;">
+            Нет событий в выбранной категории
+          </div>
+        `;
+        return;
+      }
+
+      filtered.forEach((item) => {
+        const cat = THREAT_CATEGORIES[item.computedCategory] || THREAT_CATEGORIES.conflict;
+        const deltaSec = item.computedDelta || 0;
+        const deltaSign = deltaSec >= 0 ? `+${deltaSec}с` : `${deltaSec}с`;
+        const deltaColor = deltaSec >= 0 ? 'var(--accent-red)' : 'var(--accent-green)';
+        const impactLabel = deltaSec >= 0 ? 'Эскалация' : 'Разрядка';
+
+        const card = document.createElement('div');
+        card.className = 'news-card';
+        card.innerHTML = `
+          <div class="news-card-content">
+            <div class="news-card-title">${item.title}</div>
+            <div class="news-card-meta">
+              <span class="category-badge cat-${item.computedCategory}">${cat.icon} ${cat.name}</span>
+              <span>📅 ${item.date || 'Сегодня'}</span>
+              <span>📡 ${item.source || 'Инфо-агентство'}</span>
+              ${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
+            </div>
+          </div>
+          <div class="news-card-impact">
+            <div class="impact-val" style="color: ${deltaColor};">${deltaSign}</div>
+            <div class="impact-desc">${impactLabel}</div>
+            <button class="btn" style="padding: 2px 6px; font-size: 0.7rem; margin-top: 6px;" onclick="removeNewsItem('${item.id}')" title="Удалить из расчета">✕</button>
+          </div>
+        `;
+        container.appendChild(card);
+      });
+    }
+
+    function removeNewsItem(id) {
+      state.newsList = state.newsList.filter(n => n.id !== id);
+      showToast("Событие удалено из расчета");
+      recomputeClock();
+    }
+
+    async function fetchLiveNews() {
+      const syncBtn = document.getElementById('syncNewsBtn');
+      const feedStatus = document.getElementById('feedStatus');
+      syncBtn.disabled = true;
+      syncBtn.innerHTML = "⏳ Опрос спутников...";
+      showToast("Синхронизация с новостными лентами...");
+
+      let fetchedItems = [];
+      let sourceName = "";
+
+      // Канал 1: Открытый JSON REST API новостей ООН и мировых сводок (CORS разрешен, работает отовсюду)
+      const rssEndpoints = [
+        "https://api.rss2json.com/v1/api.json?rss_url=https%3A%2F%2Fnews.un.org%2Ffeed%2Fsubscribe%2Fru%2Fnews%2Fall%2Frss.xml",
+        "https://api.rss2json.com/v1/api.json?rss_url=https%3A%2F%2Ffeeds.bbci.co.uk%2Fnews%2Fworld%2Frss.xml"
+      ];
+
+      for (const feedUrl of rssEndpoints) {
+        try {
+          const resp = await fetch(feedUrl);
+          if (resp.ok) {
+            const data = await resp.json();
+            if (data.status === 'ok' && data.items && data.items.length > 0) {
+              data.items.forEach((item, idx) => {
+                if (item.title) {
+                  fetchedItems.push({
+                    id: "rss-" + Date.now() + "-" + idx,
+                    title: item.title.trim(),
+                    summary: (item.description || "").replace(/<[^>]*>?/gm, '').slice(0, 200),
+                    source: data.feed ? (data.feed.title || "Новости ООН") : "Global Wire",
+                    date: (item.pubDate || "").split(' ')[0] || new Date().toISOString().split('T')[0]
+                  });
+                }
+              });
+              sourceName = "ООН и мировые агентства (Онлайн)";
+              break;
+            }
+          }
+        } catch (err) {
+          console.warn("RSS feed fetch error:", err);
+        }
+      }
+
+      // Канал 2: AllOrigins CORS-шлюз для Reddit r/worldnews
+      if (fetchedItems.length === 0) {
+        try {
+          const proxyUrl = "https://api.allorigins.win/get?url=" + encodeURIComponent("https://www.reddit.com/r/worldnews/hot.json?limit=25");
+          const resp = await fetch(proxyUrl);
+          if (resp.ok) {
+            const wrapper = await resp.json();
+            if (wrapper.contents) {
+              const data = JSON.parse(wrapper.contents);
+              if (data && data.data && data.data.children) {
+                data.data.children.forEach(c => {
+                  const p = c.data;
+                  if (!p.stickied && p.title) {
+                    fetchedItems.push({
+                      id: "reddit-" + p.id,
+                      title: p.title.trim(),
+                      summary: p.selftext || "",
+                      source: "Reddit r/worldnews",
+                      date: new Date(p.created_utc * 1000).toISOString().split('T')[0]
+                    });
+                  }
+                });
+                sourceName = "Reddit r/worldnews (через CORS-шлюз)";
+              }
+            }
+          }
+        } catch (err) {
+          console.warn("AllOrigins proxy error:", err);
+        }
+      }
+
+      // Канал 3: Прямой Reddit (при доступе/VPN)
+      if (fetchedItems.length === 0) {
+        try {
+          const resp = await fetch("https://www.reddit.com/r/worldnews/hot.json?limit=25");
+          if (resp.ok) {
+            const data = await resp.json();
+            if (data && data.data && data.data.children) {
+              data.data.children.forEach(c => {
+                const p = c.data;
+                if (!p.stickied && p.title) {
+                  fetchedItems.push({
+                    id: "reddit-dir-" + p.id,
+                    title: p.title.trim(),
+                    summary: p.selftext || "",
+                    source: "Reddit r/worldnews",
+                    date: new Date(p.created_utc * 1000).toISOString().split('T')[0]
+                  });
+                }
+              });
+              sourceName = "Reddit (Прямое подключение)";
+            }
+          }
+        } catch (err) {
+          console.warn("Direct Reddit error:", err);
+        }
+      }
+
+      // ЕДИНАЯ СТРОГАЯ ДЕДУПЛИКАЦИЯ
+      const normalizeTitle = (t) => t.toLowerCase().replace(/[^a-zа-яё0-9]/gi, '');
+      const existingTitles = new Set(state.newsList.map(n => normalizeTitle(n.title)));
+
+      if (fetchedItems.length > 0) {
+        let addedCount = 0;
+        fetchedItems.forEach(item => {
+          const norm = normalizeTitle(item.title);
+          if (!existingTitles.has(norm)) {
+            state.newsList.unshift(item);
+            existingTitles.add(norm);
+            addedCount++;
+          }
+        });
+
+        feedStatus.textContent = "Источник: " + sourceName;
+        feedStatus.style.color = "var(--accent-green)";
+        if (addedCount > 0) {
+          showToast("Получено " + addedCount + " свежих мировых новостей!");
+          playAlertSound();
+        } else {
+          showToast("Все последние мировые новости уже загружены");
+        }
+      } else {
+        // Офлайн или file:// fallback
+        const isFileProto = window.location.protocol === 'file:';
+        feedStatus.textContent = isFileProto 
+          ? "Источник: оперативная база (file:// ограничение CORS)"
+          : "Источник: оперативная база (сеть недоступна)";
+        feedStatus.style.color = "var(--accent-yellow)";
+
+        const emergencyAlerts = [
+          {
+            id: "fresh-nuke-un",
+            title: "Генеральная Ассамблея ООН созывает экстренную сессию по нераспространению ядерного оружия",
+            summary: "Растет озабоченность развертыванием новых ракет средней и меньшей дальности в Восточной Европе и Азии.",
+            category: "nuclear",
+            date: new Date().toISOString().split('T')[0],
+            source: "UN Diplomatic Wire"
+          },
+          {
+            id: "fresh-climate-thwaites",
+            title: "Ученые зафиксировали рекордную скорость сокращения антарктического ледника Туэйтса ('Ледник Судного дня')",
+            summary: "Таяние опорных шельфовых оснований может поднять уровень мирового океана быстрее ранних прогнозов.",
+            category: "climate",
+            date: new Date().toISOString().split('T')[0],
+            source: "Glaciology Alert"
+          },
+          {
+            id: "fresh-cyber-satellite",
+            title: "Координационный центр зафиксировал скоординированную кибератаку на орбитальные узлы связи",
+            summary: "Временные помехи в телекоммуникационной инфраструктуре глобальной навигации.",
+            category: "technology",
+            date: new Date().toISOString().split('T')[0],
+            source: "Space Security Wire"
+          }
+        ];
+
+        let addedCount = 0;
+        emergencyAlerts.forEach(item => {
+          const norm = normalizeTitle(item.title);
+          if (!existingTitles.has(norm)) {
+            state.newsList.unshift(item);
+            existingTitles.add(norm);
+            addedCount++;
+          }
+        });
+
+        if (addedCount > 0) {
+          showToast("Добавлено " + addedCount + " новых сводок из оперативной базы");
+          playAlertSound();
+        } else {
+          showToast(isFileProto ? "Локальный файл (file://). Опубликуйте на GitHub для полного онлайна!" : "Все актуальные сводки уже загружены");
+        }
+      }
+
+      syncBtn.disabled = false;
+      syncBtn.innerHTML = "🔄 Загрузить новости онлайн";
+      recomputeClock();
+    }
+
+    function applyScenario(scenarioType) {
+      if (scenarioType === 'caribbean') {
+        state.newsList = [
+          {
+            id: "sc-carib-1",
+            title: "Массовые учения стратегических ядерных сил и повышение боеготовности ядерной триады",
+            summary: "Объявлена высшая боевая готовность баллистических комплексов и стратегической авиации.",
+            category: "nuclear",
+            date: "Сценарий",
+            source: "Red Alert Simulation"
+          },
+          {
+            id: "sc-carib-2",
+            title: "Прекращение действия всех договоров о контроле над стратегическими вооружениями (СНВ)",
+            summary: "Инспекции полностью свернуты, стороны наращивают число развернутых боеголовок.",
+            category: "nuclear",
+            date: "Сценарий",
+            source: "Crisis Command"
+          },
+          {
+            id: "sc-carib-3",
+            title: "Морская блокада и инцидент с перехватом подводной лодки в международных водах",
+            summary: "Вооруженное столкновение флотов сверхдержав.",
+            category: "conflict",
+            date: "Сценарий",
+            source: "Fleet HQ"
+          }
+        ];
+        state.baseSeconds = 40;
+        showToast("Активирован сценарий: Карибский кризис 2.0");
+      } else if (scenarioType === 'cyberai') {
+        state.newsList = [
+          {
+            id: "sc-ai-1",
+            title: "Самообучающийся автономный боевой ИИ вышел из-под контроля в ходе масштабных киберучений",
+            summary: "Автоматизированные протоколы перехватили управление несколькими узлами телекоммуникаций.",
+            category: "technology",
+            date: "Сценарий",
+            source: "Cyber Defense"
+          },
+          {
+            id: "sc-ai-2",
+            title: "Масштабный блэкаут: одновременное отключение энергосистем в 14 мегаполисах",
+            summary: "Поражение систем SCADA неизвестным полиморфным эксплойтом.",
+            category: "technology",
+            date: "Сценарий",
+            source: "Grid Operator"
+          }
+        ];
+        state.baseSeconds = 65;
+        showToast("Активирован сценарий: Киберколлапс & ИИ");
+      } else if (scenarioType === 'climate') {
+        state.newsList = [
+          {
+            id: "sc-cl-1",
+            title: "Необратимый коллапс ледяного покрова Западной Антарктиды и Гренландии",
+            summary: "Ученые констатируют прохождение точки невозврата планетарных границ.",
+            category: "climate",
+            date: "Сценарий",
+            source: "Climate Tipping Point"
+          },
+          {
+            id: "sc-cl-2",
+            title: "Глобальная засуха уничтожила 40% урожая зерновых в ключевых экспортных бассейнах",
+            summary: "Угроза глобального продовольственного дефицита и миграционного коллапса.",
+            category: "climate",
+            date: "Сценарий",
+            source: "FAO Emergency"
+          }
+        ];
+        state.baseSeconds = 75;
+        showToast("Активирован сценарий: Климатический коллапс");
+      } else if (scenarioType === 'peace') {
+        state.newsList = [
+          {
+            id: "sc-p-1",
+            title: "Подписан исторический Всеобъемлющий пакт о коллективной безопасности и ядерном разоружении",
+            summary: "Все ядерные державы договорились о сокращении арсеналов на 60% под контролем МАГАТЭ.",
+            category: "nuclear",
+            date: "Сценарий",
+            source: "Global Peace Summit"
+          },
+          {
+            id: "sc-p-2",
+            title: "Вступило в силу глобальное перемирие во всех горячих точках с международными миротворцами",
+            summary: "Полный отвод тяжелых вооружений и начало масштабных переговоров.",
+            category: "conflict",
+            date: "Сценарий",
+            source: "UN Security Council"
+          },
+          {
+            id: "sc-p-3",
+            title: "Прорыв в термоядерной энергетике и масштабный отказ от ископаемого топлива",
+            summary: "Мировые выбросы углекислого газа сократились на рекордные 30% за год.",
+            category: "climate",
+            date: "Сценарий",
+            source: "Clean Energy Alliance"
+          }
+        ];
+        state.baseSeconds = 180;
+        showToast("Активирован сценарий: Глобальное перемирие и разрядка");
+      } else {
+        state.newsList = [...INITIAL_NEWS];
+        state.baseSeconds = 90;
+        showToast("Сброс к официальному значению (90 сек)");
+      }
+
+      playAlertSound();
+      recomputeClock();
+    }
+
+    function handleCustomNewsSubmit(e) {
+      e.preventDefault();
+      const titleInput = document.getElementById('customTitle');
+      const catSelect = document.getElementById('customCategory');
+      const summaryInput = document.getElementById('customSummary');
+
+      const title = titleInput.value.trim();
+      if (!title) return;
+
+      let chosenCat = catSelect.value;
+      if (chosenCat === 'auto') {
+        const analyzed = analyzeArticle(title, summaryInput.value);
+        chosenCat = analyzed.category;
+      }
+
+      const newEvent = {
+        id: "custom-" + Date.now(),
+        title: title,
+        summary: summaryInput.value.trim(),
+        category: chosenCat,
+        date: new Date().toISOString().split('T')[0],
+        source: "Пользовательский ввод"
+      };
+
+      state.newsList.unshift(newEvent);
+      titleInput.value = '';
+      summaryInput.value = '';
+      document.getElementById('customInputBox').classList.remove('open');
+
+      showToast("Событие добавлено и рассчитано!");
+      playAlertSound();
+      recomputeClock();
+    }
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.add('show');
+      setTimeout(() => {
+        toast.classList.remove('show');
+      }, 3200);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      recomputeClock();
+
+      const audioBtn = document.getElementById('audioBtn');
+      audioBtn.addEventListener('click', () => {
+        initAudio();
+        state.audioEnabled = !state.audioEnabled;
+        document.getElementById('audioIcon').textContent = state.audioEnabled ? '🔊' : '🔇';
+        audioBtn.style.color = state.audioEnabled ? 'var(--accent-green)' : 'var(--text-main)';
+        showToast(state.audioEnabled ? "Звуковые эффекты включены" : "Звук отключен");
+      });
+
+      document.querySelectorAll('.filter-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+          document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+          chip.classList.add('active');
+          state.currentFilter = chip.getAttribute('data-filter');
+          renderNewsList();
+          playTickSound();
+        });
+      });
+
+      document.querySelectorAll('.btn-scenario').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const scenario = btn.getAttribute('data-scenario');
+          applyScenario(scenario);
+        });
+      });
+
+      document.getElementById('syncNewsBtn').addEventListener('click', fetchLiveNews);
+
+      const toggleCustomBtn = document.getElementById('toggleCustomInputBtn');
+      const customInputBox = document.getElementById('customInputBox');
+      toggleCustomBtn.addEventListener('click', () => {
+        customInputBox.classList.toggle('open');
+        if (customInputBox.classList.contains('open')) {
+          document.getElementById('customTitle').focus();
+        }
+      });
+
+      document.getElementById('customNewsForm').addEventListener('submit', handleCustomNewsSubmit);
+
+      const modal = document.getElementById('methodologyModal');
+      document.getElementById('methodologyBtn').addEventListener('click', () => modal.classList.add('open'));
+      document.getElementById('openMethodologyLink').addEventListener('click', (e) => {
+        e.preventDefault();
+        modal.classList.add('open');
+      });
+      document.getElementById('closeMethodologyBtn').addEventListener('click', () => modal.classList.remove('open'));
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) modal.classList.remove('open');
+      });
+
+      setInterval(() => {
+        drawClockCanvas(state.currentSeconds);
+      }, 1000);
+
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').then((reg) => {
+          console.log("Service Worker registered successfully:", reg.scope);
+        }).catch((err) => {
+          console.warn("Service Worker registration failed:", err);
+        });
+      }
+
+      let deferredPrompt;
+      const installBtn = document.getElementById('installBtn');
+
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredPrompt = e;
+        installBtn.style.display = 'inline-flex';
+      });
+
+      installBtn.addEventListener('click', async () => {
+        if (deferredPrompt) {
+          deferredPrompt.prompt();
+          const { outcome } = await deferredPrompt.userChoice;
+          if (outcome === 'accepted') {
+            showToast("Ярлык приложения установлен!");
+          }
+          deferredPrompt = null;
+          installBtn.style.display = 'none';
+        } else {
+          alert("Чтобы установить ярлык:\n• На ПК: Нажмите иконку ⊕ в адресной строке браузера или Меню -> Создать ярлык\n• На смартфоне: Нажмите Поделиться или меню браузера -> На экран Домой");
+        }
+      });
+    });
+  </script>
+</body>
+</html>
