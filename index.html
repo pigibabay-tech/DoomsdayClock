@@ -678,7 +678,7 @@
         📥 Установить ярлык
       </button>
       <button class="btn" id="methodologyBtn">
-        ℹ️ Методология
+        ❓ Как это работает?
       </button>
     </div>
   </header>
@@ -802,22 +802,37 @@
 
   <div class="modal-backdrop" id="methodologyModal">
     <div class="modal-dialog">
-      <h3>О МЕТОДОЛОГИИ ЧАСОВ СУДНОГО ДНЯ</h3>
+      <h3>КАК ЭТО РАБОТАЕТ</h3>
       <p>
-        <strong>Часы Судного дня (Doomsday Clock)</strong> — проект журнала <em>Bulletin of the Atomic Scientists</em>, учрежденный в 1947 году создателями первой американской атомной бомбы. Полночь символизирует катастрофический цивилизационный коллапс.
+        <strong>Часы Судного дня (Doomsday Clock)</strong> — проект журнала <em>Bulletin of the Atomic Scientists</em>, учреждённый в 1947 году создателями первой атомной бомбы. Полночь символизирует катастрофу цивилизации, а оставшиеся секунды — уровень угрозы.
       </p>
       <p>
-        <strong>Как работает онлайн-программа:</strong>
+        <strong>Главный принцип: каждая новость либо двигает стрелку к полуночи, либо от неё.</strong>
       </p>
       <ul>
-        <li><strong>5 векторов угроз:</strong> ядерная угроза, геополитические конфликты, климатический кризис, ИИ и разрушительные технологии, биобезопасность. У каждого свой вес: ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5.</li>
-        <li><strong>Оценка новости:</strong> по ключевым словам считается эскалация (+угроза) и разрядка (−угроза, с усилением 1.5×: «хорошую» новость отыграть сложнее). Вклад одной новости ограничен ±4 секундами.</li>
-        <li><strong>Свежесть:</strong> свежие новости влияют сильнее, старые постепенно затухают (период полураспада 30 дней).</li>
-        <li><strong>Итоговый сдвиг:</strong> сумма вкладов сжимается функцией насыщения tanh и ограничена: к полуночи — до 60 секунд, обратно — до 120 (сдвинуться к катастрофе «легче», чем отойти назад).</li>
-        <li><strong>Официальный базис:</strong> 85 секунд до полуночи — положение, установленное Bulletin 27 января 2026 года.</li>
+        <li><strong>Угроза (эскалация) — «+»:</strong> война, испытания ракет, кибератаки, таяние ледников, вспышки болезней. Такая новость <em>приближает</em> полночь.</li>
+        <li><strong>Разрядка — «−»:</strong> перемирие, договор о разоружении, инспекции МАГАТЭ, снижение выбросов. Такая новость <em>отодвигает</em> стрелку назад.</li>
+        <li><strong>Разрядка весит в 1.5 раза больше</strong> угрозы: «хорошую» новость отыграть сложнее, чем «плохую» — как в реальности.</li>
       </ul>
+      <p>
+        <strong>Как считается каждая новость:</strong> текст (заголовок + описание) разбивается на слова, и в нём ищутся ключевые слова по 5 векторам угроз.
+      </p>
+      <ul>
+        <li>по каждому вектору: <em>число слов угрозы − 1.5 × число слов разрядки</em>;</li>
+        <li>умножаем на вес вектора (ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5);</li>
+        <li>складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±4 секунд</strong>.</li>
+      </ul>
+      <p>
+        <strong>Затем считаются общие часы:</strong> вклады всех новостей складываются (свежие влияют сильнее, старые затухают за ~30 дней); сумма сжимается, чтобы не было скачков, и ограничена: к полуночи — до 60 секунд, обратно — до 120; результат отнимается от официального базиса.
+      </p>
+      <p>
+        <strong>Официальный базис — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года).
+      </p>
+      <p>
+        <strong>Пример:</strong> новость «подписано перемирие и договор о разоружении» содержит слова разрядки → её вклад <em>отрицательный</em>, и часов до полуночи становится больше. А новость «испытание ракеты» содержит слова угрозы → вклад <em>положительный</em>, и часы идут вперёд.
+      </p>
       <p style="font-size: 0.8rem; color: var(--text-muted); border-top: 1px solid var(--border-color); padding-top: 10px;">
-        Программа оптимизирована для работы в любом браузере, поддерживает офлайн-режим (PWA), установку ярлыка на рабочий стол ПК и смартфоны.
+        Важно: у настоящего Bulletin формулы нет — он ставит время раз в год решением совета экспертов. Здесь работает наша собственная прозрачная модель.
       </p>
       <div style="text-align: right; margin-top: 16px;">
         <button class="btn btn-primary" id="closeMethodologyBtn">Понятно</button>
@@ -844,7 +859,7 @@
     <div>Часы Судного Дня // Doomsday Clock Online Monitor &bull; PWA Ready</div>
     <div class="footer-links">
       <a href="https://thebulletin.org/doomsday-clock/" target="_blank" rel="noopener">Bulletin of the Atomic Scientists</a>
-      <a href="#" id="openMethodologyLink">Методология расчета</a>
+      <a href="#" id="openMethodologyLink">Как это работает?</a>
     </div>
   </footer>
 
@@ -859,8 +874,8 @@
         escalationKeywords: [
           "nuclear", "warhead", "icbm", "enrichment", "uranium", "plutonium", "tactical nuke",
           "atomic", "missile test", "deterrence", "sarmat", "yars", "hypersonic", "proliferation",
-          "ядерн", "боеголовк", "мбр", "обогащени", "уран", "плутони", "тактическ", "полигон",
-          "сдерживани", "сармат", "ярс", "триад", "атомн", "ракета", "баллистическ"
+          "ядерн", "боеголов", "мбр", "обогащени", "уран", "плутони", "тактическ", "полигон",
+          "сдерживани", "сармат", "ярс", "триад", "атомн", "ракет", "баллистическ"
         ],
         deescalationKeywords: [
           "disarmament", "iaea", "non-proliferation", "nuclear treaty", "new start", "inspection",
@@ -874,10 +889,11 @@
         color: "#ff9800",
         weight: 1.5,
         escalationKeywords: [
-          "war", "invasion", "airstrike", "offensive", "mobilization", "tanks", "drone strike",
+          "war", "warfare", "invasion", "airstrike", "offensive", "mobilization", "tank", "drone",
           "casualties", "martial law", "frontline", "escalation", "skirmish", "missile", "combat",
           "войн", "вторжени", "наступлени", "мобилизаци", "военное положени", "авиаудар", "беспилотник",
-          "дрон", "эскалаци", "обстрел", "фронт", "ракетн", "боевые действия", "нато"
+          "дрон", "эскалаци", "обстрел", "фронт", "ракетн", "боевые действия", "нато",
+          "блокад", "перехват", "столкновени"
         ],
         deescalationKeywords: [
           "ceasefire", "peace talks", "truce", "peace treaty", "diplomacy", "prisoner exchange",
@@ -895,11 +911,13 @@
           "climate", "global warming", "heatwave", "glacier melt", "drought", "emissions", "wildfire",
           "tipping point", "permafrost", "sea level", "acidification", "catastrophe", "antarctica",
           "климат", "потепление", "рекордная жара", "таяние ледник", "засух", "выброс", "пожар",
-          "мерзлот", "уровень океан", "наводнени", "экологическ", "ледник"
+          "мерзлот", "уровень океан", "наводнени", "экологическ", "ледник",
+          "антарктид", "арктик", "гренланди", "тайфун", "ураган"
         ],
         deescalationKeywords: [
           "renewable", "emissions cut", "green energy", "reforestation", "climate pact", "paris agreement",
-          "возобновляем", "сокращение выбросов", "зеленая энергетик", "лесовосстановлени", "климатическ пакт"
+          "возобновляем", "сокращение выбросов", "зеленая энергетик", "лесовосстановлени", "климатическ пакт",
+          "снижение выбросов", "энергопереход"
         ]
       },
       technology: {
@@ -912,7 +930,8 @@
           "ai", "artificial intelligence", "superintelligence", "agi", "autonomous weapon", "cyberattack",
           "grid hack", "deepfake", "zero-day", "malware", "bioweapon", "infrastructure attack",
           "ии", "искусственный интеллект", "сверхинтеллект", "автономное оружие", "кибератак",
-          "взлом энергосистем", "уязвимост", "боевой робот", "дипфейк"
+          "взлом энергосистем", "уязвимост", "боевой робот", "дипфейк",
+          "блэкаут", "эксплойт", "энергосистем", "scada", "отключени"
         ],
         deescalationKeywords: [
           "ai safety", "ai regulation", "cyber treaty", "ethical ai", "tech pact",
@@ -1061,18 +1080,37 @@
       return (text || "").toLowerCase().replace(/ё/g, "е");
     }
 
-    // Ищет ключевое слово: фразы (со пробелом) — как подстроку,
-    // отдельные слова — как НАЧАЛО слова. Так короткое «ии» ловится
-    // только как самостоятельное слово, а не внутри «линии» или «аварии».
-    function hasKeyword(text, words, keyword) {
-      const kw = normalizeText(keyword);
-      if (kw.includes(" ")) return text.includes(kw);
-      return words.some((word) => word.startsWith(kw));
+    // Разбивает ключевое слово на части по любым не-буквам/цифрам.
+    function keywordParts(keyword) {
+      return normalizeText(keyword).split(/[^a-zа-я0-9]+/).filter(Boolean);
+    }
+
+    // Совпадает ли слово с частью ключа. Короткие части (короче 4 символов:
+    // «ии», «ai», «war», «снв») — только целиком, чтобы не ловить «линии»,
+    // «air», «warning». Длинные — по началу слова (русские основы: «ядерн» → «ядерный»).
+    function wordMatches(word, part) {
+      return part.length >= 4 ? word.startsWith(part) : word === part;
+    }
+
+    // Ищет ключ в списке слов новости. Фразы («missile test») ищутся как подряд
+    // идущие слова, одиночные — как отдельное слово.
+    function hasKeyword(words, keyword) {
+      const parts = keywordParts(keyword);
+      if (parts.length === 0) return false;
+      if (parts.length === 1) return words.some((word) => wordMatches(word, parts[0]));
+
+      for (let i = 0; i + parts.length <= words.length; i++) {
+        let matched = true;
+        for (let j = 0; j < parts.length; j++) {
+          if (!wordMatches(words[i + j], parts[j])) { matched = false; break; }
+        }
+        if (matched) return true;
+      }
+      return false;
     }
 
     function analyzeArticle(title, summary = "") {
-      const text = normalizeText(title + " " + summary);
-      const words = text.split(/[^a-zа-я0-9]+/).filter(Boolean);
+      const words = normalizeText(title + " " + summary).split(/[^a-zа-я0-9]+/).filter(Boolean);
 
       let bestCategory = null;
       let maxCatScore = -1;
@@ -1084,14 +1122,14 @@
         let de = 0;
 
         for (const kw of cat.escalationKeywords) {
-          if (hasKeyword(text, words, kw)) {
+          if (hasKeyword(words, kw)) {
             esc++;
             if (!detectedKeywords.includes(kw)) detectedKeywords.push(kw);
           }
         }
 
         for (const kw of cat.deescalationKeywords) {
-          if (hasKeyword(text, words, kw)) {
+          if (hasKeyword(words, kw)) {
             de++;
             if (!detectedKeywords.includes(kw)) detectedKeywords.push("✓ " + kw);
           }
@@ -1791,7 +1829,7 @@
           {
             id: "sc-p-3",
             title: "Прорыв в термоядерной энергетике и масштабный отказ от ископаемого топлива",
-            summary: "Мировые выбросы углекислого газа сократились на рекордные 30% за год.",
+            summary: "Достигнуто рекордное сокращение выбросов углекислого газа — на 30% за год.",
             category: "climate",
             date: "Сценарий",
             source: "Clean Energy Alliance"
