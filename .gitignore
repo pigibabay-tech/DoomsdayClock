@@ -7,3 +7,6 @@ desktop.ini
 .vscode/
 .idea/
 *.swp
+
+# локальные заметки для агента — не публикуем
+AGENTS.md
