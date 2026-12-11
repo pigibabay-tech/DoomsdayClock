@@ -823,7 +823,7 @@
         <li>складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±4 секунд</strong>.</li>
       </ul>
       <p>
-        <strong>Затем считаются общие часы:</strong> вклады всех новостей складываются (свежие влияют сильнее, старые затухают за ~30 дней); сумма сжимается, чтобы не было скачков, и ограничена: к полуночи — до 60 секунд, обратно — до 120; результат отнимается от официального базиса.
+        <strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад одной новости (свежие влияют сильнее, старые затухают за ~30 дней; размер списка не разгоняет часы). Он сжимается, чтобы не было скачков, и ограничен: к полуночи — до 60 секунд, обратно — до 120; результат отнимается от официального базиса.
       </p>
       <p>
         <strong>Официальный базис — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года).
@@ -891,9 +891,10 @@
         escalationKeywords: [
           "war", "warfare", "invasion", "airstrike", "offensive", "mobilization", "tank", "drone",
           "casualties", "martial law", "frontline", "escalation", "skirmish", "missile", "combat",
+          "attack", "strike", "killed", "military", "troops", "clashes", "shelling",
           "войн", "вторжени", "наступлени", "мобилизаци", "военное положени", "авиаудар", "беспилотник",
           "дрон", "эскалаци", "обстрел", "фронт", "ракетн", "боевые действия", "нато",
-          "блокад", "перехват", "столкновени"
+          "блокад", "перехват", "столкновени", "удар", "атак", "погиб", "жертв"
         ],
         deescalationKeywords: [
           "ceasefire", "peace talks", "truce", "peace treaty", "diplomacy", "prisoner exchange",
@@ -910,6 +911,7 @@
         escalationKeywords: [
           "climate", "global warming", "heatwave", "glacier melt", "drought", "emissions", "wildfire",
           "tipping point", "permafrost", "sea level", "acidification", "catastrophe", "antarctica",
+          "cyclone", "flood", "hurricane", "typhoon", "storm",
           "климат", "потепление", "рекордная жара", "таяние ледник", "засух", "выброс", "пожар",
           "мерзлот", "уровень океан", "наводнени", "экологическ", "ледник",
           "антарктид", "арктик", "гренланди", "тайфун", "ураган"
@@ -929,6 +931,7 @@
         escalationKeywords: [
           "ai", "artificial intelligence", "superintelligence", "agi", "autonomous weapon", "cyberattack",
           "grid hack", "deepfake", "zero-day", "malware", "bioweapon", "infrastructure attack",
+          "cyber", "hack",
           "ии", "искусственный интеллект", "сверхинтеллект", "автономное оружие", "кибератак",
           "взлом энергосистем", "уязвимост", "боевой робот", "дипфейк",
           "блэкаут", "эксплойт", "энергосистем", "scada", "отключени"
@@ -946,7 +949,7 @@
         weight: 1.5,
         escalationKeywords: [
           "pandemic", "bird flu", "h5n1", "gain of function", "pathogen", "virus outbreak", "biohazard",
-          "laboratory leak", "contagion", "mutation", "ebola",
+          "laboratory leak", "contagion", "mutation", "ebola", "outbreak", "epidemic",
           "пандеми", "птичий грипп", "биологическое оружие", "патоген", "вспышк", "вирус",
           "лабораторн утечк", "мутаци", "эпидеми"
         ],
@@ -961,62 +964,80 @@
     // На 27.01.2026 — 85 секунд до полуночи. Обновляется раз в год.
     const BASE_SECONDS = 85;
 
+    // Стартовый список — реальные новости (снимок на 11–12.12.2026) со ссылками на источники.
+    // Свежие новости дополнительно подгружаются автоматически при открытии страницы.
     const INITIAL_NEWS = [
       {
         id: "ev-1",
-        title: "КНДР провела испытания твердотопливной МБР с гиперзвуковым планирующим блоком",
-        summary: "Пхеньян заявляет об успешном запуске стратегического комплекса нового поколения.",
-        category: "nuclear",
-        date: "2026-09-14",
-        source: "Global Defense Monitor"
+        title: "Zelensky condemns 'insane' Russian strike on bus as Trump and Putin discuss 'Christmas ceasefire'",
+        summary: "At least 25 are killed in strikes on buses in one city, after three senior Ukrainian military figures die in a car explosion in Kyiv.",
+        category: "conflict",
+        date: "2026-12-11",
+        source: "BBC News",
+        link: "https://www.bbc.co.uk/news/articles/cm782y0v445do"
       },
       {
         id: "ev-2",
-        title: "Температурный рекорд в Атлантике угрожает коллапсом меридиональной циркуляции (AMOC)",
-        summary: "Океанографы фиксируют ускоренное замедление Гольфстрима и рекордное таяние ледникового щита.",
-        category: "climate",
-        date: "2026-09-12",
-        source: "Earth & Climate Science"
+        title: "Глава агентства ООН из Киева: удары по энергетике и теплоснабжению усиливаются накануне зимы",
+        summary: "Положение по всей Украине резко ухудшается: удары по системам электро-, водо- и теплоснабжения усиливаются с приближением зимы.",
+        category: "conflict",
+        date: "2026-12-10",
+        source: "Новости ООН",
+        link: "https://news.un.org/feed/view/ru/story/2026/12/1469285"
       },
       {
         id: "ev-3",
-        title: "Военные ведомства ведущих держав ускорили внедрение автономных боевых роев БПЛА с элементами ИИ",
-        summary: "Отсутствие международного регулирования автономного летального оружия создает риск мгновенной эскалации.",
-        category: "technology",
-        date: "2026-09-10",
-        source: "Tech Security Review"
+        title: "Глава ООН приветствовал прогресс в переговорах между лидерами греков-киприотов и турок-киприотов",
+        summary: "Кипр остается разделенным уже более полувека. И его народ заслуживает мира, заявил Генеральный секретарь ООН Антониу Гутерриш.",
+        category: "conflict",
+        date: "2026-12-11",
+        source: "Новости ООН",
+        link: "https://news.un.org/feed/view/ru/story/2026/12/1469292"
       },
       {
         id: "ev-4",
-        title: "В Женеве подписана многосторонняя рамочная конвенция о раннем оповещении зоонозных вспышек",
-        summary: "142 государства согласились на взаимный обмен биометрическими и штаммовыми данными.",
-        category: "biology",
-        date: "2026-09-08",
-        source: "WHO Press"
+        title: "Cyclone lashes Maldives after triggering floods in Sri Lanka",
+        summary: "The Maldives has declared a state of national disaster ahead of Cyclone Kaani.",
+        category: "climate",
+        date: "2026-12-11",
+        source: "BBC News",
+        link: "https://www.bbc.co.uk/news/articles/cw8082m5ydx7o"
       },
       {
         id: "ev-5",
-        title: "МАГАТЭ провело внеплановую инспекцию реакторных блоков в зоне конфликта, радиационный фон в норме",
-        summary: "Достигнуто временное локальное соглашение о демилитаризованной зоне вокруг АЭС.",
-        category: "nuclear",
-        date: "2026-09-06",
-        source: "IAEA Bulletin"
+        title: "2027 'virtually certain' to be world's hottest on record, says Met Office",
+        summary: "The warming effect of El Niño stacked on top of human-induced climate change is forecast to raise global temperatures to unprecedented levels in 2027.",
+        category: "climate",
+        date: "2026-12-10",
+        source: "BBC Weather",
+        link: "https://www.bbc.co.uk/weather/articles/c95y1ez21rmjo"
       },
       {
         id: "ev-6",
-        title: "Кибератака неизвестного актора вывела из строя подстанции распределительной сети в ряде регионов",
-        summary: "Специалисты отмечают применение уязвимостей нулевого дня против промышленного оборудования SCADA.",
+        title: "Hargreaves Lansdown customers struggle to access checking service after cyber-attack",
+        summary: "Customers tell the BBC they are struggling to access a credit and identity monitoring service the firm has directed them towards.",
         category: "technology",
-        date: "2026-09-04",
-        source: "Cyber Intel Hub"
+        date: "2026-12-10",
+        source: "BBC News",
+        link: "https://www.bbc.co.uk/news/articles/c8lydr5k9wryo"
       },
       {
         id: "ev-7",
-        title: "Достигнуто соглашение об обмене пленными и гуманитарных коридорах при посредничестве ООН",
-        summary: "Дипломатический прогресс позволил снизить интенсивность артиллерийских обстрелов на южном участке.",
+        title: "Flaws exposed by an 'ethical hacker' highlight increasingly fragile-looking cyber systems",
+        summary: "Eaton Zveare is a hacker who tries to find weaknesses before criminals can - but AI is changing the game.",
+        category: "technology",
+        date: "2026-12-11",
+        source: "BBC News",
+        link: "https://www.bbc.co.uk/news/articles/c6gm3dmwye4yo"
+      },
+      {
+        id: "ev-8",
+        title: "Eritreans flee to the mountains as military call-up intensifies",
+        summary: "The authorities are doubling down on a military call-up - targeting school dropouts and those in their 70s.",
         category: "conflict",
-        date: "2026-09-01",
-        source: "UN News"
+        date: "2026-12-11",
+        source: "BBC News",
+        link: "https://www.bbc.co.uk/news/articles/cm894225d17zo"
       }
     ];
 
@@ -1113,7 +1134,7 @@
       const words = normalizeText(title + " " + summary).split(/[^a-zа-я0-9]+/).filter(Boolean);
 
       let bestCategory = null;
-      let maxCatScore = -1;
+      let maxCatScore = 0;
       let totalScore = 0;
       const detectedKeywords = [];
 
@@ -1190,24 +1211,30 @@
       const newestAge = datedAges.length ? Math.min.apply(null, datedAges) : 0;
       const HALF_LIFE_DAYS = 30;
 
-      // 3. Суммируем взвешенные вклады.
-      let totalRawDelta = 0;
+      // 3. Считаем средневзвешенный вклад одной новости.
+      //    Берём именно среднее, чтобы размер списка не «разгонял» часы:
+      //    сто обычных новостей не должны двигать стрелку сильнее десяти.
+      let weightedSum = 0;
+      let weightTotal = 0;
       analyzed.forEach((a) => {
         const weight = a.ageDays === null
           ? 1
           : Math.pow(0.5, (a.ageDays - newestAge) / HALF_LIFE_DAYS);
         const weightedDelta = a.delta * weight;
 
-        totalRawDelta += weightedDelta;
+        weightedSum += weightedDelta;
+        weightTotal += weight;
         if (vectorTotals[a.item.computedCategory]) {
           vectorTotals[a.item.computedCategory].sumDelta += weightedDelta;
           vectorTotals[a.item.computedCategory].count++;
         }
       });
 
+      const avgDelta = weightTotal > 0 ? weightedSum / weightTotal : 0;
+
       // 4. Нелинейный сдвиг: к полуночи «легче» (60), обратно — сложнее (120).
-      const maxRange = totalRawDelta >= 0 ? 60 : 120;
-      const shift = Math.tanh(totalRawDelta / 12) * maxRange;
+      const maxRange = avgDelta >= 0 ? 60 : 120;
+      const shift = Math.tanh(avgDelta / 5) * maxRange;
       state.calculatedShift = Math.round(shift * 10) / 10;
 
       state.currentSeconds = Math.max(10, Math.min(600, Math.round(state.baseSeconds - state.calculatedShift)));
@@ -1465,9 +1492,10 @@
       filtered.forEach((item) => {
         const cat = THREAT_CATEGORIES[item.computedCategory] || THREAT_CATEGORIES.conflict;
         const deltaSec = item.computedDelta || 0;
-        const deltaSign = deltaSec >= 0 ? `+${deltaSec}с` : `${deltaSec}с`;
-        const deltaColor = deltaSec >= 0 ? 'var(--accent-red)' : 'var(--accent-green)';
-        const impactLabel = deltaSec >= 0 ? 'Эскалация' : 'Разрядка';
+        const isNeutral = Math.abs(deltaSec) < 0.05;
+        const deltaSign = isNeutral ? '±0с' : (deltaSec > 0 ? `+${deltaSec}с` : `${deltaSec}с`);
+        const deltaColor = isNeutral ? 'var(--text-muted)' : (deltaSec > 0 ? 'var(--accent-red)' : 'var(--accent-green)');
+        const impactLabel = isNeutral ? 'Нейтрально' : (deltaSec > 0 ? 'Эскалация' : 'Разрядка');
 
         const card = document.createElement('div');
         card.className = 'news-card';
@@ -1513,11 +1541,12 @@
 
       const cat = THREAT_CATEGORIES[item.computedCategory] || THREAT_CATEGORIES.conflict;
       const deltaSec = item.computedDelta || 0;
-      const deltaSign = deltaSec >= 0 ? `+${deltaSec}с` : `${deltaSec}с`;
-      const deltaColor = deltaSec >= 0 ? 'var(--accent-red)' : 'var(--accent-green)';
-      const impactLabel = deltaSec >= 0
-        ? 'Эскалация — двигает стрелку к полуночи'
-        : 'Разрядка — отодвигает стрелку назад';
+      const isNeutral = Math.abs(deltaSec) < 0.05;
+      const deltaSign = isNeutral ? '±0с' : (deltaSec > 0 ? `+${deltaSec}с` : `${deltaSec}с`);
+      const deltaColor = isNeutral ? 'var(--text-muted)' : (deltaSec > 0 ? 'var(--accent-red)' : 'var(--accent-green)');
+      const impactLabel = isNeutral
+        ? 'Нейтрально — на стрелку не влияет'
+        : (deltaSec > 0 ? 'Эскалация — двигает стрелку к полуночи' : 'Разрядка — отодвигает стрелку назад');
 
       document.getElementById('newsModalTitle').textContent = item.title || 'Новость';
 
@@ -1679,56 +1708,15 @@
           showToast("Все последние мировые новости уже загружены");
         }
       } else {
-        // Офлайн или file:// fallback
+        // Сеть недоступна или запуск с file:// — оставляем уже загруженные новости.
         const isFileProto = window.location.protocol === 'file:';
-        feedStatus.textContent = isFileProto 
-          ? "Источник: оперативная база (file:// ограничение CORS)"
-          : "Источник: оперативная база (сеть недоступна)";
+        feedStatus.textContent = isFileProto
+          ? "Источник: сеть недоступна (запуск из файла)"
+          : "Источник: сеть недоступна";
         feedStatus.style.color = "var(--accent-yellow)";
-
-        const emergencyAlerts = [
-          {
-            id: "fresh-nuke-un",
-            title: "Генеральная Ассамблея ООН созывает экстренную сессию по нераспространению ядерного оружия",
-            summary: "Растет озабоченность развертыванием новых ракет средней и меньшей дальности в Восточной Европе и Азии.",
-            category: "nuclear",
-            date: new Date().toISOString().split('T')[0],
-            source: "UN Diplomatic Wire"
-          },
-          {
-            id: "fresh-climate-thwaites",
-            title: "Ученые зафиксировали рекордную скорость сокращения антарктического ледника Туэйтса ('Ледник Судного дня')",
-            summary: "Таяние опорных шельфовых оснований может поднять уровень мирового океана быстрее ранних прогнозов.",
-            category: "climate",
-            date: new Date().toISOString().split('T')[0],
-            source: "Glaciology Alert"
-          },
-          {
-            id: "fresh-cyber-satellite",
-            title: "Координационный центр зафиксировал скоординированную кибератаку на орбитальные узлы связи",
-            summary: "Временные помехи в телекоммуникационной инфраструктуре глобальной навигации.",
-            category: "technology",
-            date: new Date().toISOString().split('T')[0],
-            source: "Space Security Wire"
-          }
-        ];
-
-        let addedCount = 0;
-        emergencyAlerts.forEach(item => {
-          const norm = normalizeTitle(item.title);
-          if (!existingTitles.has(norm)) {
-            state.newsList.unshift(item);
-            existingTitles.add(norm);
-            addedCount++;
-          }
-        });
-
-        if (addedCount > 0) {
-          showToast("Добавлено " + addedCount + " новых сводок из оперативной базы");
-          playAlertSound();
-        } else {
-          showToast(isFileProto ? "Локальный файл (file://). Опубликуйте на GitHub для полного онлайна!" : "Все актуальные сводки уже загружены");
-        }
+        showToast(isFileProto
+          ? "Запуск из файла: онлайн-новости недоступны. Откройте сайт в интернете."
+          : "Сеть недоступна — показаны уже загруженные новости");
       }
 
       syncBtn.disabled = false;
@@ -1920,6 +1908,10 @@
       });
 
       document.getElementById('syncNewsBtn').addEventListener('click', fetchLiveNews);
+
+      // Автозагрузка свежих новостей при открытии страницы.
+      // Кнопка «Загрузить новости онлайн» остаётся для ручного обновления.
+      fetchLiveNews();
 
       const toggleCustomBtn = document.getElementById('toggleCustomInputBtn');
       const customInputBox = document.getElementById('customInputBox');
