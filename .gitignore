@@ -1,0 +1,9 @@
+# служебный мусор Windows
+Thumbs.db
+desktop.ini
+*.log
+
+# редакторы и IDE
+.vscode/
+.idea/
+*.swp

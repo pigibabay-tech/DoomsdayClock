@@ -480,6 +480,12 @@
       align-items: flex-start;
       gap: 16px;
       transition: all 0.2s ease;
+      cursor: pointer;
+    }
+
+    .news-card:focus-visible {
+      outline: 2px solid var(--accent-red);
+      outline-offset: 2px;
     }
 
     .news-card:hover {
@@ -576,6 +582,43 @@
 
     .modal-dialog li { margin-bottom: 6px; }
 
+    /* News detail modal */
+    .news-detail-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      margin-bottom: 14px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-color);
+    }
+
+    .news-detail-summary {
+      font-size: 0.92rem;
+      color: var(--text-main);
+      line-height: 1.65;
+      margin-bottom: 16px;
+      white-space: pre-wrap;
+    }
+
+    .news-detail-impact {
+      font-family: var(--font-mono);
+      font-size: 0.88rem;
+      margin-bottom: 4px;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-top: 18px;
+      flex-wrap: wrap;
+    }
+
     /* Footer */
     footer {
       border-top: 1px solid var(--border-color);
@@ -668,7 +711,7 @@
           </div>
 
           <div class="clock-meta-info" id="clockDeltaMeta">
-            Официальный базис Bulletin: 90 сек. | Расчетный сдвиг: 0.0 сек.
+            Официальный базис Bulletin: 85 сек. | Расчетный сдвиг: 0.0 сек.
           </div>
         </div>
       </div>
@@ -767,16 +810,30 @@
         <strong>Как работает онлайн-программа:</strong>
       </p>
       <ul>
-        <li><strong>5 ключевых векторов угроз:</strong> Мониторинг ядерного потенциала, геополитических войн, климатического кризиса, разрушительного ИИ и биологических угроз.</li>
-        <li><strong>Семантическая интерполяция:</strong> Каждая мировая новость оценивается по факторам эскалации (+угроза, двигает стрелку к полуночи) и деэскалации (-угроза, например пакты о разоружении, экологические прорывы — отодвигает стрелку назад).</li>
-        <li><strong>Нелинейная функция насыщения:</strong> Смещение рассчитывается через гиперболический тангенс (tanh), исключая аномальные скачки и сохраняя устойчивость модели.</li>
-        <li><strong>Официальный базис:</strong> Базовое положение установлено на <strong>90 секунд до полуночи</strong> (23:58:30).</li>
+        <li><strong>5 векторов угроз:</strong> ядерная угроза, геополитические конфликты, климатический кризис, ИИ и разрушительные технологии, биобезопасность. У каждого свой вес: ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5.</li>
+        <li><strong>Оценка новости:</strong> по ключевым словам считается эскалация (+угроза) и разрядка (−угроза, с усилением 1.5×: «хорошую» новость отыграть сложнее). Вклад одной новости ограничен ±4 секундами.</li>
+        <li><strong>Свежесть:</strong> свежие новости влияют сильнее, старые постепенно затухают (период полураспада 30 дней).</li>
+        <li><strong>Итоговый сдвиг:</strong> сумма вкладов сжимается функцией насыщения tanh и ограничена: к полуночи — до 60 секунд, обратно — до 120 (сдвинуться к катастрофе «легче», чем отойти назад).</li>
+        <li><strong>Официальный базис:</strong> 85 секунд до полуночи — положение, установленное Bulletin 27 января 2026 года.</li>
       </ul>
       <p style="font-size: 0.8rem; color: var(--text-muted); border-top: 1px solid var(--border-color); padding-top: 10px;">
         Программа оптимизирована для работы в любом браузере, поддерживает офлайн-режим (PWA), установку ярлыка на рабочий стол ПК и смартфоны.
       </p>
       <div style="text-align: right; margin-top: 16px;">
         <button class="btn btn-primary" id="closeMethodologyBtn">Понятно</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="newsModal">
+    <div class="modal-dialog">
+      <h3 id="newsModalTitle">НОВОСТЬ</h3>
+      <div class="news-detail-meta" id="newsModalMeta"></div>
+      <div class="news-detail-summary" id="newsModalSummary"></div>
+      <div class="news-detail-impact" id="newsModalImpact"></div>
+      <div class="modal-actions">
+        <a class="btn" id="newsModalLink" href="#" target="_blank" rel="noopener" style="display: none;">🔗 Открыть источник</a>
+        <button class="btn btn-primary" id="closeNewsModalBtn">Закрыть</button>
       </div>
     </div>
   </div>
@@ -798,7 +855,7 @@
         name: "Ядерная угроза и ОМП",
         icon: "☢️",
         color: "#ff334b",
-        weight: 2.2,
+        weight: 2.5,
         escalationKeywords: [
           "nuclear", "warhead", "icbm", "enrichment", "uranium", "plutonium", "tactical nuke",
           "atomic", "missile test", "deterrence", "sarmat", "yars", "hypersonic", "proliferation",
@@ -815,7 +872,7 @@
         name: "Геополитические конфликты",
         icon: "⚔️",
         color: "#ff9800",
-        weight: 1.7,
+        weight: 1.5,
         escalationKeywords: [
           "war", "invasion", "airstrike", "offensive", "mobilization", "tanks", "drone strike",
           "casualties", "martial law", "frontline", "escalation", "skirmish", "missile", "combat",
@@ -833,7 +890,7 @@
         name: "Климатический кризис",
         icon: "🌱",
         color: "#00e676",
-        weight: 1.4,
+        weight: 2.0,
         escalationKeywords: [
           "climate", "global warming", "heatwave", "glacier melt", "drought", "emissions", "wildfire",
           "tipping point", "permafrost", "sea level", "acidification", "catastrophe", "antarctica",
@@ -850,7 +907,7 @@
         name: "ИИ и разрушительные технологии",
         icon: "🤖",
         color: "#00d2ff",
-        weight: 1.3,
+        weight: 2.0,
         escalationKeywords: [
           "ai", "artificial intelligence", "superintelligence", "agi", "autonomous weapon", "cyberattack",
           "grid hack", "deepfake", "zero-day", "malware", "bioweapon", "infrastructure attack",
@@ -867,7 +924,7 @@
         name: "Биобезопасность и пандемии",
         icon: "☣️",
         color: "#ea80fc",
-        weight: 1.3,
+        weight: 1.5,
         escalationKeywords: [
           "pandemic", "bird flu", "h5n1", "gain of function", "pathogen", "virus outbreak", "biohazard",
           "laboratory leak", "contagion", "mutation", "ebola",
@@ -880,6 +937,10 @@
         ]
       }
     };
+
+    // Официальное положение часов (Bulletin of the Atomic Scientists).
+    // На 27.01.2026 — 85 секунд до полуночи. Обновляется раз в год.
+    const BASE_SECONDS = 85;
 
     const INITIAL_NEWS = [
       {
@@ -941,7 +1002,7 @@
     ];
 
     const state = {
-      baseSeconds: 90,
+      baseSeconds: BASE_SECONDS,
       currentSeconds: 90,
       calculatedShift: 0,
       newsList: [...INITIAL_NEWS],
@@ -995,12 +1056,27 @@
       } catch (e) {}
     }
 
+    // Приводит текст к нижнему регистру и заменяет ё на е — для стабильного поиска.
+    function normalizeText(text) {
+      return (text || "").toLowerCase().replace(/ё/g, "е");
+    }
+
+    // Ищет ключевое слово: фразы (со пробелом) — как подстроку,
+    // отдельные слова — как НАЧАЛО слова. Так короткое «ии» ловится
+    // только как самостоятельное слово, а не внутри «линии» или «аварии».
+    function hasKeyword(text, words, keyword) {
+      const kw = normalizeText(keyword);
+      if (kw.includes(" ")) return text.includes(kw);
+      return words.some((word) => word.startsWith(kw));
+    }
+
     function analyzeArticle(title, summary = "") {
-      const fullText = (title + " " + summary).toLowerCase();
+      const text = normalizeText(title + " " + summary);
+      const words = text.split(/[^a-zа-я0-9]+/).filter(Boolean);
+
       let bestCategory = null;
       let maxCatScore = -1;
-      let totalEscalation = 0;
-      let totalDeescalation = 0;
+      let totalScore = 0;
       const detectedKeywords = [];
 
       for (const [catKey, cat] of Object.entries(THREAT_CATEGORIES)) {
@@ -1008,38 +1084,46 @@
         let de = 0;
 
         for (const kw of cat.escalationKeywords) {
-          if (fullText.includes(kw)) {
+          if (hasKeyword(text, words, kw)) {
             esc++;
             if (!detectedKeywords.includes(kw)) detectedKeywords.push(kw);
           }
         }
 
         for (const kw of cat.deescalationKeywords) {
-          if (fullText.includes(kw)) {
+          if (hasKeyword(text, words, kw)) {
             de++;
             if (!detectedKeywords.includes(kw)) detectedKeywords.push("✓ " + kw);
           }
         }
 
-        const score = (esc * 1.0 - de * 1.25) * cat.weight;
-        totalEscalation += esc * cat.weight;
-        totalDeescalation += de * cat.weight * 1.25;
+        // Вклад категории: эскалация «+», разрядка «−» с усилением 1.5×.
+        const catScore = cat.weight * (esc - 1.5 * de);
+        totalScore += catScore;
 
-        if (Math.abs(score) > maxCatScore) {
-          maxCatScore = Math.abs(score);
+        if (Math.abs(catScore) > maxCatScore) {
+          maxCatScore = Math.abs(catScore);
           bestCategory = catKey;
         }
       }
 
-      const net = totalEscalation - totalDeescalation;
-      const itemDeltaSec = Math.tanh(net / 3.5) * 3.2;
+      // Нелинейное сжатие: вклад одной новости ограничен ±4 секундами.
+      const itemDeltaSec = 4 * Math.tanh(totalScore / 4);
 
       return {
         category: bestCategory || 'conflict',
-        netScore: net,
+        netScore: totalScore,
         itemDeltaSec: Math.round(itemDeltaSec * 10) / 10,
         keywords: detectedKeywords.slice(0, 4)
       };
+    }
+
+    // Возраст новости в днях (null — если дата не распознана: сценарии и ручные записи).
+    function newsAgeDays(item) {
+      if (!item.date) return null;
+      const time = Date.parse(item.date);
+      if (isNaN(time)) return null;
+      return Math.max(0, (Date.now() - time) / 86400000);
     }
 
     function recomputeClock() {
@@ -1051,23 +1135,41 @@
         biology: { sumDelta: 0, count: 0 }
       };
 
-      let totalRawDelta = 0;
-
-      state.newsList.forEach((item) => {
+      // 1. Оцениваем каждую новость и запоминаем её возраст.
+      const analyzed = state.newsList.map((item) => {
         const analysis = analyzeArticle(item.title, item.summary);
         item.computedCategory = item.category || analysis.category;
         item.computedDelta = analysis.itemDeltaSec;
         item.detectedKeywords = analysis.keywords;
+        return { item: item, delta: analysis.itemDeltaSec, ageDays: newsAgeDays(item) };
+      });
 
-        totalRawDelta += item.computedDelta;
-        if (vectorTotals[item.computedCategory]) {
-          vectorTotals[item.computedCategory].sumDelta += item.computedDelta;
-          vectorTotals[item.computedCategory].count++;
+      // 2. Вес свежести: самая свежая датированная новость весит 1,
+      //    остальные затухают с периодом полураспада 30 дней.
+      const datedAges = analyzed
+        .filter((a) => a.ageDays !== null)
+        .map((a) => a.ageDays);
+      const newestAge = datedAges.length ? Math.min.apply(null, datedAges) : 0;
+      const HALF_LIFE_DAYS = 30;
+
+      // 3. Суммируем взвешенные вклады.
+      let totalRawDelta = 0;
+      analyzed.forEach((a) => {
+        const weight = a.ageDays === null
+          ? 1
+          : Math.pow(0.5, (a.ageDays - newestAge) / HALF_LIFE_DAYS);
+        const weightedDelta = a.delta * weight;
+
+        totalRawDelta += weightedDelta;
+        if (vectorTotals[a.item.computedCategory]) {
+          vectorTotals[a.item.computedCategory].sumDelta += weightedDelta;
+          vectorTotals[a.item.computedCategory].count++;
         }
       });
 
-      const maxRange = totalRawDelta >= 0 ? 65 : 120;
-      const shift = Math.tanh(totalRawDelta / 16) * maxRange;
+      // 4. Нелинейный сдвиг: к полуночи «легче» (60), обратно — сложнее (120).
+      const maxRange = totalRawDelta >= 0 ? 60 : 120;
+      const shift = Math.tanh(totalRawDelta / 12) * maxRange;
       state.calculatedShift = Math.round(shift * 10) / 10;
 
       state.currentSeconds = Math.max(10, Math.min(600, Math.round(state.baseSeconds - state.calculatedShift)));
@@ -1251,7 +1353,7 @@
       levelEl.style.color = defconColor;
 
       const shiftPrefix = state.calculatedShift >= 0 ? "+" : "";
-      deltaMetaEl.textContent = `Официальный базис: 90 сек. | Расчетный сдвиг новостей: ${shiftPrefix}${state.calculatedShift} сек.`;
+      deltaMetaEl.textContent = `Официальный базис: ${BASE_SECONDS} сек. | Расчетный сдвиг новостей: ${shiftPrefix}${state.calculatedShift} сек.`;
 
       const container = document.getElementById('vectorsContainer');
       container.innerHTML = '';
@@ -1331,6 +1433,16 @@
 
         const card = document.createElement('div');
         card.className = 'news-card';
+        card.setAttribute('role', 'button');
+        card.setAttribute('tabindex', '0');
+        card.title = 'Нажмите, чтобы прочитать полностью';
+        card.onclick = () => openNewsModal(item.id);
+        card.onkeydown = (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            openNewsModal(item.id);
+          }
+        };
         card.innerHTML = `
           <div class="news-card-content">
             <div class="news-card-title">${item.title}</div>
@@ -1344,7 +1456,7 @@
           <div class="news-card-impact">
             <div class="impact-val" style="color: ${deltaColor};">${deltaSign}</div>
             <div class="impact-desc">${impactLabel}</div>
-            <button class="btn" style="padding: 2px 6px; font-size: 0.7rem; margin-top: 6px;" onclick="removeNewsItem('${item.id}')" title="Удалить из расчета">✕</button>
+            <button class="btn" style="padding: 2px 6px; font-size: 0.7rem; margin-top: 6px;" onclick="event.stopPropagation(); removeNewsItem('${item.id}')" title="Удалить из расчета">✕</button>
           </div>
         `;
         container.appendChild(card);
@@ -1355,6 +1467,51 @@
       state.newsList = state.newsList.filter(n => n.id !== id);
       showToast("Событие удалено из расчета");
       recomputeClock();
+    }
+
+    function openNewsModal(id) {
+      const item = state.newsList.find(n => n.id === id);
+      if (!item) return;
+
+      const cat = THREAT_CATEGORIES[item.computedCategory] || THREAT_CATEGORIES.conflict;
+      const deltaSec = item.computedDelta || 0;
+      const deltaSign = deltaSec >= 0 ? `+${deltaSec}с` : `${deltaSec}с`;
+      const deltaColor = deltaSec >= 0 ? 'var(--accent-red)' : 'var(--accent-green)';
+      const impactLabel = deltaSec >= 0
+        ? 'Эскалация — двигает стрелку к полуночи'
+        : 'Разрядка — отодвигает стрелку назад';
+
+      document.getElementById('newsModalTitle').textContent = item.title || 'Новость';
+
+      document.getElementById('newsModalMeta').innerHTML = `
+        <span class="category-badge cat-${item.computedCategory}">${cat.icon} ${cat.name}</span>
+        <span>📅 ${item.date || 'Сегодня'}</span>
+        <span>📡 ${item.source || 'Инфо-агентство'}</span>
+        ${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
+      `;
+
+      document.getElementById('newsModalSummary').textContent =
+        (item.summary && item.summary.trim())
+          ? item.summary.trim()
+          : 'Развёрнутое описание для этой записи отсутствует — это встроенная сводка-заглушка.';
+
+      document.getElementById('newsModalImpact').innerHTML =
+        `Влияние на часы: <strong style="color:${deltaColor};">${deltaSign}</strong> — ${impactLabel}`;
+
+      const linkEl = document.getElementById('newsModalLink');
+      if (item.link) {
+        linkEl.href = item.link;
+        linkEl.style.display = 'inline-flex';
+      } else {
+        linkEl.style.display = 'none';
+        linkEl.removeAttribute('href');
+      }
+
+      document.getElementById('newsModal').classList.add('open');
+    }
+
+    function closeNewsModal() {
+      document.getElementById('newsModal').classList.remove('open');
     }
 
     async function fetchLiveNews() {
@@ -1384,9 +1541,10 @@
                   fetchedItems.push({
                     id: "rss-" + Date.now() + "-" + idx,
                     title: item.title.trim(),
-                    summary: (item.description || "").replace(/<[^>]*>?/gm, '').slice(0, 200),
+                    summary: (item.description || "").replace(/<[^>]*>?/gm, '').slice(0, 400),
                     source: data.feed ? (data.feed.title || "Новости ООН") : "Global Wire",
-                    date: (item.pubDate || "").split(' ')[0] || new Date().toISOString().split('T')[0]
+                    date: (item.pubDate || "").split(' ')[0] || new Date().toISOString().split('T')[0],
+                    link: item.link || ""
                   });
                 }
               });
@@ -1417,7 +1575,8 @@
                       title: p.title.trim(),
                       summary: p.selftext || "",
                       source: "Reddit r/worldnews",
-                      date: new Date(p.created_utc * 1000).toISOString().split('T')[0]
+                      date: new Date(p.created_utc * 1000).toISOString().split('T')[0],
+                      link: p.url || (p.permalink ? "https://www.reddit.com" + p.permalink : "")
                     });
                   }
                 });
@@ -1445,7 +1604,8 @@
                     title: p.title.trim(),
                     summary: p.selftext || "",
                     source: "Reddit r/worldnews",
-                    date: new Date(p.created_utc * 1000).toISOString().split('T')[0]
+                    date: new Date(p.created_utc * 1000).toISOString().split('T')[0],
+                    link: p.url || (p.permalink ? "https://www.reddit.com" + p.permalink : "")
                   });
                 }
               });
@@ -1641,8 +1801,8 @@
         showToast("Активирован сценарий: Глобальное перемирие и разрядка");
       } else {
         state.newsList = [...INITIAL_NEWS];
-        state.baseSeconds = 90;
-        showToast("Сброс к официальному значению (90 сек)");
+        state.baseSeconds = BASE_SECONDS;
+        showToast("Сброс к официальному значению (85 сек)");
       }
 
       playAlertSound();
@@ -1743,6 +1903,15 @@
       document.getElementById('closeMethodologyBtn').addEventListener('click', () => modal.classList.remove('open'));
       modal.addEventListener('click', (e) => {
         if (e.target === modal) modal.classList.remove('open');
+      });
+
+      const newsModal = document.getElementById('newsModal');
+      document.getElementById('closeNewsModalBtn').addEventListener('click', closeNewsModal);
+      newsModal.addEventListener('click', (e) => {
+        if (e.target === newsModal) closeNewsModal();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeNewsModal();
       });
 
       setInterval(() => {
