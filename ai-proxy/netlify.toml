@@ -1,0 +1,7 @@
+[build]
+  functions = "netlify/functions"
+  publish = "public"
+
+# Лимит на IP и CORS настраиваются переменными окружения в панели Netlify
+# (Site settings → Environment variables): AI_API_KEY, AI_API_URL, AI_MODEL,
+# ALLOWED_ORIGINS, PER_IP_DAILY. См. README.md рядом.
