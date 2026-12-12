@@ -11,7 +11,7 @@ It runs directly in the browser and also works as an installable PWA with an
 offline mode.
 
 **Live version:** https://pigibabay-tech.github.io/DoomsdayClock/
-**Version:** 1.2.0 (December 2026) — full localization (interface and news in three
+**Version:** 1.2.1 (December 2026) — full localization (interface and news in three
 languages) and a "Text analyzer" instead of manually adding news items.
 
 ---
@@ -55,7 +55,7 @@ calculation still work.
 
 The app is fully translated into three languages: **Russian**, **English** and
 **Chinese (Simplified)**. The language switcher is in the header, next to the
-"Sound" button.
+"Sound" button (a globe icon plus the language name).
 
 - On the first visit the language is detected from the browser
   (`navigator.language`): `ru-*` → Russian, `zh-*` → Chinese, otherwise English.

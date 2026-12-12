@@ -90,11 +90,72 @@
 
     .header-actions { display: flex; gap: 10px; align-items: center; }
 
-    .lang-select {
-      padding: 6px 8px;
+    /* Переключатель языка: иконка глобуса + названия языков на родном языке.
+     * Флаги для языков не используем — это общепринятая практика
+     * (флаг обозначает страну, а не язык; W3C i18n, US Web Design System). */
+    .lang-picker { position: relative; }
+
+    .lang-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 8px;
+      color: var(--text-main);
+      font-family: var(--font-mono);
       font-size: 0.78rem;
-      min-width: 96px;
+      padding: 7px 10px;
+      cursor: pointer;
+      transition: all 0.2s ease;
     }
+
+    .lang-btn:hover, .lang-btn[aria-expanded="true"] {
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+    }
+
+    .lang-globe { font-size: 0.9rem; line-height: 1; }
+    .lang-caret { font-size: 0.6rem; opacity: 0.7; }
+
+    .lang-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      min-width: 158px;
+      list-style: none;
+      margin: 0;
+      padding: 4px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 10px;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+      display: none;
+      z-index: 50;
+    }
+
+    .lang-picker.open .lang-menu { display: block; }
+
+    .lang-option {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 9px;
+      padding: 8px 10px;
+      border-radius: 7px;
+      font-size: 0.82rem;
+      cursor: pointer;
+      color: var(--text-main);
+    }
+
+    .lang-option:hover, .lang-option:focus {
+      background: rgba(255, 255, 255, 0.07);
+      outline: none;
+    }
+
+    .lang-option[aria-selected="true"] { color: var(--accent-cyan); }
+    .lang-check { visibility: hidden; font-size: 0.8rem; }
+    .lang-option[aria-selected="true"] .lang-check { visibility: visible; }
 
     .btn {
       background: var(--bg-card);
@@ -453,16 +514,6 @@
 
     .input-field:focus { outline: none; border-color: var(--accent-cyan); }
 
-    .select-field {
-      background: #0d1117;
-      border: 1px solid var(--border-color);
-      border-radius: 6px;
-      color: var(--text-main);
-      padding: 8px 12px;
-      font-size: 0.85rem;
-      font-family: var(--font-mono);
-    }
-
     /* News Cards */
     .news-list {
       display: flex;
@@ -702,11 +753,18 @@
       </div>
     </div>
     <div class="header-actions">
-      <select class="select-field lang-select" id="langSelect" aria-label="Language" data-i18n-title="lang.label" title="Язык">
-        <option value="ru" data-i18n="lang.ru">Русский</option>
-        <option value="en" data-i18n="lang.en">English</option>
-        <option value="zh" data-i18n="lang.zh">中文</option>
-      </select>
+      <div class="lang-picker" id="langPicker">
+        <button class="lang-btn" id="langBtn" type="button" aria-haspopup="listbox" aria-expanded="false" data-i18n-title="lang.label" title="Язык">
+          <span class="lang-globe" aria-hidden="true">🌐</span>
+          <span class="lang-name" id="langName">Русский</span>
+          <span class="lang-caret" aria-hidden="true">▾</span>
+        </button>
+        <ul class="lang-menu" id="langMenu" role="listbox" aria-label="Language">
+          <li class="lang-option" role="option" data-lang="ru" tabindex="0" aria-selected="true"><span data-i18n="lang.ru">Русский</span><span class="lang-check" aria-hidden="true">✓</span></li>
+          <li class="lang-option" role="option" data-lang="en" tabindex="0" aria-selected="false"><span data-i18n="lang.en">English</span><span class="lang-check" aria-hidden="true">✓</span></li>
+          <li class="lang-option" role="option" data-lang="zh" tabindex="0" aria-selected="false"><span data-i18n="lang.zh">中文</span><span class="lang-check" aria-hidden="true">✓</span></li>
+        </ul>
+      </div>
       <button class="btn" id="audioBtn" data-i18n-title="header.audioTitle" title="Включить/выключить звук">
         <span id="audioIcon">🔇</span> <span data-i18n="header.audio">Звук</span>
       </button>
@@ -898,7 +956,6 @@
     <div data-i18n="footer.line">Часы Судного Дня // Doomsday Clock Online Monitor &bull; PWA Ready</div>
     <div class="footer-links">
       <a href="https://thebulletin.org/doomsday-clock/" target="_blank" rel="noopener">Bulletin of the Atomic Scientists</a>
-      <a href="#" id="openMethodologyLink" data-i18n="footer.how">Как это работает?</a>
       <a href="https://github.com/pigibabay-tech" target="_blank" rel="noopener" data-i18n="footer.author">Автор: pigibabay-tech</a>
     </div>
   </footer>
@@ -1215,7 +1272,6 @@
         'sound.on': `Звуковые эффекты включены`,
         'sound.off': `Звук отключен`,
         'footer.line': `Часы Судного Дня // Doomsday Clock Online Monitor • PWA Ready`,
-        'footer.how': `Как это работает?`,
         'footer.author': `Автор: pigibabay-tech`,
         'cat.nuclear': `Ядерная угроза и ОМП`,
         'cat.conflict': `Геополитические конфликты`,
@@ -1346,7 +1402,6 @@
         'sound.on': `Sound effects on`,
         'sound.off': `Sound off`,
         'footer.line': `Doomsday Clock // Online Monitor • PWA Ready`,
-        'footer.how': `How it works?`,
         'footer.author': `Author: pigibabay-tech`,
         'cat.nuclear': `Nuclear threat & WMD`,
         'cat.conflict': `Geopolitical conflicts`,
@@ -1477,7 +1532,6 @@
         'sound.on': `音效已开启`,
         'sound.off': `声音已关闭`,
         'footer.line': `末日时钟 // 在线监测 • 支持 PWA`,
-        'footer.how': `工作原理`,
         'footer.author': `作者：pigibabay-tech`,
         'cat.nuclear': `核威胁与大规模杀伤性武器`,
         'cat.conflict': `地缘政治冲突`,
@@ -1529,6 +1583,19 @@
       renderFeedStatus();
     }
 
+    // Переключатель языка: на кнопке — глобус и название текущего языка,
+    // в списке — названия на родном языке и галочка у выбранного.
+    function renderLangPicker() {
+      const picker = document.getElementById('langPicker');
+      if (!picker) return;
+      const name = document.getElementById('langName');
+      if (name) name.textContent = t('lang.' + state.lang);
+      picker.querySelectorAll('.lang-option').forEach(opt => {
+        opt.setAttribute('aria-selected',
+          opt.getAttribute('data-lang') === state.lang ? 'true' : 'false');
+      });
+    }
+
     function formatDeltaSeconds(value) {
       const rounded = Math.round(value * 10) / 10;
       if (Math.abs(rounded) < 0.05) return t('unit.zero');
@@ -1573,9 +1640,8 @@
       document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
         el.placeholder = t(el.getAttribute('data-i18n-placeholder'));
       });
-      const langSelect = document.getElementById('langSelect');
-      if (langSelect) langSelect.value = state.lang;
       renderFeedStatus();
+      renderLangPicker();
       const neutralBtn = document.getElementById('toggleNeutralBtn');
       if (neutralBtn) {
         const span = neutralBtn.querySelector('[data-i18n]');
@@ -2794,18 +2860,40 @@
         if (e.target === analyzerModal) closeAnalyzer();
       });
 
-      const langSelect = document.getElementById('langSelect');
-      if (langSelect) {
-        langSelect.value = state.lang;
-        langSelect.addEventListener('change', () => setLanguage(langSelect.value));
-      }
+      const langPicker = document.getElementById('langPicker');
+      const langBtn = document.getElementById('langBtn');
+      const langMenu = document.getElementById('langMenu');
+      const closeLangMenu = () => {
+        langPicker.classList.remove('open');
+        langBtn.setAttribute('aria-expanded', 'false');
+      };
+      langBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const opened = langPicker.classList.toggle('open');
+        langBtn.setAttribute('aria-expanded', opened ? 'true' : 'false');
+      });
+      langMenu.querySelectorAll('.lang-option').forEach(opt => {
+        const choose = () => {
+          setLanguage(opt.getAttribute('data-lang'));
+          closeLangMenu();
+        };
+        opt.addEventListener('click', choose);
+        opt.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            choose();
+          }
+        });
+      });
+      document.addEventListener('click', (e) => {
+        if (!langPicker.contains(e.target)) closeLangMenu();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeLangMenu();
+      });
 
       const modal = document.getElementById('methodologyModal');
       document.getElementById('methodologyBtn').addEventListener('click', () => modal.classList.add('open'));
-      document.getElementById('openMethodologyLink').addEventListener('click', (e) => {
-        e.preventDefault();
-        modal.classList.add('open');
-      });
       document.getElementById('closeMethodologyBtn').addEventListener('click', () => modal.classList.remove('open'));
       modal.addEventListener('click', (e) => {
         if (e.target === modal) modal.classList.remove('open');
