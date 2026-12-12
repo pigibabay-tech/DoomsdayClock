@@ -90,6 +90,12 @@
 
     .header-actions { display: flex; gap: 10px; align-items: center; }
 
+    .lang-select {
+      padding: 6px 8px;
+      font-size: 0.78rem;
+      min-width: 96px;
+    }
+
     .btn {
       background: var(--bg-card);
       border: 1px solid var(--border-color);
@@ -405,29 +411,34 @@
       color: var(--accent-cyan);
     }
 
-    .news-controls-right { display: flex; gap: 8px; align-items: center; }
+    .news-controls-right { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
-    /* Custom News Input */
-    .custom-input-box {
-      background: rgba(255, 255, 255, 0.02);
-      border: 1px dashed var(--border-color);
-      border-radius: 8px;
-      padding: 14px;
-      margin-bottom: 16px;
-      display: none;
+    /* Analyzer (text check) */
+    .analyzer-result {
+      font-size: 0.88rem;
+      line-height: 1.6;
+      margin-top: 12px;
     }
 
-    .custom-input-box.open {
-      display: block;
-      animation: fadeIn 0.3s ease;
+    .analyzer-result .analyzer-row {
+      display: flex;
+      gap: 8px;
+      padding: 6px 0;
+      border-bottom: 1px solid var(--border-color);
     }
 
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(-6px); }
-      to { opacity: 1; transform: translateY(0); }
+    .analyzer-result .analyzer-label {
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      min-width: 120px;
     }
 
-    .custom-input-form { display: flex; flex-direction: column; gap: 10px; }
+    .analyzer-result .analyzer-hint {
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      margin-top: 10px;
+    }
 
     .input-field {
       background: #0d1117;
@@ -441,8 +452,6 @@
     }
 
     .input-field:focus { outline: none; border-color: var(--accent-cyan); }
-
-    .form-row { display: flex; gap: 10px; flex-wrap: wrap; }
 
     .select-field {
       background: #0d1117;
@@ -688,18 +697,23 @@
     <div class="header-logo">
       <div class="logo-pulse"></div>
       <div>
-        <div class="header-title">ЧАСЫ СУДНОГО ДНЯ</div>
-        <div class="header-sub">DOOMSDAY CLOCK // МОНИТОРИНГ УГРОЗ ЦИВИЛИЗАЦИИ</div>
+        <div class="header-title" data-i18n="app.title">ЧАСЫ СУДНОГО ДНЯ</div>
+        <div class="header-sub" data-i18n="app.subtitle">DOOMSDAY CLOCK // МОНИТОРИНГ УГРОЗ ЦИВИЛИЗАЦИИ</div>
       </div>
     </div>
     <div class="header-actions">
-      <button class="btn" id="audioBtn" title="Включить/выключить звук">
-        <span id="audioIcon">🔇</span> Звук
+      <select class="select-field lang-select" id="langSelect" aria-label="Language" data-i18n-title="lang.label" title="Язык">
+        <option value="ru" data-i18n="lang.ru">Русский</option>
+        <option value="en" data-i18n="lang.en">English</option>
+        <option value="zh" data-i18n="lang.zh">中文</option>
+      </select>
+      <button class="btn" id="audioBtn" data-i18n-title="header.audioTitle" title="Включить/выключить звук">
+        <span id="audioIcon">🔇</span> <span data-i18n="header.audio">Звук</span>
       </button>
-      <button class="btn btn-cyan" id="installBtn" style="display:none;" title="Установить ярлык на экран">
-        📥 Установить ярлык
+      <button class="btn btn-cyan" id="installBtn" style="display:none;" data-i18n-title="header.installTitle" title="Установить ярлык на экран">
+        <span data-i18n="header.install">📥 Установить ярлык</span>
       </button>
-      <button class="btn" id="methodologyBtn">
+      <button class="btn" id="methodologyBtn" data-i18n="header.methodology">
         ❓ Как это работает?
       </button>
     </div>
@@ -710,9 +724,9 @@
       <div class="card">
         <div class="card-header">
           <div class="card-title">
-            <span>⏱️</span> ТАКТИЧЕСКИЙ ЦИФЕРБЛАТ
+            <span>⏱️</span> <span data-i18n="clock.title">ТАКТИЧЕСКИЙ ЦИФЕРБЛАТ</span>
           </div>
-          <div id="liveNetBadge" style="font-family: var(--font-mono); font-size: 0.72rem; color: var(--accent-green);">
+          <div id="liveNetBadge" style="font-family: var(--font-mono); font-size: 0.72rem; color: var(--accent-green);" data-i18n="clock.active">
             ● АКТИВНО
           </div>
         </div>
@@ -741,9 +755,9 @@
       <div class="card">
         <div class="card-header">
           <div class="card-title">
-            <span>📡</span> ТЕЛЕМЕТРИЯ 5 ВЕКТОРОВ УГРОЗ
+            <span>📡</span> <span data-i18n="telemetry.title">ТЕЛЕМЕТРИЯ 5 ВЕКТОРОВ УГРОЗ</span>
           </div>
-          <div style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-muted);" id="vectorLastUpdate">
+          <div style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-muted);" id="vectorLastUpdate" data-i18n="clock.updated">
             Обновлено: только что
           </div>
         </div>
@@ -751,13 +765,13 @@
         <div class="vectors-list" id="vectorsContainer"></div>
 
         <div class="scenarios-box">
-          <div class="scenarios-title">🧪 СИМУЛЯТОР ГЛОБАЛЬНЫХ СЦЕНАРИЕВ</div>
+          <div class="scenarios-title" data-i18n="scenarios.title">🧪 СИМУЛЯТОР ГЛОБАЛЬНЫХ СЦЕНАРИЕВ</div>
           <div class="scenario-buttons">
-            <button class="btn-scenario" data-scenario="caribbean">🚀 Карибский кризис 2.0 (25с)</button>
-            <button class="btn-scenario" data-scenario="cyberai">🤖 Киберколлапс & Неконтролируемый ИИ (45с)</button>
-            <button class="btn-scenario" data-scenario="climate">🌊 Коллапс ледников и засуха (60с)</button>
-            <button class="btn-scenario" data-scenario="peace">🕊️ Глобальный мирный договор (190с)</button>
-            <button class="btn-scenario" data-scenario="reset">🔄 Сброс к официальному (90с)</button>
+            <button class="btn-scenario" data-scenario="caribbean" data-i18n="scenario.caribbean">🚀 Карибский кризис 2.0 (25с)</button>
+            <button class="btn-scenario" data-scenario="cyberai" data-i18n="scenario.cyberai">🤖 Киберколлапс & Неконтролируемый ИИ (45с)</button>
+            <button class="btn-scenario" data-scenario="climate" data-i18n="scenario.climate">🌊 Коллапс ледников и засуха (60с)</button>
+            <button class="btn-scenario" data-scenario="peace" data-i18n="scenario.peace">🕊️ Глобальный мирный договор (190с)</button>
+            <button class="btn-scenario" data-scenario="reset" data-i18n="scenario.reset">🔄 Сброс к официальному (90с)</button>
           </div>
         </div>
       </div>
@@ -767,54 +781,34 @@
       <div class="news-section-header">
         <div>
           <div class="card-title" style="margin-bottom: 4px;">
-            <span>🌐</span> МИРОВОЙ НОВОСТНОЙ ПОТОК И АНАЛИЗ УГРОЗ
+            <span>🌐</span> <span data-i18n="news.title">МИРОВОЙ НОВОСТНОЙ ПОТОК И АНАЛИЗ УГРОЗ</span>
           </div>
-          <div style="font-size: 0.78rem; color: var(--text-muted);">
+          <div style="font-size: 0.78rem; color: var(--text-muted);" data-i18n="news.subtitle">
             Отобраны новости, затрагивающие векторы угроз, — отсортированы по силе влияния. Оценка эскалации и разрядки по ключевым словам.
           </div>
         </div>
 
         <div class="news-controls-right">
-          <button class="btn btn-primary" id="syncNewsBtn" title="Получить свежие мировые новости онлайн">
-            🔄 Загрузить новости онлайн
+          <button class="btn btn-primary" id="syncNewsBtn" data-i18n-title="news.syncTitle" title="Получить свежие мировые новости онлайн">
+            <span data-i18n="news.sync">🔄 Загрузить новости онлайн</span>
           </button>
-          <button class="btn" id="toggleCustomInputBtn" title="Добавить свою новость или текст для анализа">
-            ✍️ Свой инцидент
+          <button class="btn" id="analyzerBtn" data-i18n-title="news.analyzeTitle" title="Проверить свой текст по ключевым словам (без добавления в список)">
+            <span data-i18n="news.analyze">🧪 Анализатор текста</span>
           </button>
         </div>
-      </div>
-
-      <div class="custom-input-box" id="customInputBox">
-        <form class="custom-input-form" id="customNewsForm">
-          <input type="text" class="input-field" id="customTitle" placeholder="Введите заголовок события или мировой новости..." required>
-          <div class="form-row">
-            <select class="select-field" id="customCategory">
-              <option value="auto">Автоопределение категории</option>
-              <option value="nuclear">Ядерная угроза и ОМП</option>
-              <option value="conflict">Геополитика и Войны</option>
-              <option value="climate">Климат и Экология</option>
-              <option value="technology">ИИ и Кибервойны</option>
-              <option value="biology">Биобезопасность</option>
-            </select>
-            <input type="text" class="input-field" id="customSummary" style="flex: 2;" placeholder="Краткое описание / подробности (необязательно)">
-            <button type="submit" class="btn btn-primary">
-              ⚡ Интерполировать угрозу
-            </button>
-          </div>
-        </form>
       </div>
 
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
         <div class="news-filters">
-          <div class="filter-chip active" data-filter="all">Все категории (<span id="countAll">0</span>)</div>
-          <div class="filter-chip" data-filter="nuclear">Ядерные (<span id="countNuclear">0</span>)</div>
-          <div class="filter-chip" data-filter="conflict">Конфликты (<span id="countConflict">0</span>)</div>
-          <div class="filter-chip" data-filter="climate">Климат (<span id="countClimate">0</span>)</div>
-          <div class="filter-chip" data-filter="technology">ИИ & Кибер (<span id="countTechnology">0</span>)</div>
-          <div class="filter-chip" data-filter="biology">Био (<span id="countBiology">0</span>)</div>
+          <div class="filter-chip active" data-filter="all"><span data-i18n="filter.all">Все категории</span> (<span id="countAll">0</span>)</div>
+          <div class="filter-chip" data-filter="nuclear"><span data-i18n="filter.nuclear">Ядерные</span> (<span id="countNuclear">0</span>)</div>
+          <div class="filter-chip" data-filter="conflict"><span data-i18n="filter.conflict">Конфликты</span> (<span id="countConflict">0</span>)</div>
+          <div class="filter-chip" data-filter="climate"><span data-i18n="filter.climate">Климат</span> (<span id="countClimate">0</span>)</div>
+          <div class="filter-chip" data-filter="technology"><span data-i18n="filter.technology">ИИ & Кибер</span> (<span id="countTechnology">0</span>)</div>
+          <div class="filter-chip" data-filter="biology"><span data-i18n="filter.biology">Био</span> (<span id="countBiology">0</span>)</div>
         </div>
         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
-          <button class="btn" id="toggleNeutralBtn" style="padding: 2px 8px; font-size: 0.72rem;" title="Показывать новости без влияния на часы">👁 Показать нейтральные</button>
+          <button class="btn" id="toggleNeutralBtn" style="padding: 2px 8px; font-size: 0.72rem;" data-i18n-title="filter.neutralTitle" title="Показывать новости без влияния на часы"><span data-i18n="filter.showNeutral">👁 Показать нейтральные</span></button>
           <div style="font-family: var(--font-mono); font-size: 0.75rem; color: var(--text-muted);" id="feedStatus">
             Источник: стартовый набор
           </div>
@@ -827,58 +821,73 @@
 
   <div class="modal-backdrop" id="methodologyModal">
     <div class="modal-dialog">
-      <h3>КАК ЭТО РАБОТАЕТ</h3>
-      <p>
+      <h3 data-i18n="method.title">КАК ЭТО РАБОТАЕТ</h3>
+      <p data-i18n-html="method.intro">
         <strong>Часы Судного дня (Doomsday Clock)</strong> — проект журнала <em>Bulletin of the Atomic Scientists</em>, учреждённый в 1947 году создателями первой атомной бомбы. Полночь символизирует катастрофу цивилизации, а оставшиеся секунды — уровень угрозы.
       </p>
-      <p>
+      <p data-i18n-html="method.principle">
         <strong>Главный принцип: каждая новость либо двигает стрелку к полуночи, либо от неё.</strong>
       </p>
       <ul>
-        <li><strong>Угроза (эскалация) — «+»:</strong> война, испытания ракет, кибератаки, таяние ледников, вспышки болезней. Такая новость <em>приближает</em> полночь.</li>
-        <li><strong>Разрядка — «−»:</strong> перемирие, договор о разоружении, инспекции МАГАТЭ, снижение выбросов. Такая новость <em>отодвигает</em> стрелку назад.</li>
-        <li><strong>Разрядка весит в 1.5 раза больше</strong> угрозы: «хорошую» новость отыграть сложнее, чем «плохую» — как в реальности.</li>
+        <li data-i18n-html="method.liEscalation"><strong>Угроза (эскалация) — «+»:</strong> война, испытания ракет, кибератаки, таяние ледников, вспышки болезней. Такая новость <em>приближает</em> полночь.</li>
+        <li data-i18n-html="method.liDeescalation"><strong>Разрядка — «−»:</strong> перемирие, договор о разоружении, инспекции МАГАТЭ, снижение выбросов. Такая новость <em>отодвигает</em> стрелку назад.</li>
+        <li data-i18n-html="method.liWeight"><strong>Разрядка весит в 1.5 раза больше</strong> угрозы: «хорошую» новость отыграть сложнее, чем «плохую» — как в реальности.</li>
       </ul>
-      <p>
+      <p data-i18n-html="method.howTitle">
         <strong>Как считается каждая новость:</strong> текст (заголовок + описание) разбивается на слова, и в нём ищутся ключевые слова по 5 векторам угроз.
       </p>
       <ul>
-        <li>по каждому вектору: <em>число слов угрозы − 1.5 × число слов разрядки</em>;</li>
-        <li>умножаем на вес вектора (ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5);</li>
-        <li>складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±4 секунд</strong>.</li>
+        <li data-i18n-html="method.liScore">по каждому вектору: <em>число слов угрозы − 1.5 × число слов разрядки</em>;</li>
+        <li data-i18n-html="method.liWeights">умножаем на вес вектора (ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5);</li>
+        <li data-i18n-html="method.liCap">складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±4 секунд</strong>.</li>
       </ul>
-      <p>
+      <p data-i18n-html="method.totals">
         <strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад одной новости (свежие влияют сильнее, старые затухают за ~30 дней; размер списка не разгоняет часы). Он сжимается, чтобы не было скачков, и ограничен: к полуночи — до 60 секунд, обратно — до 120; результат отнимается от официального базиса.
       </p>
-      <p>
+      <p data-i18n-html="method.basis">
         <strong>Официальный базис — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года).
       </p>
-      <p>
-        <strong>Перевод:</strong> заголовки и описания из англоязычных лент (BBC, Reddit) автоматически переводятся на русский. Переведённая карточка помечена значком «🌐 перевод», а в окне новости показан оригинальный текст для сверки. На расчёт перевод не влияет — часы всегда считаются по исходному тексту.
+      <p data-i18n-html="method.translation">
+        <strong>Перевод:</strong> заголовки и описания из иноязычных лент автоматически переводятся на выбранный язык интерфейса. Переведённая карточка помечена значком «🌐 перевод», а в окне новости показан оригинальный текст для сверки. На расчёт перевод не влияет — часы всегда считаются по исходному тексту.
       </p>
-      <p>
+      <p data-i18n-html="method.example">
         <strong>Пример:</strong> новость «подписано перемирие и договор о разоружении» содержит слова разрядки → её вклад <em>отрицательный</em>, и часов до полуночи становится больше. А новость «испытание ракеты» содержит слова угрозы → вклад <em>положительный</em>, и часы идут вперёд.
       </p>
-      <p style="font-size: 0.8rem; color: var(--text-muted); border-top: 1px solid var(--border-color); padding-top: 10px;">
+      <p style="font-size: 0.8rem; color: var(--text-muted); border-top: 1px solid var(--border-color); padding-top: 10px;" data-i18n="method.note">
         Важно: у настоящего Bulletin формулы нет — он ставит время раз в год решением совета экспертов. Здесь работает наша собственная прозрачная модель.
       </p>
       <div style="text-align: right; margin-top: 16px;">
-        <button class="btn btn-primary" id="closeMethodologyBtn">Понятно</button>
+        <button class="btn btn-primary" id="closeMethodologyBtn" data-i18n="method.ok">Понятно</button>
       </div>
     </div>
   </div>
 
   <div class="modal-backdrop" id="newsModal">
     <div class="modal-dialog">
-      <h3 id="newsModalTitle">НОВОСТЬ</h3>
+      <h3 id="newsModalTitle" data-i18n="modal.newsTitle">НОВОСТЬ</h3>
       <div class="news-detail-meta" id="newsModalMeta"></div>
       <div class="news-detail-summary" id="newsModalSummary"></div>
       <div class="news-detail-original" id="newsModalOriginal"></div>
       <div class="news-detail-impact" id="newsModalImpact"></div>
       <div class="modal-actions">
-        <a class="btn" id="newsModalLink" href="#" target="_blank" rel="noopener" style="display: none;">🔗 Открыть источник</a>
-        <button class="btn" id="newsModalTranslateBtn" style="display: none;">🌐 Перевести</button>
-        <button class="btn btn-primary" id="closeNewsModalBtn">Закрыть</button>
+        <a class="btn" id="newsModalLink" href="#" target="_blank" rel="noopener" style="display: none;" data-i18n="modal.openSource">🔗 Открыть источник</a>
+        <button class="btn" id="newsModalTranslateBtn" style="display: none;" data-i18n="modal.translate">🌐 Перевести</button>
+        <button class="btn btn-primary" id="closeNewsModalBtn" data-i18n="modal.close">Закрыть</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-backdrop" id="analyzerModal">
+    <div class="modal-dialog">
+      <h3 data-i18n="analyzer.title">АНАЛИЗАТОР ТЕКСТА</h3>
+      <p style="font-size: 0.85rem; color: var(--text-muted);" data-i18n="analyzer.intro">
+        Введите заголовок или текст — приложение покажет, какие ключевые слова сработают и какой вклад событие дало бы. В список новостей и в расчёт часов ничего не добавляется.
+      </p>
+      <textarea class="input-field" id="analyzerInput" rows="3" style="width: 100%; resize: vertical; font-family: inherit;" data-i18n-placeholder="analyzer.placeholder" placeholder="Например: испытание межконтинентальной ракеты и рост боеготовности"></textarea>
+      <div id="analyzerResult" class="analyzer-result"></div>
+      <div class="modal-actions">
+        <button class="btn btn-primary" id="analyzerRunBtn" data-i18n="analyzer.run">⚡ Проверить</button>
+        <button class="btn" id="closeAnalyzerBtn" data-i18n="analyzer.close">Закрыть</button>
       </div>
     </div>
   </div>
@@ -886,10 +895,11 @@
   <div id="toast">Уведомление</div>
 
   <footer>
-    <div>Часы Судного Дня // Doomsday Clock Online Monitor &bull; PWA Ready</div>
+    <div data-i18n="footer.line">Часы Судного Дня // Doomsday Clock Online Monitor &bull; PWA Ready</div>
     <div class="footer-links">
       <a href="https://thebulletin.org/doomsday-clock/" target="_blank" rel="noopener">Bulletin of the Atomic Scientists</a>
-      <a href="#" id="openMethodologyLink">Как это работает?</a>
+      <a href="#" id="openMethodologyLink" data-i18n="footer.how">Как это работает?</a>
+      <a href="https://github.com/pigibabay-tech" target="_blank" rel="noopener" data-i18n="footer.author">Автор: pigibabay-tech</a>
     </div>
   </footer>
 
@@ -1012,6 +1022,7 @@
         summary: "Положение по всей Украине резко ухудшается: удары по системам электро-, водо- и теплоснабжения усиливаются с приближением зимы.",
         category: "conflict",
         date: "2026-12-10",
+        sourceKey: "feed.label.un",
         source: "Новости ООН",
         link: "https://news.un.org/feed/view/ru/story/2026/12/1469285"
       },
@@ -1021,6 +1032,7 @@
         summary: "Кипр остается разделенным уже более полувека. И его народ заслуживает мира, заявил Генеральный секретарь ООН Антониу Гутерриш.",
         category: "conflict",
         date: "2026-12-11",
+        sourceKey: "feed.label.un",
         source: "Новости ООН",
         link: "https://news.un.org/feed/view/ru/story/2026/12/1469292"
       },
@@ -1071,6 +1083,520 @@
       }
     ];
 
+    /* ===== Локализация интерфейса (RU / EN / ZH) =====
+     * Все подписи собраны здесь. Статическая разметка помечена атрибутами
+     * data-i18n / data-i18n-html / data-i18n-title / data-i18n-placeholder,
+     * а динамические строки берутся через t('ключ').
+     */
+    const SUPPORTED_LANGS = ['ru', 'en', 'zh'];
+    const LANG_STORAGE_KEY = 'doomsday-clock-lang';
+
+    const I18N = {
+      ru: {
+        'app.documentTitle': `Часы Судного Дня — мониторинг угроз`,
+        'app.title': `ЧАСЫ СУДНОГО ДНЯ`,
+        'app.subtitle': `DOOMSDAY CLOCK // МОНИТОРИНГ УГРОЗ ЦИВИЛИЗАЦИИ`,
+        'header.audio': `Звук`,
+        'header.audioTitle': `Включить/выключить звук`,
+        'header.install': `📥 Установить ярлык`,
+        'header.installTitle': `Установить ярлык на экран`,
+        'header.methodology': `❓ Как это работает?`,
+        'lang.label': `Язык`,
+        'lang.ru': `Русский`,
+        'lang.en': `English`,
+        'lang.zh': `中文`,
+        'clock.title': `ТАКТИЧЕСКИЙ ЦИФЕРБЛАТ`,
+        'clock.active': `● АКТИВНО`,
+        'clock.updated': `Обновлено: только что`,
+        'clock.basis': `Официальный базис Bulletin: {base} сек. | Расчетный сдвиг: {shift} сек.`,
+        'telemetry.title': `ТЕЛЕМЕТРИЯ 5 ВЕКТОРОВ УГРОЗ`,
+        'defcon.5': `СТАБИЛЬНЫЙ`,
+        'defcon.4': `ПОВЫШЕННАЯ НАПРЯЖЕННОСТЬ`,
+        'defcon.3': `ВЫСОКИЙ (БОЕГОТОВНОСТЬ)`,
+        'defcon.2': `КРИТИЧЕСКИЙ (ПРЕДПОРОГОВЫЙ)`,
+        'defcon.1': `КАТАСТРОФИЧЕСКИЙ (КОЛЛАПС)`,
+        'scenarios.title': `🧪 СИМУЛЯТОР ГЛОБАЛЬНЫХ СЦЕНАРИЕВ`,
+        'scenario.caribbean': `🚀 Карибский кризис 2.0 (25с)`,
+        'scenario.cyberai': `🤖 Киберколлапс & Неконтролируемый ИИ (45с)`,
+        'scenario.climate': `🌊 Коллапс ледников и засуха (60с)`,
+        'scenario.peace': `🕊️ Глобальный мирный договор (190с)`,
+        'scenario.reset': `🔄 Сброс к официальному (90с)`,
+        'scenario.date': `Сценарий`,
+        'scenario.toast.caribbean': `Активирован сценарий: Карибский кризис 2.0`,
+        'scenario.toast.cyberai': `Активирован сценарий: Киберколлапс & ИИ`,
+        'scenario.toast.climate': `Активирован сценарий: Климатический коллапс`,
+        'scenario.toast.peace': `Активирован сценарий: Глобальное перемирие и разрядка`,
+        'scenario.toast.reset': `Сброс к официальному значению (85 сек)`,
+        'news.title': `🌐 МИРОВОЙ НОВОСТНОЙ ПОТОК И АНАЛИЗ УГРОЗ`,
+        'news.subtitle': `Отобраны новости, затрагивающие векторы угроз, — отсортированы по силе влияния. Оценка эскалации и разрядки по ключевым словам.`,
+        'news.sync': `🔄 Загрузить новости онлайн`,
+        'news.syncTitle': `Получить свежие мировые новости онлайн`,
+        'news.analyze': `🧪 Анализатор текста`,
+        'news.analyzeTitle': `Проверить свой текст по ключевым словам (без добавления в список)`,
+        'filter.all': `Все категории`,
+        'filter.nuclear': `Ядерные`,
+        'filter.conflict': `Конфликты`,
+        'filter.climate': `Климат`,
+        'filter.technology': `ИИ & Кибер`,
+        'filter.biology': `Био`,
+        'filter.showNeutral': `👁 Показать нейтральные`,
+        'filter.hideNeutral': `🙈 Скрыть нейтральные`,
+        'filter.neutralTitle': `Показывать новости без влияния на часы`,
+        'feed.initial': `Источник: стартовый набор`,
+        'feed.sources': `Источник: {sources}`,
+        'feed.offlineFile': `Источник: сеть недоступна (запуск из файла)`,
+        'feed.offline': `Источник: сеть недоступна`,
+        'feed.proxy': `Reddit r/worldnews (через CORS-шлюз)`,
+        'feed.direct': `Reddit (Прямое подключение)`,
+        'feed.label.un': `Новости ООН`,
+        'feed.label.bbc': `BBC World`,
+        'feed.label.reddit': `Reddit r/worldnews`,
+        'feed.polling': `⏳ Опрос спутников...`,
+        'feed.syncing': `Синхронизация с новостными лентами...`,
+        'feed.gotFresh': `Получено {n} свежих мировых новостей!`,
+        'feed.allLoaded': `Все последние мировые новости уже загружены`,
+        'feed.fileProtoToast': `Запуск из файла: онлайн-новости недоступны. Откройте сайт в интернете.`,
+        'feed.offlineToast': `Сеть недоступна — показаны уже загруженные новости`,
+        'news.today': `Сегодня`,
+        'news.unknownSource': `Инфо-агентство`,
+        'news.translatedBadge': `🌐 перевод`,
+        'news.translatedTitle': `Заголовок переведён автоматически`,
+        'news.cardOpenTitle': `Нажмите, чтобы прочитать полностью`,
+        'news.deleteTitle': `Удалить из расчета`,
+        'news.removed': `Событие удалено из расчета`,
+        'news.neutral': `Нейтрально`,
+        'news.escalation': `Эскалация`,
+        'news.deescalation': `Разрядка`,
+        'news.emptyCategory': `Нет событий в выбранной категории`,
+        'news.emptySignificant': `Нет значимых событий. Нажмите «Показать нейтральные».`,
+        'modal.newsTitle': `НОВОСТЬ`,
+        'modal.summaryMissing': `Развёрнутое описание для этой записи отсутствует — это встроенная сводка-заглушка.`,
+        'modal.original': `Оригинал:`,
+        'modal.originalSummary': `Оригинал описания:`,
+        'modal.openSource': `🔗 Открыть источник`,
+        'modal.translate': `🌐 Перевести`,
+        'modal.translating': `⏳ Перевожу…`,
+        'modal.close': `Закрыть`,
+        'modal.impactPrefix': `Влияние на часы:`,
+        'modal.impactNeutral': `Нейтрально — на стрелку не влияет`,
+        'modal.impactEscalation': `Эскалация — двигает стрелку к полуночи`,
+        'modal.impactDeescalation': `Разрядка — отодвигает стрелку назад`,
+        'unit.sec': `с`,
+        'unit.zero': `±0с`,
+        'analyzer.title': `АНАЛИЗАТОР ТЕКСТА`,
+        'analyzer.intro': `Введите заголовок или текст — приложение покажет, какие ключевые слова сработают и какой вклад событие дало бы. В список новостей и в расчёт часов ничего не добавляется.`,
+        'analyzer.placeholder': `Например: испытание межконтинентальной ракеты и рост боеготовности`,
+        'analyzer.run': `⚡ Проверить`,
+        'analyzer.resultCategory': `Категория`,
+        'analyzer.resultImpact': `Вклад был бы`,
+        'analyzer.resultKeywords': `Ключевые слова`,
+        'analyzer.noKeywords': `Ключевые слова не найдены — событие было бы нейтральным.`,
+        'analyzer.hint': `Это только проверка текста: список новостей и часы не меняются.`,
+        'analyzer.empty': `Введите текст для проверки.`,
+        'analyzer.close': `Закрыть`,
+        'method.title': `КАК ЭТО РАБОТАЕТ`,
+        'method.intro': `<strong>Часы Судного дня (Doomsday Clock)</strong> — проект журнала <em>Bulletin of the Atomic Scientists</em>, учреждённый в 1947 году создателями первой атомной бомбы. Полночь символизирует катастрофу цивилизации, а оставшиеся секунды — уровень угрозы.`,
+        'method.principle': `<strong>Главный принцип: каждая новость либо двигает стрелку к полуночи, либо от неё.</strong>`,
+        'method.liEscalation': `<strong>Угроза (эскалация) — «+»:</strong> война, испытания ракет, кибератаки, таяние ледников, вспышки болезней. Такая новость <em>приближает</em> полночь.`,
+        'method.liDeescalation': `<strong>Разрядка — «−»:</strong> перемирие, договор о разоружении, инспекции МАГАТЭ, снижение выбросов. Такая новость <em>отодвигает</em> стрелку назад.`,
+        'method.liWeight': `<strong>Разрядка весит в 1.5 раза больше</strong> угрозы: «хорошую» новость отыграть сложнее, чем «плохую» — как в реальности.`,
+        'method.howTitle': `<strong>Как считается каждая новость:</strong> текст (заголовок + описание) разбивается на слова, и в нём ищутся ключевые слова по 5 векторам угроз.`,
+        'method.liScore': `по каждому вектору: <em>число слов угрозы − 1.5 × число слов разрядки</em>;`,
+        'method.liWeights': `умножаем на вес вектора (ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5);`,
+        'method.liCap': `складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±4 секунд</strong>.`,
+        'method.totals': `<strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад одной новости (свежие влияют сильнее, старые затухают за ~30 дней; размер списка не разгоняет часы). Он сжимается, чтобы не было скачков, и ограничен: к полуночи — до 60 секунд, обратно — до 120; результат отнимается от официального базиса.`,
+        'method.basis': `<strong>Официальный базис — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года).`,
+        'method.translation': `<strong>Перевод:</strong> заголовки и описания из иноязычных лент автоматически переводятся на выбранный язык интерфейса. Переведённая карточка помечена значком «🌐 перевод», а в окне новости показан оригинальный текст для сверки. На расчёт перевод не влияет — часы всегда считаются по исходному тексту.`,
+        'method.example': `<strong>Пример:</strong> новость «подписано перемирие и договор о разоружении» содержит слова разрядки → её вклад <em>отрицательный</em>, и часов до полуночи становится больше. А новость «испытание ракеты» содержит слова угрозы → вклад <em>положительный</em>, и часы идут вперёд.`,
+        'method.note': `Важно: у настоящего Bulletin формулы нет — он ставит время раз в год решением совета экспертов. Здесь работает наша собственная прозрачная модель.`,
+        'method.ok': `Понятно`,
+        'install.done': `Ярлык приложения установлен!`,
+        'install.instructions': `Чтобы установить ярлык:\n• На ПК: Нажмите иконку ⊕ в адресной строке браузера или Меню -> Создать ярлык\n• На смартфоне: Нажмите Поделиться или меню браузера -> На экран Домой`,
+        'sound.on': `Звуковые эффекты включены`,
+        'sound.off': `Звук отключен`,
+        'footer.line': `Часы Судного Дня // Doomsday Clock Online Monitor • PWA Ready`,
+        'footer.how': `Как это работает?`,
+        'footer.author': `Автор: pigibabay-tech`,
+        'cat.nuclear': `Ядерная угроза и ОМП`,
+        'cat.conflict': `Геополитические конфликты`,
+        'cat.climate': `Климатический кризис`,
+        'cat.technology': `ИИ и разрушительные технологии`,
+        'cat.biology': `Биобезопасность и пандемии`
+      },
+      en: {
+        'app.documentTitle': `Doomsday Clock — Threat Monitor`,
+        'app.title': `DOOMSDAY CLOCK`,
+        'app.subtitle': `DOOMSDAY CLOCK // CIVILIZATION THREAT MONITOR`,
+        'header.audio': `Sound`,
+        'header.audioTitle': `Toggle sound`,
+        'header.install': `📥 Install app`,
+        'header.installTitle': `Install a shortcut on your screen`,
+        'header.methodology': `❓ How it works?`,
+        'lang.label': `Language`,
+        'lang.ru': `Русский`,
+        'lang.en': `English`,
+        'lang.zh': `中文`,
+        'clock.title': `TACTICAL DIAL`,
+        'clock.active': `● ACTIVE`,
+        'clock.updated': `Updated: just now`,
+        'clock.basis': `Bulletin baseline: {base} s | News-driven shift: {shift} s`,
+        'telemetry.title': `5 THREAT VECTORS TELEMETRY`,
+        'defcon.5': `STABLE`,
+        'defcon.4': `ELEVATED TENSION`,
+        'defcon.3': `HIGH (HIGH ALERT)`,
+        'defcon.2': `CRITICAL (PRE-THRESHOLD)`,
+        'defcon.1': `CATASTROPHIC (COLLAPSE)`,
+        'scenarios.title': `🧪 GLOBAL SCENARIO SIMULATOR`,
+        'scenario.caribbean': `🚀 Caribbean Crisis 2.0 (25s)`,
+        'scenario.cyberai': `🤖 Cyber collapse & runaway AI (45s)`,
+        'scenario.climate': `🌊 Glacier collapse & drought (60s)`,
+        'scenario.peace': `🕊️ Global peace treaty (190s)`,
+        'scenario.reset': `🔄 Reset to official (90s)`,
+        'scenario.date': `Scenario`,
+        'scenario.toast.caribbean': `Scenario activated: Caribbean Crisis 2.0`,
+        'scenario.toast.cyberai': `Scenario activated: Cyber collapse & AI`,
+        'scenario.toast.climate': `Scenario activated: Climate collapse`,
+        'scenario.toast.peace': `Scenario activated: Global peace and de-escalation`,
+        'scenario.toast.reset': `Reset to the official value (85 s)`,
+        'news.title': `🌐 WORLD NEWS FEED AND THREAT ANALYSIS`,
+        'news.subtitle': `Only news touching the threat vectors is shown, sorted by impact. Escalation and de-escalation are scored by keywords.`,
+        'news.sync': `🔄 Load news online`,
+        'news.syncTitle': `Fetch fresh world news online`,
+        'news.analyze': `🧪 Text analyzer`,
+        'news.analyzeTitle': `Test your own text against the keywords (not added to the list)`,
+        'filter.all': `All categories`,
+        'filter.nuclear': `Nuclear`,
+        'filter.conflict': `Conflicts`,
+        'filter.climate': `Climate`,
+        'filter.technology': `AI & Cyber`,
+        'filter.biology': `Bio`,
+        'filter.showNeutral': `👁 Show neutral`,
+        'filter.hideNeutral': `🙈 Hide neutral`,
+        'filter.neutralTitle': `Show news with no effect on the clock`,
+        'feed.initial': `Source: starter set`,
+        'feed.sources': `Source: {sources}`,
+        'feed.offlineFile': `Source: offline (opened from file)`,
+        'feed.offline': `Source: offline`,
+        'feed.proxy': `Reddit r/worldnews (via CORS proxy)`,
+        'feed.direct': `Reddit (direct connection)`,
+        'feed.label.un': `UN News`,
+        'feed.label.bbc': `BBC World`,
+        'feed.label.reddit': `Reddit r/worldnews`,
+        'feed.polling': `⏳ Polling satellites...`,
+        'feed.syncing': `Syncing with news feeds...`,
+        'feed.gotFresh': `Received {n} fresh world news items!`,
+        'feed.allLoaded': `All the latest world news is already loaded`,
+        'feed.fileProtoToast': `Opened from a file: online news is unavailable. Open the site over the internet.`,
+        'feed.offlineToast': `Offline — showing already loaded news`,
+        'news.today': `Today`,
+        'news.unknownSource': `News agency`,
+        'news.translatedBadge': `🌐 translated`,
+        'news.translatedTitle': `Headline translated automatically`,
+        'news.cardOpenTitle': `Click to read in full`,
+        'news.deleteTitle': `Remove from the calculation`,
+        'news.removed': `Item removed from the calculation`,
+        'news.neutral': `Neutral`,
+        'news.escalation': `Escalation`,
+        'news.deescalation': `De-escalation`,
+        'news.emptyCategory': `No events in the selected category`,
+        'news.emptySignificant': `No significant events. Click “Show neutral”.`,
+        'modal.newsTitle': `NEWS ITEM`,
+        'modal.summaryMissing': `No detailed description is available for this entry — it is a built-in placeholder summary.`,
+        'modal.original': `Original:`,
+        'modal.originalSummary': `Original description:`,
+        'modal.openSource': `🔗 Open source`,
+        'modal.translate': `🌐 Translate`,
+        'modal.translating': `⏳ Translating…`,
+        'modal.close': `Close`,
+        'modal.impactPrefix': `Clock impact:`,
+        'modal.impactNeutral': `Neutral — no effect on the hand`,
+        'modal.impactEscalation': `Escalation — moves the hand toward midnight`,
+        'modal.impactDeescalation': `De-escalation — pushes the hand back`,
+        'unit.sec': `s`,
+        'unit.zero': `±0s`,
+        'analyzer.title': `TEXT ANALYZER`,
+        'analyzer.intro': `Enter a headline or text — the app will show which keywords match and what the item would contribute. Nothing is added to the news list or the clock.`,
+        'analyzer.placeholder': `For example: an intercontinental missile test and rising alert levels`,
+        'analyzer.run': `⚡ Check`,
+        'analyzer.resultCategory': `Category`,
+        'analyzer.resultImpact': `Would contribute`,
+        'analyzer.resultKeywords': `Keywords`,
+        'analyzer.noKeywords': `No keywords found — the item would be neutral.`,
+        'analyzer.hint': `This is a text check only: the news list and the clock are unchanged.`,
+        'analyzer.empty': `Enter some text to check.`,
+        'analyzer.close': `Close`,
+        'method.title': `HOW IT WORKS`,
+        'method.intro': `<strong>The Doomsday Clock</strong> is a project of the <em>Bulletin of the Atomic Scientists</em>, founded in 1947 by the creators of the first atomic bomb. Midnight symbolizes the collapse of civilization; the seconds remaining show the level of danger.`,
+        'method.principle': `<strong>Core idea: every news item either moves the hand toward midnight or away from it.</strong>`,
+        'method.liEscalation': `<strong>Threat (escalation) — “+”:</strong> war, missile tests, cyberattacks, melting glaciers, disease outbreaks. Such news <em>moves</em> midnight closer.`,
+        'method.liDeescalation': `<strong>De-escalation — “−”:</strong> a ceasefire, an arms-control treaty, IAEA inspections, lower emissions. Such news <em>pushes the hand back</em>.`,
+        'method.liWeight': `<strong>De-escalation weighs 1.5× more</strong> than escalation: good news is harder to earn than bad news — just like in reality.`,
+        'method.howTitle': `<strong>How a single story is scored:</strong> the text (headline + description) is split into words and matched against keywords for 5 threat vectors.`,
+        'method.liScore': `per vector: <em>number of threat words − 1.5 × number of de-escalation words</em>;`,
+        'method.liWeights': `multiplied by the vector weight (nuclear 2.5, climate 2.0, technology 2.0, biology 1.5, conflicts 1.5);`,
+        'method.liCap': `summed across vectors and compressed — one story contributes <strong>no more than ±4 seconds</strong>.`,
+        'method.totals': `<strong>Then the overall clock is computed:</strong> the weighted average contribution of one story is taken (fresh news counts more, older news fades over ~30 days; list size does not speed the clock up). It is compressed to avoid jumps and capped: up to 60 seconds toward midnight and 120 seconds away; the result is subtracted from the official baseline.`,
+        'method.basis': `<strong>The official baseline is 85 seconds to midnight</strong> (set by the Bulletin on 27 January 2026).`,
+        'method.translation': `<strong>Translation:</strong> headlines and descriptions from foreign-language feeds are translated automatically into your selected language. Translated cards are marked “🌐 translated”, and the original text is shown in the news window for comparison. Translation never affects the calculation — the clock is always computed from the original text.`,
+        'method.example': `<strong>Example:</strong> the headline “ceasefire and disarmament treaty signed” contains de-escalation words → its contribution is <em>negative</em>, and more seconds remain. A “missile test” headline contains threat words → its contribution is <em>positive</em>, and the clock moves forward.`,
+        'method.note': `Important: the real Bulletin has no formula — it sets the time once a year by a board of experts. What runs here is our own transparent model.`,
+        'method.ok': `Got it`,
+        'install.done': `App shortcut installed!`,
+        'install.instructions': `To install the shortcut:\n• On desktop: click the ⊕ icon in the browser address bar, or Menu → Create shortcut\n• On a phone: tap Share or the browser menu → Add to Home Screen`,
+        'sound.on': `Sound effects on`,
+        'sound.off': `Sound off`,
+        'footer.line': `Doomsday Clock // Online Monitor • PWA Ready`,
+        'footer.how': `How it works?`,
+        'footer.author': `Author: pigibabay-tech`,
+        'cat.nuclear': `Nuclear threat & WMD`,
+        'cat.conflict': `Geopolitical conflicts`,
+        'cat.climate': `Climate crisis`,
+        'cat.technology': `AI & disruptive technology`,
+        'cat.biology': `Biosecurity & pandemics`
+      },
+      zh: {
+        'app.documentTitle': `末日时钟 — 威胁监测`,
+        'app.title': `末日时钟`,
+        'app.subtitle': `末日时钟 // 文明威胁监测`,
+        'header.audio': `声音`,
+        'header.audioTitle': `开启或关闭声音`,
+        'header.install': `📥 安装应用`,
+        'header.installTitle': `在屏幕上安装快捷方式`,
+        'header.methodology': `❓ 工作原理`,
+        'lang.label': `语言`,
+        'lang.ru': `Русский`,
+        'lang.en': `English`,
+        'lang.zh': `中文`,
+        'clock.title': `战术表盘`,
+        'clock.active': `● 运行中`,
+        'clock.updated': `刚刚更新`,
+        'clock.basis': `Bulletin 基准：{base} 秒 ｜ 新闻影响偏移：{shift} 秒`,
+        'telemetry.title': `五大威胁领域遥测`,
+        'defcon.5': `稳定`,
+        'defcon.4': `紧张加剧`,
+        'defcon.3': `高度警戒`,
+        'defcon.2': `危急（临界）`,
+        'defcon.1': `灾难性（崩溃）`,
+        'scenarios.title': `🧪 全球情景模拟器`,
+        'scenario.caribbean': `🚀 加勒比危机 2.0（25秒）`,
+        'scenario.cyberai': `🤖 网络崩溃与失控 AI（45秒）`,
+        'scenario.climate': `🌊 冰川崩塌与干旱（60秒）`,
+        'scenario.peace': `🕊️ 全球和平条约（190秒）`,
+        'scenario.reset': `🔄 恢复官方值（90秒）`,
+        'scenario.date': `情景`,
+        'scenario.toast.caribbean': `已启用情景：加勒比危机 2.0`,
+        'scenario.toast.cyberai': `已启用情景：网络崩溃与 AI`,
+        'scenario.toast.climate': `已启用情景：气候崩溃`,
+        'scenario.toast.peace': `已启用情景：全球和平与缓和`,
+        'scenario.toast.reset': `已恢复官方数值（85 秒）`,
+        'news.title': `🌐 全球新闻流与威胁分析`,
+        'news.subtitle': `仅显示涉及威胁领域的新闻，按影响排序。升级与缓和按关键词评分。`,
+        'news.sync': `🔄 在线加载新闻`,
+        'news.syncTitle': `在线获取最新全球新闻`,
+        'news.analyze': `🧪 文本分析器`,
+        'news.analyzeTitle': `用关键词检测自己的文本（不会加入列表）`,
+        'filter.all': `全部`,
+        'filter.nuclear': `核威胁`,
+        'filter.conflict': `冲突`,
+        'filter.climate': `气候`,
+        'filter.technology': `AI 与网络`,
+        'filter.biology': `生物`,
+        'filter.showNeutral': `👁 显示中性新闻`,
+        'filter.hideNeutral': `🙈 隐藏中性新闻`,
+        'filter.neutralTitle': `显示对时钟无影响的新闻`,
+        'feed.initial': `来源：初始新闻`,
+        'feed.sources': `来源：{sources}`,
+        'feed.offlineFile': `来源：离线（从文件打开）`,
+        'feed.offline': `来源：离线`,
+        'feed.proxy': `Reddit r/worldnews（通过 CORS 代理）`,
+        'feed.direct': `Reddit（直接连接）`,
+        'feed.label.un': `联合国新闻`,
+        'feed.label.bbc': `BBC World`,
+        'feed.label.reddit': `Reddit r/worldnews`,
+        'feed.polling': `⏳ 正在获取新闻...`,
+        'feed.syncing': `正在同步新闻源...`,
+        'feed.gotFresh': `已获取 {n} 条最新全球新闻！`,
+        'feed.allLoaded': `所有最新新闻均已加载`,
+        'feed.fileProtoToast': `从文件打开：无法获取在线新闻，请通过互联网访问网站。`,
+        'feed.offlineToast': `离线中——显示已加载的新闻`,
+        'news.today': `今天`,
+        'news.unknownSource': `通讯社`,
+        'news.translatedBadge': `🌐 已翻译`,
+        'news.translatedTitle': `标题已自动翻译`,
+        'news.cardOpenTitle': `点击查看全文`,
+        'news.deleteTitle': `从计算中移除`,
+        'news.removed': `已从计算中移除`,
+        'news.neutral': `中性`,
+        'news.escalation': `升级`,
+        'news.deescalation': `缓和`,
+        'news.emptyCategory': `所选分类暂无事件`,
+        'news.emptySignificant': `暂无重要事件。点击「显示中性新闻」。`,
+        'modal.newsTitle': `新闻详情`,
+        'modal.summaryMissing': `此条暂无详细描述，显示为内置占位摘要。`,
+        'modal.original': `原文：`,
+        'modal.originalSummary': `原文描述：`,
+        'modal.openSource': `🔗 查看来源`,
+        'modal.translate': `🌐 翻译`,
+        'modal.translating': `⏳ 正在翻译…`,
+        'modal.close': `关闭`,
+        'modal.impactPrefix': `对时钟的影响：`,
+        'modal.impactNeutral': `中性——不影响指针`,
+        'modal.impactEscalation': `升级——推动指针走向午夜`,
+        'modal.impactDeescalation': `缓和——将指针推离午夜`,
+        'unit.sec': ` 秒`,
+        'unit.zero': `±0 秒`,
+        'analyzer.title': `文本分析器`,
+        'analyzer.intro': `输入标题或文本，应用会显示命中的关键词以及该事件可能产生的影响。不会加入新闻列表，也不会影响时钟。`,
+        'analyzer.placeholder': `例如：洲际导弹试射与战备等级提升`,
+        'analyzer.run': `⚡ 检测`,
+        'analyzer.resultCategory': `分类`,
+        'analyzer.resultImpact': `预计影响`,
+        'analyzer.resultKeywords': `关键词`,
+        'analyzer.noKeywords': `未找到关键词——该事件将视为中性。`,
+        'analyzer.hint': `这只是文本检测：新闻列表和时钟均不会改变。`,
+        'analyzer.empty': `请输入要检测的文本。`,
+        'analyzer.close': `关闭`,
+        'method.title': `工作原理`,
+        'method.intro': `<strong>末日时钟（Doomsday Clock）</strong>由第一颗原子弹的创造者于 1947 年创办，现为《<em>原子科学家公报</em>》的项目。午夜象征文明崩溃，剩余秒数表示威胁程度。`,
+        'method.principle': `<strong>核心原则：每条新闻要么把指针推向午夜，要么把它推离午夜。</strong>`,
+        'method.liEscalation': `<strong>威胁（升级）——“+”：</strong>战争、导弹试验、网络攻击、冰川融化、疾病暴发。此类新闻会<em>拉近</em>午夜。`,
+        'method.liDeescalation': `<strong>缓和——“−”：</strong>停火、裁军条约、国际原子能机构核查、减排。此类新闻会<em>把指针推回去</em>。`,
+        'method.liWeight': `<strong>缓和的权重是威胁的 1.5 倍</strong>：好消息比坏消息更难挽回——这与现实一致。`,
+        'method.howTitle': `<strong>单条新闻如何评分：</strong>把文本（标题 + 描述）拆成单词，并按五大威胁领域的关键词进行匹配。`,
+        'method.liScore': `每个领域：<em>威胁词数量 − 1.5 × 缓和词数量</em>；`,
+        'method.liWeights': `乘以领域权重（核 2.5、气候 2.0、技术 2.0、生物 1.5、冲突 1.5）；`,
+        'method.liCap': `在所有领域求和并压缩——单条新闻的影响<strong>不超过 ±4 秒</strong>。`,
+        'method.totals': `<strong>然后计算整体时钟：</strong>取单条新闻的加权平均贡献（新闻越新影响越大，旧新闻约 30 天内衰减；列表越长不会让时钟更快）。结果再经压缩以避免跳变，并设有上限：向午夜最多 60 秒，远离午夜最多 120 秒；最后从官方基准中减去。`,
+        'method.basis': `<strong>官方基准为距午夜 85 秒</strong>（《原子科学家公报》于 2026 年 1 月 27 日设定）。`,
+        'method.translation': `<strong>翻译：</strong>外语新闻源中的标题和描述会自动翻译成你选择的语言。翻译后的卡片标有「🌐 已翻译」，新闻窗口中会显示原文以便对照。翻译不影响计算——时钟始终基于原文计算。`,
+        'method.example': `<strong>示例：</strong>标题「签署停火与裁军条约」包含缓和词 → 影响为<em>负</em>，剩余秒数增加。标题「导弹试验」包含威胁词 → 影响为<em>正</em>，时钟向前走。`,
+        'method.note': `注意：真正的《原子科学家公报》并没有公式——它每年由专家委员会设定一次时间。这里运行的是我们自己透明的模型。`,
+        'method.ok': `明白了`,
+        'install.done': `应用快捷方式已安装！`,
+        'install.instructions': `安装快捷方式：\n• 电脑：点击浏览器地址栏的 ⊕ 图标，或菜单 → 创建快捷方式\n• 手机：点按「分享」或浏览器菜单 → 添加到主屏幕`,
+        'sound.on': `音效已开启`,
+        'sound.off': `声音已关闭`,
+        'footer.line': `末日时钟 // 在线监测 • 支持 PWA`,
+        'footer.how': `工作原理`,
+        'footer.author': `作者：pigibabay-tech`,
+        'cat.nuclear': `核威胁与大规模杀伤性武器`,
+        'cat.conflict': `地缘政治冲突`,
+        'cat.climate': `气候危机`,
+        'cat.technology': `人工智能与颠覆性技术`,
+        'cat.biology': `生物安全与流行病`
+      }
+    };
+
+    function t(key, params) {
+      const dict = I18N[state.lang] || I18N.ru;
+      let value = dict[key];
+      if (value === undefined) value = I18N.ru[key];
+      if (value === undefined) return key;
+      if (params) {
+        Object.keys(params).forEach(k => {
+          value = value.split('{' + k + '}').join(String(params[k]));
+        });
+      }
+      return value;
+    }
+
+    function categoryName(key) {
+      return t('cat.' + key);
+    }
+
+    /* Статус источника новостей храним структурно, чтобы при смене языка
+     * подпись пересобиралась заново, а не сбрасывалась на «стартовый набор». */
+    function renderFeedStatus() {
+      const el = document.getElementById('feedStatus');
+      if (!el) return;
+      const st = state.feedStatus || { kind: 'initial' };
+      const keyMap = {
+        initial: 'feed.initial',
+        offlineFile: 'feed.offlineFile',
+        offline: 'feed.offline'
+      };
+      if (st.kind === 'sources') {
+        const keys = (st.params && st.params.keys) || [];
+        const names = keys.map(k => t(k)).join(' + ');
+        el.textContent = t('feed.sources', { sources: names });
+        return;
+      }
+      el.textContent = t(keyMap[st.kind] || 'feed.initial', st.params);
+    }
+
+    function setFeedStatus(kind, params) {
+      state.feedStatus = { kind: kind, params: params };
+      renderFeedStatus();
+    }
+
+    function formatDeltaSeconds(value) {
+      const rounded = Math.round(value * 10) / 10;
+      if (Math.abs(rounded) < 0.05) return t('unit.zero');
+      const sign = rounded > 0 ? '+' : '';
+      return sign + rounded + t('unit.sec');
+    }
+
+    function formatSecondsToMidnight(n) {
+      if (state.lang === 'ru') {
+        return n + ' ' + getRussianSecondsWord(n) + ' ДО ПОЛУНОЧИ';
+      }
+      if (state.lang === 'zh') {
+        return n + ' 秒至午夜';
+      }
+      return n + ' ' + (n === 1 ? 'SECOND' : 'SECONDS') + ' TO MIDNIGHT';
+    }
+
+    function detectInitialLang() {
+      try {
+        const saved = localStorage.getItem(LANG_STORAGE_KEY);
+        if (saved && SUPPORTED_LANGS.includes(saved)) return saved;
+      } catch (e) {}
+      const nav = ((navigator.languages && navigator.languages[0]) || navigator.language || 'ru').toLowerCase();
+      if (nav.indexOf('ru') === 0) return 'ru';
+      if (nav.indexOf('zh') === 0) return 'zh';
+      if (nav.indexOf('en') === 0) return 'en';
+      return 'en';
+    }
+
+    function applyI18n() {
+      document.documentElement.lang = state.lang === 'zh' ? 'zh-CN' : state.lang;
+      document.title = t('app.documentTitle');
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        el.textContent = t(el.getAttribute('data-i18n'));
+      });
+      document.querySelectorAll('[data-i18n-html]').forEach(el => {
+        el.innerHTML = t(el.getAttribute('data-i18n-html'));
+      });
+      document.querySelectorAll('[data-i18n-title]').forEach(el => {
+        el.title = t(el.getAttribute('data-i18n-title'));
+      });
+      document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+        el.placeholder = t(el.getAttribute('data-i18n-placeholder'));
+      });
+      const langSelect = document.getElementById('langSelect');
+      if (langSelect) langSelect.value = state.lang;
+      renderFeedStatus();
+      const neutralBtn = document.getElementById('toggleNeutralBtn');
+      if (neutralBtn) {
+        const span = neutralBtn.querySelector('[data-i18n]');
+        if (span) span.textContent = state.showAll ? t('filter.hideNeutral') : t('filter.showNeutral');
+      }
+    }
+
+    function setLanguage(lang) {
+      if (!SUPPORTED_LANGS.includes(lang)) return;
+      state.lang = lang;
+      try { localStorage.setItem(LANG_STORAGE_KEY, lang); } catch (e) {}
+      applyI18n();
+      // Пересчитываем подписи и заново переводим новости на выбранный язык.
+      recomputeClock();
+      queueNewsTranslation(state.newsList);
+      if (state.openNewsId) {
+        const item = state.newsList.find(n => n.id === state.openNewsId);
+        if (item) fillNewsModal(item);
+      }
+    }
+
     const state = {
       baseSeconds: BASE_SECONDS,
       currentSeconds: 90,
@@ -1080,19 +1606,23 @@
       showAll: false,
       audioEnabled: false,
       audioCtx: null,
-      openNewsId: null
+      openNewsId: null,
+      lang: detectInitialLang(),
+      analyzerOpen: false,
+      feedStatus: { kind: 'initial' }
     };
 
-    /* ===== Автоперевод новостей на русский =====
-     * Англоязычные ленты (BBC, Reddit) отдают заголовки без перевода,
-     * поэтому переводим их публичным API и показываем по-русски.
+    /* ===== Автоперевод новостей =====
+     * Ленты отдают новости на разных языках (BBC и Reddit — английский,
+     * ООН — русский), поэтому заголовки и описания автоматически
+     * переводятся на язык интерфейса.
      *
-     * Перевод хранится в отдельных полях titleRu / summaryRu: исходный
-     * текст не меняется. Анализ часов всегда идёт по оригиналу, так что
-     * перевод не влияет на расчёт и результат остаётся детерминированным.
+     * Переводы хранятся в item.translations[язык]; исходный текст не
+     * меняется. Анализ часов всегда идёт по оригиналу, поэтому перевод
+     * не влияет на расчёт и результат остаётся детерминированным.
      */
-    const TRANSLATE_CACHE_KEY = 'doomsday-clock-translations-v1';
-    const TRANSLATE_CACHE_LIMIT = 500;
+    const TRANSLATE_CACHE_KEY = 'doomsday-clock-translations-v2';
+    const TRANSLATE_CACHE_LIMIT = 600;
     const TRANSLATE_CONCURRENCY = 3;
     const TRANSLATE_DELAY_MS = 250;
 
@@ -1117,8 +1647,14 @@
       }
     }
 
-    function hasCyrillic(text) {
-      return /[а-яё]/i.test(text || '');
+    // Грубое определение языка: чтобы выбрать направление перевода,
+    // достаточно отличить кириллицу, китайские иероглифы и латиницу.
+    function guessTextLang(text) {
+      const value = text || '';
+      if (/[\u3040-\u30ff\u3400-\u9fff]/.test(value)) return 'zh';
+      if (/[а-яё]/i.test(value)) return 'ru';
+      if (/[a-z]/i.test(value)) return 'en';
+      return null;
     }
 
     function escapeHtml(text) {
@@ -1130,23 +1666,36 @@
         .replace(/'/g, '&#39;');
     }
 
-    async function translateTextRu(text) {
+    function translationKey(lang, text) {
+      return lang + '\u0000' + text;
+    }
+
+    function getItemTranslation(item, lang) {
+      return (item.translations && item.translations[lang]) || null;
+    }
+
+    async function translateText(text, targetLang) {
       const source = (text || '').trim();
-      if (!source || hasCyrillic(source)) return null;
-      if (translationCache[source]) return translationCache[source];
+      if (!source) return null;
+      const target = targetLang || state.lang;
+      const sourceLang = guessTextLang(source);
+      if (!sourceLang || sourceLang === target) return null;
+
+      const key = translationKey(target, source);
+      if (translationCache[key]) return translationCache[key];
 
       // Канал 1: публичный endpoint Google Translate (CORS разрешён).
       // Длинный текст обрезаем: у публичного endpoint есть лимит длины URL.
       try {
-        const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ru&dt=t&q='
-          + encodeURIComponent(source.slice(0, 1500));
+        const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl='
+          + encodeURIComponent(target) + '&dt=t&q=' + encodeURIComponent(source.slice(0, 1500));
         const resp = await fetch(url);
         if (resp.ok) {
           const data = await resp.json();
           const parts = (data && data[0]) || [];
           const translated = parts.map(part => (part && part[0]) || '').join('').trim();
-          if (translated && hasCyrillic(translated)) {
-            translationCache[source] = translated;
+          if (translated && translated !== source) {
+            translationCache[key] = translated;
             return translated;
           }
         }
@@ -1157,15 +1706,16 @@
       // Канал 2: MyMemory — резерв, если Google недоступен.
       // У MyMemory ограничение ~500 символов на запрос без ключа.
       try {
+        const sourceCode = sourceLang === 'zh' ? 'zh-CN' : sourceLang;
         const url = 'https://api.mymemory.translated.net/get?q='
-          + encodeURIComponent(source.slice(0, 450)) + '&langpair=en|ru';
+          + encodeURIComponent(source.slice(0, 450)) + '&langpair=' + sourceCode + '|' + target;
         const resp = await fetch(url);
         if (resp.ok) {
           const data = await resp.json();
           const translated = data && data.responseData && data.responseData.translatedText;
-          if (translated && hasCyrillic(translated)) {
+          if (translated && translated.trim()) {
             const clean = translated.trim();
-            translationCache[source] = clean;
+            translationCache[key] = clean;
             return clean;
           }
         }
@@ -1182,9 +1732,11 @@
 
     function newsNeedsTranslation(item) {
       if (!item) return false;
-      const titleNeeds = item.title && !hasCyrillic(item.title) && !item.titleRu;
+      const lang = state.lang;
+      const translation = getItemTranslation(item, lang);
+      const titleNeeds = item.title && guessTextLang(item.title) !== lang && !(translation && translation.title);
       const summaryNeeds = item.summary && item.summary.trim()
-        && !hasCyrillic(item.summary) && !item.summaryRu;
+        && guessTextLang(item.summary) !== lang && !(translation && translation.summary);
       return !!(titleNeeds || summaryNeeds);
     }
 
@@ -1222,12 +1774,16 @@
     }
 
     async function translateNewsItem(item) {
+      const target = state.lang;
       let changed = false;
 
-      if (item.title && !hasCyrillic(item.title) && !item.titleRu) {
-        const titleRu = await translateTextRu(item.title);
-        if (titleRu) {
-          item.titleRu = titleRu;
+      if (!item.translations) item.translations = {};
+      if (!item.translations[target]) item.translations[target] = {};
+
+      if (item.title && guessTextLang(item.title) !== target && !item.translations[target].title) {
+        const title = await translateText(item.title, target);
+        if (title) {
+          item.translations[target].title = title;
           changed = true;
           // Показываем перевод заголовка сразу, не дожидаясь описания.
           saveTranslationCache();
@@ -1236,10 +1792,11 @@
         }
       }
 
-      if (item.summary && item.summary.trim() && !hasCyrillic(item.summary) && !item.summaryRu) {
-        const summaryRu = await translateTextRu(item.summary);
-        if (summaryRu) {
-          item.summaryRu = summaryRu;
+      if (item.summary && item.summary.trim() && guessTextLang(item.summary) !== target
+          && !item.translations[target].summary) {
+        const summary = await translateText(item.summary, target);
+        if (summary) {
+          item.translations[target].summary = summary;
           changed = true;
           saveTranslationCache();
           if (state.openNewsId === item.id) fillNewsModal(item);
@@ -1252,11 +1809,20 @@
     }
 
     function newsDisplayTitle(item) {
-      return item.titleRu || item.title || 'Новость';
+      const translation = getItemTranslation(item, state.lang);
+      return (translation && translation.title) || item.title || t('modal.newsTitle');
     }
 
     function newsDisplaySummary(item) {
-      return (item.summaryRu || item.summary || '').trim();
+      const translation = getItemTranslation(item, state.lang);
+      return ((translation && translation.summary) || item.summary || '').trim();
+    }
+
+    // Название источника: если он помечен ключом словаря — берём перевод,
+    // иначе показываем сохранённое имя (собственные названия агентств).
+    function newsDisplaySource(item) {
+      if (item.sourceKey) return t(item.sourceKey);
+      return item.source || t('news.unknownSource');
     }
 
     function initAudio() {
@@ -1583,36 +2149,35 @@
       const timeStr = formatClockTime(state.currentSeconds);
       document.getElementById('digitalClockTime').textContent = timeStr;
       
-      const secWord = getRussianSecondsWord(state.currentSeconds);
-      document.getElementById('digitalSeconds').textContent = `${state.currentSeconds} ${secWord} ДО ПОЛУНОЧИ`;
+      document.getElementById('digitalSeconds').textContent = formatSecondsToMidnight(state.currentSeconds);
 
       const defconEl = document.getElementById('defconBadge');
       const levelEl = document.getElementById('threatLevelBadge');
       const deltaMetaEl = document.getElementById('clockDeltaMeta');
 
       let defcon = 5;
-      let levelText = "СТАБИЛЬНЫЙ";
+      let levelText = t('defcon.5');
       let defconBg = "#1b3a2a";
       let defconColor = "#00e676";
 
       if (state.currentSeconds <= 30) {
         defcon = 1;
-        levelText = "КАТАСТРОФИЧЕСКИЙ (КОЛЛАПС)";
+        levelText = t('defcon.1');
         defconBg = "#4a0f16";
         defconColor = "#ff334b";
       } else if (state.currentSeconds <= 60) {
         defcon = 2;
-        levelText = "КРИТИЧЕСКИЙ (ПРЕДПОРОГОВЫЙ)";
+        levelText = t('defcon.2');
         defconBg = "#421808";
         defconColor = "#ff7537";
       } else if (state.currentSeconds <= 100) {
         defcon = 3;
-        levelText = "ВЫСОКИЙ (БОЕГОТОВНОСТЬ)";
+        levelText = t('defcon.3');
         defconBg = "#3d3209";
         defconColor = "#fad165";
       } else if (state.currentSeconds <= 200) {
         defcon = 4;
-        levelText = "ПОВЫШЕННАЯ НАПРЯЖЕННОСТЬ";
+        levelText = t('defcon.4');
         defconBg = "#13233b";
         defconColor = "#4a86e8";
       }
@@ -1626,7 +2191,10 @@
       levelEl.style.color = defconColor;
 
       const shiftPrefix = state.calculatedShift >= 0 ? "+" : "";
-      deltaMetaEl.textContent = `Официальный базис: ${BASE_SECONDS} сек. | Расчетный сдвиг новостей: ${shiftPrefix}${state.calculatedShift} сек.`;
+      deltaMetaEl.textContent = t('clock.basis', {
+        base: BASE_SECONDS,
+        shift: shiftPrefix + state.calculatedShift
+      });
 
       const container = document.getElementById('vectorsContainer');
       container.innerHTML = '';
@@ -1636,7 +2204,7 @@
         const rawImpact = data ? Math.round(data.sumDelta * 10) / 10 : 0;
         
         let percent = Math.min(100, Math.max(10, Math.round(50 + rawImpact * 5)));
-        const deltaSign = rawImpact >= 0 ? `+${rawImpact}с` : `${rawImpact}с`;
+        const deltaSign = (rawImpact >= 0 ? '+' : '') + rawImpact + t('unit.sec');
         const deltaClass = rawImpact >= 0 ? 'delta-pos' : 'delta-neg';
 
         const itemEl = document.createElement('div');
@@ -1645,7 +2213,7 @@
           <div class="vector-header">
             <div class="vector-name">
               <span>${cat.icon}</span>
-              <span>${cat.name}</span>
+              <span>${categoryName(key)}</span>
             </div>
             <div style="display: flex; align-items: center; gap: 8px;">
               <span class="vector-delta ${deltaClass}">${deltaSign}</span>
@@ -1703,7 +2271,7 @@
       if (filtered.length === 0) {
         container.innerHTML = `
           <div style="text-align: center; padding: 30px; color: var(--text-muted); font-family: var(--font-mono); font-size: 0.85rem;">
-            ${state.showAll ? 'Нет событий в выбранной категории' : 'Нет значимых событий. Нажмите «Показать нейтральные».'}
+            ${state.showAll ? t('news.emptyCategory') : t('news.emptySignificant')}
           </div>
         `;
         return;
@@ -1713,15 +2281,17 @@
         const cat = THREAT_CATEGORIES[item.computedCategory] || THREAT_CATEGORIES.conflict;
         const deltaSec = item.computedDelta || 0;
         const isNeutral = Math.abs(deltaSec) < 0.05;
-        const deltaSign = isNeutral ? '±0с' : (deltaSec > 0 ? `+${deltaSec}с` : `${deltaSec}с`);
+        const deltaSign = isNeutral ? t('unit.zero') : (deltaSec > 0 ? `+${deltaSec}${t('unit.sec')}` : `${deltaSec}${t('unit.sec')}`);
         const deltaColor = isNeutral ? 'var(--text-muted)' : (deltaSec > 0 ? 'var(--accent-red)' : 'var(--accent-green)');
-        const impactLabel = isNeutral ? 'Нейтрально' : (deltaSec > 0 ? 'Эскалация' : 'Разрядка');
+        const impactLabel = isNeutral ? t('news.neutral') : (deltaSec > 0 ? t('news.escalation') : t('news.deescalation'));
+        const translation = getItemTranslation(item, state.lang);
+        const isTranslated = !!(translation && (translation.title || translation.summary));
 
         const card = document.createElement('div');
         card.className = 'news-card';
         card.setAttribute('role', 'button');
         card.setAttribute('tabindex', '0');
-        card.title = 'Нажмите, чтобы прочитать полностью';
+        card.title = t('news.cardOpenTitle');
         card.onclick = () => openNewsModal(item.id);
         card.onkeydown = (e) => {
           if (e.key === 'Enter' || e.key === ' ') {
@@ -1733,17 +2303,17 @@
           <div class="news-card-content">
             <div class="news-card-title">${escapeHtml(newsDisplayTitle(item))}</div>
             <div class="news-card-meta">
-              <span class="category-badge cat-${item.computedCategory}">${cat.icon} ${cat.name}</span>
-              <span>📅 ${item.date || 'Сегодня'}</span>
-              <span>📡 ${escapeHtml(item.source || 'Инфо-агентство')}</span>
-              ${item.titleRu ? '<span class="lang-badge" title="Заголовок переведён автоматически">🌐 перевод</span>' : ''}
+              <span class="category-badge cat-${item.computedCategory}">${cat.icon} ${categoryName(item.computedCategory)}</span>
+              <span>📅 ${item.date || t('news.today')}</span>
+              <span>📡 ${escapeHtml(newsDisplaySource(item))}</span>
+              ${isTranslated ? `<span class="lang-badge" title="${escapeHtml(t('news.translatedTitle'))}">${t('news.translatedBadge')}</span>` : ''}
               ${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
             </div>
           </div>
           <div class="news-card-impact">
             <div class="impact-val" style="color: ${deltaColor};">${deltaSign}</div>
             <div class="impact-desc">${impactLabel}</div>
-            <button class="btn" style="padding: 2px 6px; font-size: 0.7rem; margin-top: 6px;" onclick="event.stopPropagation(); removeNewsItem('${item.id}')" title="Удалить из расчета">✕</button>
+            <button class="btn" style="padding: 2px 6px; font-size: 0.7rem; margin-top: 6px;" onclick="event.stopPropagation(); removeNewsItem('${item.id}')" title="${escapeHtml(t('news.deleteTitle'))}">✕</button>
           </div>
         `;
         container.appendChild(card);
@@ -1754,7 +2324,7 @@
 
     function removeNewsItem(id) {
       state.newsList = state.newsList.filter(n => n.id !== id);
-      showToast("Событие удалено из расчета");
+      showToast(t('news.removed'));
       recomputeClock();
     }
 
@@ -1775,37 +2345,40 @@
       const cat = THREAT_CATEGORIES[item.computedCategory] || THREAT_CATEGORIES.conflict;
       const deltaSec = item.computedDelta || 0;
       const isNeutral = Math.abs(deltaSec) < 0.05;
-      const deltaSign = isNeutral ? '±0с' : (deltaSec > 0 ? `+${deltaSec}с` : `${deltaSec}с`);
+      const deltaSign = isNeutral ? t('unit.zero') : (deltaSec > 0 ? `+${deltaSec}${t('unit.sec')}` : `${deltaSec}${t('unit.sec')}`);
       const deltaColor = isNeutral ? 'var(--text-muted)' : (deltaSec > 0 ? 'var(--accent-red)' : 'var(--accent-green)');
       const impactLabel = isNeutral
-        ? 'Нейтрально — на стрелку не влияет'
-        : (deltaSec > 0 ? 'Эскалация — двигает стрелку к полуночи' : 'Разрядка — отодвигает стрелку назад');
+        ? t('modal.impactNeutral')
+        : (deltaSec > 0 ? t('modal.impactEscalation') : t('modal.impactDeescalation'));
 
       document.getElementById('newsModalTitle').textContent = newsDisplayTitle(item);
 
+      const translation = getItemTranslation(item, state.lang);
+      const isTranslated = !!(translation && (translation.title || translation.summary));
+
       document.getElementById('newsModalMeta').innerHTML = `
-        <span class="category-badge cat-${item.computedCategory}">${cat.icon} ${cat.name}</span>
-        <span>📅 ${item.date || 'Сегодня'}</span>
-        <span>📡 ${escapeHtml(item.source || 'Инфо-агентство')}</span>
-        ${item.titleRu ? '<span class="lang-badge" title="Заголовок переведён автоматически">🌐 перевод</span>' : ''}
+        <span class="category-badge cat-${item.computedCategory}">${cat.icon} ${categoryName(item.computedCategory)}</span>
+        <span>📅 ${item.date || t('news.today')}</span>
+        <span>📡 ${escapeHtml(newsDisplaySource(item))}</span>
+        ${isTranslated ? `<span class="lang-badge" title="${escapeHtml(t('news.translatedTitle'))}">${t('news.translatedBadge')}</span>` : ''}
         ${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
       `;
 
       const displaySummary = newsDisplaySummary(item);
       document.getElementById('newsModalSummary').textContent = displaySummary
         ? displaySummary
-        : 'Развёрнутое описание для этой записи отсутствует — это встроенная сводка-заглушка.';
+        : t('modal.summaryMissing');
 
       // Оригинальный текст — чтобы можно было сверить перевод.
       const originalEl = document.getElementById('newsModalOriginal');
       const originalSummary = (item.summary || '').trim();
-      if (item.titleRu) {
-        originalEl.innerHTML = '<strong>Оригинал:</strong> '
+      if (translation && translation.title) {
+        originalEl.innerHTML = `<strong>${escapeHtml(t('modal.original'))}</strong> `
           + escapeHtml(item.title)
           + (originalSummary ? '<br>' + escapeHtml(originalSummary) : '');
         originalEl.style.display = 'block';
-      } else if (item.summaryRu && originalSummary) {
-        originalEl.innerHTML = '<strong>Оригинал описания:</strong> ' + escapeHtml(originalSummary);
+      } else if (translation && translation.summary && originalSummary) {
+        originalEl.innerHTML = `<strong>${escapeHtml(t('modal.originalSummary'))}</strong> ` + escapeHtml(originalSummary);
         originalEl.style.display = 'block';
       } else {
         originalEl.innerHTML = '';
@@ -1813,9 +2386,10 @@
       }
 
       document.getElementById('newsModalImpact').innerHTML =
-        `Влияние на часы: <strong style="color:${deltaColor};">${deltaSign}</strong> — ${impactLabel}`;
+        `${t('modal.impactPrefix')} <strong style="color:${deltaColor};">${deltaSign}</strong> — ${impactLabel}`;
 
       const linkEl = document.getElementById('newsModalLink');
+      linkEl.textContent = t('modal.openSource');
       if (item.link) {
         linkEl.href = item.link;
         linkEl.style.display = 'inline-flex';
@@ -1828,7 +2402,7 @@
       const translateBtn = document.getElementById('newsModalTranslateBtn');
       translateBtn.style.display = newsNeedsTranslation(item) ? 'inline-flex' : 'none';
       translateBtn.disabled = !!item.translationQueued;
-      translateBtn.textContent = item.translationQueued ? '⏳ Перевожу…' : '🌐 Перевести';
+      translateBtn.textContent = item.translationQueued ? t('modal.translating') : t('modal.translate');
     }
 
     function closeNewsModal() {
@@ -1840,20 +2414,21 @@
       const syncBtn = document.getElementById('syncNewsBtn');
       const feedStatus = document.getElementById('feedStatus');
       syncBtn.disabled = true;
-      syncBtn.innerHTML = "⏳ Опрос спутников...";
-      showToast("Синхронизация с новостными лентами...");
+      syncBtn.innerHTML = t('feed.polling');
+      showToast(t('feed.syncing'));
 
       let fetchedItems = [];
-      const usedSources = [];
+      const usedSourceKeys = [];
 
       // Канал 1: открытые RSS-ленты ООН и BBC через rss2json (CORS разрешён).
       // Опрашиваем ВСЕ ленты и объединяем результаты, а не только первую ответившую.
       const rssEndpoints = [
-        { url: "https://api.rss2json.com/v1/api.json?rss_url=https%3A%2F%2Fnews.un.org%2Ffeed%2Fsubscribe%2Fru%2Fnews%2Fall%2Frss.xml", label: "Новости ООН" },
-        { url: "https://api.rss2json.com/v1/api.json?rss_url=https%3A%2F%2Ffeeds.bbci.co.uk%2Fnews%2Fworld%2Frss.xml", label: "BBC World" }
+        { url: "https://api.rss2json.com/v1/api.json?rss_url=https%3A%2F%2Fnews.un.org%2Ffeed%2Fsubscribe%2Fru%2Fnews%2Fall%2Frss.xml", labelKey: "feed.label.un" },
+        { url: "https://api.rss2json.com/v1/api.json?rss_url=https%3A%2F%2Ffeeds.bbci.co.uk%2Fnews%2Fworld%2Frss.xml", labelKey: "feed.label.bbc" }
       ];
 
       for (const feed of rssEndpoints) {
+        const feedLabel = t(feed.labelKey);
         try {
           const resp = await fetch(feed.url);
           if (!resp.ok) continue;
@@ -1862,22 +2437,21 @@
             data.items.forEach((item, idx) => {
               if (!item.title) return;
               fetchedItems.push({
-                id: "rss-" + Date.now() + "-" + feed.label + "-" + idx,
+                id: "rss-" + Date.now() + "-" + feedLabel + "-" + idx,
                 title: item.title.trim(),
                 summary: (item.description || "").replace(/<[^>]*>?/gm, '').slice(0, 400),
-                source: (data.feed && data.feed.title) || feed.label,
+                sourceKey: feed.labelKey,
+                source: (data.feed && data.feed.title) || feedLabel,
                 date: (item.pubDate || "").split(' ')[0] || new Date().toISOString().split('T')[0],
                 link: item.link || ""
               });
             });
-            usedSources.push(feed.label);
+            usedSourceKeys.push(feed.labelKey);
           }
         } catch (err) {
           console.warn("RSS feed fetch error:", err);
         }
       }
-
-      let sourceName = usedSources.join(' + ');
 
       // Канал 2: AllOrigins CORS-шлюз для Reddit r/worldnews
       if (fetchedItems.length === 0) {
@@ -1896,13 +2470,15 @@
                       id: "reddit-" + p.id,
                       title: p.title.trim(),
                       summary: p.selftext || "",
+                      sourceKey: 'feed.label.reddit',
                       source: "Reddit r/worldnews",
                       date: new Date(p.created_utc * 1000).toISOString().split('T')[0],
                       link: p.url || (p.permalink ? "https://www.reddit.com" + p.permalink : "")
                     });
                   }
                 });
-                sourceName = "Reddit r/worldnews (через CORS-шлюз)";
+                usedSourceKeys.length = 0;
+                usedSourceKeys.push('feed.proxy');
               }
             }
           }
@@ -1925,13 +2501,15 @@
                     id: "reddit-dir-" + p.id,
                     title: p.title.trim(),
                     summary: p.selftext || "",
+                    sourceKey: 'feed.label.reddit',
                     source: "Reddit r/worldnews",
                     date: new Date(p.created_utc * 1000).toISOString().split('T')[0],
                     link: p.url || (p.permalink ? "https://www.reddit.com" + p.permalink : "")
                   });
                 }
               });
-              sourceName = "Reddit (Прямое подключение)";
+              usedSourceKeys.length = 0;
+              usedSourceKeys.push('feed.direct');
             }
           }
         } catch (err) {
@@ -1956,31 +2534,27 @@
           }
         });
 
-        // Англоязычные заголовки переводим на русский в фоне.
+        // Иноязычные заголовки переводим на язык интерфейса в фоне.
         queueNewsTranslation(addedItems);
 
-        feedStatus.textContent = "Источник: " + sourceName;
+        setFeedStatus('sources', { keys: usedSourceKeys });
         feedStatus.style.color = "var(--accent-green)";
         if (addedCount > 0) {
-          showToast("Получено " + addedCount + " свежих мировых новостей!");
+          showToast(t('feed.gotFresh', { n: addedCount }));
           playAlertSound();
         } else {
-          showToast("Все последние мировые новости уже загружены");
+          showToast(t('feed.allLoaded'));
         }
       } else {
         // Сеть недоступна или запуск с file:// — оставляем уже загруженные новости.
         const isFileProto = window.location.protocol === 'file:';
-        feedStatus.textContent = isFileProto
-          ? "Источник: сеть недоступна (запуск из файла)"
-          : "Источник: сеть недоступна";
+        setFeedStatus(isFileProto ? 'offlineFile' : 'offline');
         feedStatus.style.color = "var(--accent-yellow)";
-        showToast(isFileProto
-          ? "Запуск из файла: онлайн-новости недоступны. Откройте сайт в интернете."
-          : "Сеть недоступна — показаны уже загруженные новости");
+        showToast(isFileProto ? t('feed.fileProtoToast') : t('feed.offlineToast'));
       }
 
       syncBtn.disabled = false;
-      syncBtn.innerHTML = "🔄 Загрузить новости онлайн";
+      syncBtn.innerHTML = `<span data-i18n="news.sync">${t('news.sync')}</span>`;
       recomputeClock();
     }
 
@@ -1992,7 +2566,7 @@
             title: "Массовые учения стратегических ядерных сил и повышение боеготовности ядерной триады",
             summary: "Объявлена высшая боевая готовность баллистических комплексов и стратегической авиации.",
             category: "nuclear",
-            date: "Сценарий",
+            date: t('scenario.date'),
             source: "Red Alert Simulation"
           },
           {
@@ -2000,7 +2574,7 @@
             title: "Прекращение действия всех договоров о контроле над стратегическими вооружениями (СНВ)",
             summary: "Инспекции полностью свернуты, стороны наращивают число развернутых боеголовок.",
             category: "nuclear",
-            date: "Сценарий",
+            date: t('scenario.date'),
             source: "Crisis Command"
           },
           {
@@ -2008,12 +2582,12 @@
             title: "Морская блокада и инцидент с перехватом подводной лодки в международных водах",
             summary: "Вооруженное столкновение флотов сверхдержав.",
             category: "conflict",
-            date: "Сценарий",
+            date: t('scenario.date'),
             source: "Fleet HQ"
           }
         ];
         state.baseSeconds = 40;
-        showToast("Активирован сценарий: Карибский кризис 2.0");
+        showToast(t('scenario.toast.caribbean'));
       } else if (scenarioType === 'cyberai') {
         state.newsList = [
           {
@@ -2021,7 +2595,7 @@
             title: "Самообучающийся автономный боевой ИИ вышел из-под контроля в ходе масштабных киберучений",
             summary: "Автоматизированные протоколы перехватили управление несколькими узлами телекоммуникаций.",
             category: "technology",
-            date: "Сценарий",
+            date: t('scenario.date'),
             source: "Cyber Defense"
           },
           {
@@ -2029,12 +2603,12 @@
             title: "Масштабный блэкаут: одновременное отключение энергосистем в 14 мегаполисах",
             summary: "Поражение систем SCADA неизвестным полиморфным эксплойтом.",
             category: "technology",
-            date: "Сценарий",
+            date: t('scenario.date'),
             source: "Grid Operator"
           }
         ];
         state.baseSeconds = 65;
-        showToast("Активирован сценарий: Киберколлапс & ИИ");
+        showToast(t('scenario.toast.cyberai'));
       } else if (scenarioType === 'climate') {
         state.newsList = [
           {
@@ -2042,7 +2616,7 @@
             title: "Необратимый коллапс ледяного покрова Западной Антарктиды и Гренландии",
             summary: "Ученые констатируют прохождение точки невозврата планетарных границ.",
             category: "climate",
-            date: "Сценарий",
+            date: t('scenario.date'),
             source: "Climate Tipping Point"
           },
           {
@@ -2050,12 +2624,12 @@
             title: "Глобальная засуха уничтожила 40% урожая зерновых в ключевых экспортных бассейнах",
             summary: "Угроза глобального продовольственного дефицита и миграционного коллапса.",
             category: "climate",
-            date: "Сценарий",
+            date: t('scenario.date'),
             source: "FAO Emergency"
           }
         ];
         state.baseSeconds = 75;
-        showToast("Активирован сценарий: Климатический коллапс");
+        showToast(t('scenario.toast.climate'));
       } else if (scenarioType === 'peace') {
         state.newsList = [
           {
@@ -2063,7 +2637,7 @@
             title: "Подписан исторический Всеобъемлющий пакт о коллективной безопасности и ядерном разоружении",
             summary: "Все ядерные державы договорились о сокращении арсеналов на 60% под контролем МАГАТЭ.",
             category: "nuclear",
-            date: "Сценарий",
+            date: t('scenario.date'),
             source: "Global Peace Summit"
           },
           {
@@ -2071,7 +2645,7 @@
             title: "Вступило в силу глобальное перемирие во всех горячих точках с международными миротворцами",
             summary: "Полный отвод тяжелых вооружений и начало масштабных переговоров.",
             category: "conflict",
-            date: "Сценарий",
+            date: t('scenario.date'),
             source: "UN Security Council"
           },
           {
@@ -2079,54 +2653,74 @@
             title: "Прорыв в термоядерной энергетике и масштабный отказ от ископаемого топлива",
             summary: "Достигнуто рекордное сокращение выбросов углекислого газа — на 30% за год.",
             category: "climate",
-            date: "Сценарий",
+            date: t('scenario.date'),
             source: "Clean Energy Alliance"
           }
         ];
         state.baseSeconds = 180;
-        showToast("Активирован сценарий: Глобальное перемирие и разрядка");
+        showToast(t('scenario.toast.peace'));
       } else {
         state.newsList = [...INITIAL_NEWS];
         state.baseSeconds = BASE_SECONDS;
-        showToast("Сброс к официальному значению (85 сек)");
+        showToast(t('scenario.toast.reset'));
       }
 
       playAlertSound();
       recomputeClock();
+      queueNewsTranslation(state.newsList);
     }
 
-    function handleCustomNewsSubmit(e) {
-      e.preventDefault();
-      const titleInput = document.getElementById('customTitle');
-      const catSelect = document.getElementById('customCategory');
-      const summaryInput = document.getElementById('customSummary');
+    /* ===== Анализатор текста =====
+     * Показывает, какие ключевые слова сработали и какой вклад событие
+     * дало бы. Ничего не добавляет в список и не меняет часы.
+     */
+    function openAnalyzer() {
+      state.analyzerOpen = true;
+      document.getElementById('analyzerModal').classList.add('open');
+      document.getElementById('analyzerInput').focus();
+    }
 
-      const title = titleInput.value.trim();
-      if (!title) return;
+    function closeAnalyzer() {
+      state.analyzerOpen = false;
+      document.getElementById('analyzerModal').classList.remove('open');
+    }
 
-      let chosenCat = catSelect.value;
-      if (chosenCat === 'auto') {
-        const analyzed = analyzeArticle(title, summaryInput.value);
-        chosenCat = analyzed.category;
+    function runAnalyzer() {
+      const input = document.getElementById('analyzerInput');
+      const resultEl = document.getElementById('analyzerResult');
+      const text = input.value.trim();
+
+      if (!text) {
+        resultEl.innerHTML = `<div class="analyzer-hint">${escapeHtml(t('analyzer.empty'))}</div>`;
+        return;
       }
 
-      const newEvent = {
-        id: "custom-" + Date.now(),
-        title: title,
-        summary: summaryInput.value.trim(),
-        category: chosenCat,
-        date: new Date().toISOString().split('T')[0],
-        source: "Пользовательский ввод"
-      };
+      const analyzed = analyzeArticle(text, '');
+      const cat = THREAT_CATEGORIES[analyzed.category] || THREAT_CATEGORIES.conflict;
+      const delta = analyzed.itemDeltaSec || 0;
+      const isNeutral = Math.abs(delta) < 0.05;
+      const deltaColor = isNeutral ? 'var(--text-muted)' : (delta > 0 ? 'var(--accent-red)' : 'var(--accent-green)');
+      const deltaSign = isNeutral ? t('unit.zero') : (delta > 0 ? `+${delta}${t('unit.sec')}` : `${delta}${t('unit.sec')}`);
 
-      state.newsList.unshift(newEvent);
-      titleInput.value = '';
-      summaryInput.value = '';
-      document.getElementById('customInputBox').classList.remove('open');
+      const keywordsHtml = (analyzed.keywords && analyzed.keywords.length > 0)
+        ? `<span>🏷️ ${escapeHtml(analyzed.keywords.join(', '))}</span>`
+        : `<span>${escapeHtml(t('analyzer.noKeywords'))}</span>`;
 
-      showToast("Событие добавлено и рассчитано!");
-      playAlertSound();
-      recomputeClock();
+      resultEl.innerHTML = `
+        <div class="analyzer-row">
+          <span class="analyzer-label">${escapeHtml(t('analyzer.resultCategory'))}</span>
+          <span class="category-badge cat-${analyzed.category}">${cat.icon} ${escapeHtml(categoryName(analyzed.category))}</span>
+        </div>
+        <div class="analyzer-row">
+          <span class="analyzer-label">${escapeHtml(t('analyzer.resultImpact'))}</span>
+          <strong style="color:${deltaColor};">${deltaSign}</strong>
+        </div>
+        <div class="analyzer-row">
+          <span class="analyzer-label">${escapeHtml(t('analyzer.resultKeywords'))}</span>
+          <span>${keywordsHtml}</span>
+        </div>
+        <div class="analyzer-hint">${escapeHtml(t('analyzer.hint'))}</div>
+      `;
     }
 
     function showToast(msg) {
@@ -2139,9 +2733,12 @@
     }
 
     window.addEventListener('DOMContentLoaded', () => {
+      // Сначала раскладываем подписи интерфейса на выбранный язык,
+      // затем считаем часы и запускаем перевод новостей.
+      applyI18n();
       recomputeClock();
 
-      // Англоязычные новости стартового набора переводим сразу.
+      // Иноязычные новости стартового набора переводим сразу.
       queueNewsTranslation(state.newsList);
 
       const audioBtn = document.getElementById('audioBtn');
@@ -2150,7 +2747,7 @@
         state.audioEnabled = !state.audioEnabled;
         document.getElementById('audioIcon').textContent = state.audioEnabled ? '🔊' : '🔇';
         audioBtn.style.color = state.audioEnabled ? 'var(--accent-green)' : 'var(--text-main)';
-        showToast(state.audioEnabled ? "Звуковые эффекты включены" : "Звук отключен");
+        showToast(state.audioEnabled ? t('sound.on') : t('sound.off'));
       });
 
       document.querySelectorAll('.filter-chip').forEach(chip => {
@@ -2166,7 +2763,8 @@
       const toggleNeutralBtn = document.getElementById('toggleNeutralBtn');
       toggleNeutralBtn.addEventListener('click', () => {
         state.showAll = !state.showAll;
-        toggleNeutralBtn.textContent = state.showAll ? '🙈 Скрыть нейтральные' : '👁 Показать нейтральные';
+        toggleNeutralBtn.querySelector('[data-i18n]').textContent =
+          state.showAll ? t('filter.hideNeutral') : t('filter.showNeutral');
         renderNewsList();
       });
 
@@ -2183,16 +2781,24 @@
       // Кнопка «Загрузить новости онлайн» остаётся для ручного обновления.
       fetchLiveNews();
 
-      const toggleCustomBtn = document.getElementById('toggleCustomInputBtn');
-      const customInputBox = document.getElementById('customInputBox');
-      toggleCustomBtn.addEventListener('click', () => {
-        customInputBox.classList.toggle('open');
-        if (customInputBox.classList.contains('open')) {
-          document.getElementById('customTitle').focus();
-        }
+      const toggleCustomBtn = document.getElementById('analyzerBtn');
+      toggleCustomBtn.addEventListener('click', openAnalyzer);
+
+      document.getElementById('analyzerRunBtn').addEventListener('click', runAnalyzer);
+      document.getElementById('closeAnalyzerBtn').addEventListener('click', closeAnalyzer);
+      document.getElementById('analyzerInput').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) runAnalyzer();
+      });
+      const analyzerModal = document.getElementById('analyzerModal');
+      analyzerModal.addEventListener('click', (e) => {
+        if (e.target === analyzerModal) closeAnalyzer();
       });
 
-      document.getElementById('customNewsForm').addEventListener('submit', handleCustomNewsSubmit);
+      const langSelect = document.getElementById('langSelect');
+      if (langSelect) {
+        langSelect.value = state.lang;
+        langSelect.addEventListener('change', () => setLanguage(langSelect.value));
+      }
 
       const modal = document.getElementById('methodologyModal');
       document.getElementById('methodologyBtn').addEventListener('click', () => modal.classList.add('open'));
@@ -2218,7 +2824,10 @@
         if (e.target === newsModal) closeNewsModal();
       });
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') closeNewsModal();
+        if (e.key === 'Escape') {
+          closeNewsModal();
+          closeAnalyzer();
+        }
       });
 
       setInterval(() => {
@@ -2247,12 +2856,12 @@
           deferredPrompt.prompt();
           const { outcome } = await deferredPrompt.userChoice;
           if (outcome === 'accepted') {
-            showToast("Ярлык приложения установлен!");
+            showToast(t('install.done'));
           }
           deferredPrompt = null;
           installBtn.style.display = 'none';
         } else {
-          alert("Чтобы установить ярлык:\n• На ПК: Нажмите иконку ⊕ в адресной строке браузера или Меню -> Создать ярлык\n• На смартфоне: Нажмите Поделиться или меню браузера -> На экран Домой");
+          alert(t('install.instructions'));
         }
       });
     });
