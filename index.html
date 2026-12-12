@@ -523,6 +523,17 @@
       text-transform: uppercase;
     }
 
+    /* Метка «перевод» у англоязычных новостей */
+    .lang-badge {
+      padding: 2px 8px;
+      border-radius: 4px;
+      border: 1px solid rgba(0, 210, 255, 0.35);
+      background: rgba(0, 210, 255, 0.12);
+      color: #80d8ff;
+      font-size: 0.68rem;
+      letter-spacing: 0.3px;
+    }
+
     .cat-nuclear { background: rgba(255, 51, 75, 0.18); color: #ff6677; border: 1px solid rgba(255, 51, 75, 0.4); }
     .cat-conflict { background: rgba(255, 152, 0, 0.18); color: #ffb74d; border: 1px solid rgba(255, 152, 0, 0.4); }
     .cat-climate { background: rgba(0, 230, 118, 0.18); color: #69f0ae; border: 1px solid rgba(0, 230, 118, 0.4); }
@@ -602,6 +613,17 @@
       line-height: 1.65;
       margin-bottom: 16px;
       white-space: pre-wrap;
+    }
+
+    /* Оригинальный (нерусский) текст переведённой новости */
+    .news-detail-original {
+      display: none;
+      margin-bottom: 16px;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border-color);
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      line-height: 1.6;
     }
 
     .news-detail-impact {
@@ -832,6 +854,9 @@
         <strong>Официальный базис — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года).
       </p>
       <p>
+        <strong>Перевод:</strong> заголовки и описания из англоязычных лент (BBC, Reddit) автоматически переводятся на русский. Переведённая карточка помечена значком «🌐 перевод», а в окне новости показан оригинальный текст для сверки. На расчёт перевод не влияет — часы всегда считаются по исходному тексту.
+      </p>
+      <p>
         <strong>Пример:</strong> новость «подписано перемирие и договор о разоружении» содержит слова разрядки → её вклад <em>отрицательный</em>, и часов до полуночи становится больше. А новость «испытание ракеты» содержит слова угрозы → вклад <em>положительный</em>, и часы идут вперёд.
       </p>
       <p style="font-size: 0.8rem; color: var(--text-muted); border-top: 1px solid var(--border-color); padding-top: 10px;">
@@ -848,9 +873,11 @@
       <h3 id="newsModalTitle">НОВОСТЬ</h3>
       <div class="news-detail-meta" id="newsModalMeta"></div>
       <div class="news-detail-summary" id="newsModalSummary"></div>
+      <div class="news-detail-original" id="newsModalOriginal"></div>
       <div class="news-detail-impact" id="newsModalImpact"></div>
       <div class="modal-actions">
         <a class="btn" id="newsModalLink" href="#" target="_blank" rel="noopener" style="display: none;">🔗 Открыть источник</a>
+        <button class="btn" id="newsModalTranslateBtn" style="display: none;">🌐 Перевести</button>
         <button class="btn btn-primary" id="closeNewsModalBtn">Закрыть</button>
       </div>
     </div>
@@ -1052,8 +1079,185 @@
       currentFilter: 'all',
       showAll: false,
       audioEnabled: false,
-      audioCtx: null
+      audioCtx: null,
+      openNewsId: null
     };
+
+    /* ===== Автоперевод новостей на русский =====
+     * Англоязычные ленты (BBC, Reddit) отдают заголовки без перевода,
+     * поэтому переводим их публичным API и показываем по-русски.
+     *
+     * Перевод хранится в отдельных полях titleRu / summaryRu: исходный
+     * текст не меняется. Анализ часов всегда идёт по оригиналу, так что
+     * перевод не влияет на расчёт и результат остаётся детерминированным.
+     */
+    const TRANSLATE_CACHE_KEY = 'doomsday-clock-translations-v1';
+    const TRANSLATE_CACHE_LIMIT = 500;
+    const TRANSLATE_CONCURRENCY = 3;
+    const TRANSLATE_DELAY_MS = 250;
+
+    const translationCache = (() => {
+      try {
+        const raw = localStorage.getItem(TRANSLATE_CACHE_KEY);
+        return raw ? (JSON.parse(raw) || {}) : {};
+      } catch (e) {
+        return {};
+      }
+    })();
+
+    function saveTranslationCache() {
+      try {
+        const keys = Object.keys(translationCache);
+        if (keys.length > TRANSLATE_CACHE_LIMIT) {
+          keys.slice(0, keys.length - TRANSLATE_CACHE_LIMIT).forEach(k => delete translationCache[k]);
+        }
+        localStorage.setItem(TRANSLATE_CACHE_KEY, JSON.stringify(translationCache));
+      } catch (e) {
+        // Приватный режим или переполнение хранилища — работаем без кэша.
+      }
+    }
+
+    function hasCyrillic(text) {
+      return /[а-яё]/i.test(text || '');
+    }
+
+    function escapeHtml(text) {
+      return String(text == null ? '' : text)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    async function translateTextRu(text) {
+      const source = (text || '').trim();
+      if (!source || hasCyrillic(source)) return null;
+      if (translationCache[source]) return translationCache[source];
+
+      // Канал 1: публичный endpoint Google Translate (CORS разрешён).
+      // Длинный текст обрезаем: у публичного endpoint есть лимит длины URL.
+      try {
+        const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ru&dt=t&q='
+          + encodeURIComponent(source.slice(0, 1500));
+        const resp = await fetch(url);
+        if (resp.ok) {
+          const data = await resp.json();
+          const parts = (data && data[0]) || [];
+          const translated = parts.map(part => (part && part[0]) || '').join('').trim();
+          if (translated && hasCyrillic(translated)) {
+            translationCache[source] = translated;
+            return translated;
+          }
+        }
+      } catch (err) {
+        console.warn('Google Translate error:', err);
+      }
+
+      // Канал 2: MyMemory — резерв, если Google недоступен.
+      // У MyMemory ограничение ~500 символов на запрос без ключа.
+      try {
+        const url = 'https://api.mymemory.translated.net/get?q='
+          + encodeURIComponent(source.slice(0, 450)) + '&langpair=en|ru';
+        const resp = await fetch(url);
+        if (resp.ok) {
+          const data = await resp.json();
+          const translated = data && data.responseData && data.responseData.translatedText;
+          if (translated && hasCyrillic(translated)) {
+            const clean = translated.trim();
+            translationCache[source] = clean;
+            return clean;
+          }
+        }
+      } catch (err) {
+        console.warn('MyMemory translate error:', err);
+      }
+
+      return null;
+    }
+
+    const translationQueue = [];
+    let translationInFlight = 0;
+    let translationTimer = null;
+
+    function newsNeedsTranslation(item) {
+      if (!item) return false;
+      const titleNeeds = item.title && !hasCyrillic(item.title) && !item.titleRu;
+      const summaryNeeds = item.summary && item.summary.trim()
+        && !hasCyrillic(item.summary) && !item.summaryRu;
+      return !!(titleNeeds || summaryNeeds);
+    }
+
+    function queueNewsTranslation(items, force, front) {
+      (items || []).forEach(item => {
+        if (!item) return;
+        if (!force && !newsNeedsTranslation(item)) return;
+        if (item.translationQueued) return;
+        item.translationQueued = true;
+        item.translationFailed = false;
+        if (front) translationQueue.unshift(item);
+        else translationQueue.push(item);
+      });
+      pumpTranslationQueue();
+    }
+
+    function pumpTranslationQueue() {
+      if (translationTimer) return;
+      if (translationInFlight >= TRANSLATE_CONCURRENCY || translationQueue.length === 0) return;
+
+      const item = translationQueue.shift();
+      translationInFlight++;
+      translateNewsItem(item).then(changed => {
+        // При неудаче возвращаем кнопку «Перевести» в рабочее состояние.
+        if (!changed && state.openNewsId === item.id) fillNewsModal(item);
+      }).catch(err => {
+        console.warn('News translation error:', err);
+      }).finally(() => {
+        translationInFlight--;
+        translationTimer = setTimeout(() => {
+          translationTimer = null;
+          pumpTranslationQueue();
+        }, TRANSLATE_DELAY_MS);
+      });
+    }
+
+    async function translateNewsItem(item) {
+      let changed = false;
+
+      if (item.title && !hasCyrillic(item.title) && !item.titleRu) {
+        const titleRu = await translateTextRu(item.title);
+        if (titleRu) {
+          item.titleRu = titleRu;
+          changed = true;
+          // Показываем перевод заголовка сразу, не дожидаясь описания.
+          saveTranslationCache();
+          renderNewsList(true);
+          if (state.openNewsId === item.id) fillNewsModal(item);
+        }
+      }
+
+      if (item.summary && item.summary.trim() && !hasCyrillic(item.summary) && !item.summaryRu) {
+        const summaryRu = await translateTextRu(item.summary);
+        if (summaryRu) {
+          item.summaryRu = summaryRu;
+          changed = true;
+          saveTranslationCache();
+          if (state.openNewsId === item.id) fillNewsModal(item);
+        }
+      }
+
+      item.translationQueued = false;
+      item.translationFailed = !changed;
+      return changed;
+    }
+
+    function newsDisplayTitle(item) {
+      return item.titleRu || item.title || 'Новость';
+    }
+
+    function newsDisplaySummary(item) {
+      return (item.summaryRu || item.summary || '').trim();
+    }
 
     function initAudio() {
       if (!state.audioCtx) {
@@ -1459,8 +1663,9 @@
       drawClockCanvas(state.currentSeconds);
     }
 
-    function renderNewsList() {
+    function renderNewsList(preserveScroll) {
       const container = document.getElementById('newsContainer');
+      const scrollTop = preserveScroll ? container.scrollTop : 0;
       container.innerHTML = '';
 
       // Отбор по значимости: по умолчанию — только новости, влияющие на часы
@@ -1526,11 +1731,12 @@
         };
         card.innerHTML = `
           <div class="news-card-content">
-            <div class="news-card-title">${item.title}</div>
+            <div class="news-card-title">${escapeHtml(newsDisplayTitle(item))}</div>
             <div class="news-card-meta">
               <span class="category-badge cat-${item.computedCategory}">${cat.icon} ${cat.name}</span>
               <span>📅 ${item.date || 'Сегодня'}</span>
-              <span>📡 ${item.source || 'Инфо-агентство'}</span>
+              <span>📡 ${escapeHtml(item.source || 'Инфо-агентство')}</span>
+              ${item.titleRu ? '<span class="lang-badge" title="Заголовок переведён автоматически">🌐 перевод</span>' : ''}
               ${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
             </div>
           </div>
@@ -1542,6 +1748,8 @@
         `;
         container.appendChild(card);
       });
+
+      if (preserveScroll) container.scrollTop = scrollTop;
     }
 
     function removeNewsItem(id) {
@@ -1554,6 +1762,16 @@
       const item = state.newsList.find(n => n.id === id);
       if (!item) return;
 
+      state.openNewsId = id;
+      fillNewsModal(item);
+      document.getElementById('newsModal').classList.add('open');
+
+      // Если чего-то из перевода ещё не хватает (например, описания) — догружаем,
+      // ставя открытую новость в начало очереди.
+      if (newsNeedsTranslation(item)) queueNewsTranslation([item], false, true);
+    }
+
+    function fillNewsModal(item) {
       const cat = THREAT_CATEGORIES[item.computedCategory] || THREAT_CATEGORIES.conflict;
       const deltaSec = item.computedDelta || 0;
       const isNeutral = Math.abs(deltaSec) < 0.05;
@@ -1563,19 +1781,36 @@
         ? 'Нейтрально — на стрелку не влияет'
         : (deltaSec > 0 ? 'Эскалация — двигает стрелку к полуночи' : 'Разрядка — отодвигает стрелку назад');
 
-      document.getElementById('newsModalTitle').textContent = item.title || 'Новость';
+      document.getElementById('newsModalTitle').textContent = newsDisplayTitle(item);
 
       document.getElementById('newsModalMeta').innerHTML = `
         <span class="category-badge cat-${item.computedCategory}">${cat.icon} ${cat.name}</span>
         <span>📅 ${item.date || 'Сегодня'}</span>
-        <span>📡 ${item.source || 'Инфо-агентство'}</span>
+        <span>📡 ${escapeHtml(item.source || 'Инфо-агентство')}</span>
+        ${item.titleRu ? '<span class="lang-badge" title="Заголовок переведён автоматически">🌐 перевод</span>' : ''}
         ${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
       `;
 
-      document.getElementById('newsModalSummary').textContent =
-        (item.summary && item.summary.trim())
-          ? item.summary.trim()
-          : 'Развёрнутое описание для этой записи отсутствует — это встроенная сводка-заглушка.';
+      const displaySummary = newsDisplaySummary(item);
+      document.getElementById('newsModalSummary').textContent = displaySummary
+        ? displaySummary
+        : 'Развёрнутое описание для этой записи отсутствует — это встроенная сводка-заглушка.';
+
+      // Оригинальный текст — чтобы можно было сверить перевод.
+      const originalEl = document.getElementById('newsModalOriginal');
+      const originalSummary = (item.summary || '').trim();
+      if (item.titleRu) {
+        originalEl.innerHTML = '<strong>Оригинал:</strong> '
+          + escapeHtml(item.title)
+          + (originalSummary ? '<br>' + escapeHtml(originalSummary) : '');
+        originalEl.style.display = 'block';
+      } else if (item.summaryRu && originalSummary) {
+        originalEl.innerHTML = '<strong>Оригинал описания:</strong> ' + escapeHtml(originalSummary);
+        originalEl.style.display = 'block';
+      } else {
+        originalEl.innerHTML = '';
+        originalEl.style.display = 'none';
+      }
 
       document.getElementById('newsModalImpact').innerHTML =
         `Влияние на часы: <strong style="color:${deltaColor};">${deltaSign}</strong> — ${impactLabel}`;
@@ -1589,10 +1824,15 @@
         linkEl.removeAttribute('href');
       }
 
-      document.getElementById('newsModal').classList.add('open');
+      // Кнопка ручного перевода: показываем, пока остаётся непереведённый текст.
+      const translateBtn = document.getElementById('newsModalTranslateBtn');
+      translateBtn.style.display = newsNeedsTranslation(item) ? 'inline-flex' : 'none';
+      translateBtn.disabled = !!item.translationQueued;
+      translateBtn.textContent = item.translationQueued ? '⏳ Перевожу…' : '🌐 Перевести';
     }
 
     function closeNewsModal() {
+      state.openNewsId = null;
       document.getElementById('newsModal').classList.remove('open');
     }
 
@@ -1705,14 +1945,19 @@
 
       if (fetchedItems.length > 0) {
         let addedCount = 0;
+        const addedItems = [];
         fetchedItems.forEach(item => {
           const norm = normalizeTitle(item.title);
           if (!existingTitles.has(norm)) {
             state.newsList.unshift(item);
             existingTitles.add(norm);
+            addedItems.push(item);
             addedCount++;
           }
         });
+
+        // Англоязычные заголовки переводим на русский в фоне.
+        queueNewsTranslation(addedItems);
 
         feedStatus.textContent = "Источник: " + sourceName;
         feedStatus.style.color = "var(--accent-green)";
@@ -1896,6 +2141,9 @@
     window.addEventListener('DOMContentLoaded', () => {
       recomputeClock();
 
+      // Англоязычные новости стартового набора переводим сразу.
+      queueNewsTranslation(state.newsList);
+
       const audioBtn = document.getElementById('audioBtn');
       audioBtn.addEventListener('click', () => {
         initAudio();
@@ -1959,6 +2207,13 @@
 
       const newsModal = document.getElementById('newsModal');
       document.getElementById('closeNewsModalBtn').addEventListener('click', closeNewsModal);
+      document.getElementById('newsModalTranslateBtn').addEventListener('click', () => {
+        const item = state.newsList.find(n => n.id === state.openNewsId);
+        if (!item) return;
+        item.translationQueued = false;
+        queueNewsTranslation([item], true);
+        fillNewsModal(item);
+      });
       newsModal.addEventListener('click', (e) => {
         if (e.target === newsModal) closeNewsModal();
       });
