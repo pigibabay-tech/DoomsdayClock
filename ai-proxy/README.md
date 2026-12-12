@@ -12,7 +12,7 @@
 Что даёт посредник, кроме секретного ключа:
 
 - **CORS-ограничение** — функция отвечает только нашему сайту;
-- **лимит на IP** в сутки — выжечь квоту не получится;
+- **лимит на IP** и **общий суточный потолок** — выжечь квоту не получится;
 - запрос к модели идёт «из-за бугра», поэтому движок может быть **любым**,
   включая сервисы, недоступные из России напрямую (важно: сам Netlify
   из России доступен, а `*.workers.dev` и `*.pages.dev` — нет).
@@ -27,13 +27,17 @@
 ### 1. Аккаунт Netlify
 Зарегистрируйтесь на https://www.netlify.com — по e-mail, карта не нужна.
 
-### 2. Ключ языковой модели (Mistral)
-1. Зайдите на https://console.mistral.ai и создайте аккаунт (подтверждение
-   по телефону, **карта не нужна**).
-2. Раздел **API Keys** → создайте ключ, скопируйте его (показывается один раз).
-3. Бесплатный тариф («free mode») даёт ограниченную, но достаточную квоту:
-   нам нужно около 3 запросов на одно полное обновление ленты, а повторные
-   заголовки вообще не тратят квоту (кэш на сайте и в функции).
+### 2. Ключ языковой модели (Google Gemini)
+1. Зайдите на https://aistudio.google.com/apikey под своим Google-аккаунтом.
+2. Нажмите **Create API key** → выберите проект → создайте ключ и скопируйте его.
+3. Бесплатный тариф даёт **1500 запросов в сутки**, карта не нужна. Нам нужно
+   около 3 запросов на одно полное обновление ленты, а повторные заголовки
+   вообще не тратят квоту (кэш на сайте и в функции).
+
+> Важно: **у Mistral бесплатный API-тариф больше не работает** — на плане Free
+> нужно включить pay-as-you-go, то есть привязать карту. Поэтому по умолчанию
+> используется Gemini. Groq и OpenRouter — бесплатные альтернативы без карты
+> (см. таблицу ниже).
 
 ### 3. Развёртывание функции
 Нужен Node.js (у вас он уже есть — проверялось). В этом каталоге
@@ -50,17 +54,22 @@ netlify deploy --prod          # собрать и выложить
 `https://<случайное-имя>.netlify.app`. **Скопируйте его.**
 
 ### 4. Переменные окружения
-В панели Netlify: **Site settings → Environment variables** добавьте:
+В панели Netlify: **Site configuration → Environment variables** добавьте:
 
 | Переменная | Значение |
 |---|---|
-| `AI_API_KEY` | ваш ключ Mistral |
-| `AI_API_URL` | `https://api.mistral.ai/v1/chat/completions` |
-| `AI_MODEL` | `mistral-small-latest` |
+| `AI_API_KEY` | ваш ключ Gemini |
+| `AI_API_URL` | `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` |
+| `AI_MODEL` | `gemini-3.5-flash-lite` |
 | `ALLOWED_ORIGINS` | `https://pigibabay-tech.github.io` |
 | `PER_IP_DAILY` | `60` (необязательно) |
+| `GLOBAL_DAILY` | `200` (необязательно) |
 
 Затем повторите `netlify deploy --prod`, чтобы переменные применились.
+
+`PER_IP_DAILY` — лимит на одного посетителя в сутки, `GLOBAL_DAILY` — общий
+потолок на всех: он защищает квоту движка, если сайт вдруг откроет много людей.
+При исчерпании сайт тихо переходит на словарь.
 
 ### 5. Подключить сайт к посреднику
 В файле `index.html` найдите константу `AI_PROXY_URL` и подставьте адрес
@@ -88,17 +97,37 @@ netlify functions:invoke score --no-identity --payload '{"items":[{"id":"t1","ti
 
 ---
 
+## Частые проблемы
+
+- **`401` и страница входа вместо ответа** — у сайта включена защита (SSO).
+  Отключите: Netlify → **Site configuration → Access & security → Visitor
+  access → Public**. Для посредника сайт обязан быть публичным.
+- **`502 upstream_error`, в деталях «You need a subscription»** — у движка
+  нет бесплатного API. Так у Mistral на плане Free. Возьмите Gemini или Groq.
+- **`504 Gateway Timeout`** — модель отвечает дольше лимита функции (~10 с).
+  Возьмите быструю модель: `gemini-3.5-flash-lite` отвечает за 1–2 секунды,
+  а, например, `gemini-flash-latest` может думать больше минуты.
+- **`server_not_configured`** — не задан `AI_API_KEY`.
+- **`429 rate_limited`** — исчерпан лимит на IP или общий суточный потолок.
+  Это нормально: сайт молча переходит на словарь.
+
+---
+
 ## Сменить движок
 
 Клиент ничего не знает про конкретную модель — он зовёт только посредника.
 Поэтому движок меняется двумя переменными окружения, без правок сайта:
 
-| Движок | `AI_API_URL` | `AI_MODEL` |
-|---|---|---|
-| Mistral | `https://api.mistral.ai/v1/chat/completions` | `mistral-small-latest` |
-| Groq | `https://api.groq.com/openai/v1/chat/completions` | `llama-3.3-70b-versatile` |
-| OpenRouter | `https://openrouter.ai/api/v1/chat/completions` | `qwen/qwen-2.5-72b-instruct:free` |
-| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` | `gemini-2.0-flash` |
+| Движок | `AI_API_URL` | `AI_MODEL` | Карта | Бесплатно |
+|---|---|---|---|---|
+| **Google Gemini** (по умолчанию) | `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` | `gemini-3.5-flash-lite` | не нужна | 1500 запросов/сутки |
+| Groq | `https://api.groq.com/openai/v1/chat/completions` | `openai/gpt-oss-120b` | не нужна | 1000 запросов/сутки |
+| OpenRouter | `https://openrouter.ai/api/v1/chat/completions` | `qwen/qwen-2.5-72b-instruct:free` | не нужна | ~50 запросов/сутки |
+| Mistral | `https://api.mistral.ai/v1/chat/completions` | `mistral-small-latest` | **нужна** | нет (pay-as-you-go) |
+
+При смене движка меняется и имя модели: у Gemini — `gemini-3.5-flash-lite`,
+у Groq — `openai/gpt-oss-120b`. Для Gemini также полезно ограничить вывод:
+функция уже передаёт `max_tokens`, чтобы ответ не «растекался».
 
 ---
 

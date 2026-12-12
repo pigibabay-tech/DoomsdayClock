@@ -10,3 +10,7 @@ desktop.ini
 
 # локальные заметки для агента — не публикуем
 AGENTS.md
+
+# зависимости Node (посредник ИИ в ai-proxy/)
+node_modules/
+.netlify/

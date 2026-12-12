@@ -1,0 +1,10 @@
+{
+  "name": "doomsday-clock-ai-proxy",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Посредник ИИ-анализа для приложения «Часы Судного дня» (Netlify Function)",
+  "license": "MIT",
+  "dependencies": {
+    "@netlify/blobs": "^11.1.13"
+  }
+}

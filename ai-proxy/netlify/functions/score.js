@@ -24,27 +24,48 @@ const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://pigibabay-tech.
   .map((s) => s.trim())
   .filter(Boolean);
 
-const API_URL = process.env.AI_API_URL || 'https://api.mistral.ai/v1/chat/completions';
+const API_URL = process.env.AI_API_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions';
 const API_KEY = process.env.AI_API_KEY || '';
-const MODEL = process.env.AI_MODEL || 'mistral-small-latest';
+const MODEL = process.env.AI_MODEL || 'gemini-3.5-flash-lite';
 const PER_IP_DAILY = parseInt(process.env.PER_IP_DAILY || '60', 10);
+const GLOBAL_DAILY = parseInt(process.env.GLOBAL_DAILY || '200', 10);
 const MAX_ITEMS = 12;
 
 const SYSTEM_PROMPT = [
-  'Ты — аналитик глобальной безопасности. Оцениваешь, приближает ли новость',
-  'катастрофу цивилизации (по смыслу Часов Судного дня).',
-  'Отвечай СТРОГО JSON без пояснений и без markdown:',
-  '{"results":[{"id":"<id из запроса>","score":<целое от -5 до 5>,"category":"nuclear|conflict|climate|technology|biology|null","reason":"<до 12 слов>"}]}',
-  'Шкала score: -5 — сильная разрядка (мир, разоружение, деэскалация),',
-  '0 — нейтрально или не относится к угрозам, +5 — сильная эскалация (война,',
-  'ядерный удар, катастрофа).',
-  'ВАЖНО учитывай НАПРАВЛЕНИЕ события: «прекращение обстрелов», «отвод войск»,',
-  '«подписание мира», «снятие блокады» — это разрядка (минус); «разрыв перемирия»,',
-  '«выход из договора», «возобновление ударов» — эскалация (плюс).',
-  'Учитывай масштаб: число жертв, охват, уровень угрозы.',
-  'Если новость не про угрозу (спорт, шоу-бизнес, быт) — score 0, category null.',
-  'reason — очень кратко, на русском.'
-].join(' ');
+  'Ты — аналитик глобальной безопасности. Для каждой новости оцени, приближает ли',
+  'она катастрофу цивилизации (по смыслу Часов Судного дня). Текст может быть на',
+  'русском или английском — оценивай смысл, а не слова.',
+  '',
+  'Отвечай СТРОГО JSON, без markdown и без пояснений вокруг:',
+  '{"results":[{"id":"<id из запроса>","score":<целое от -5 до 5>,"category":"nuclear|conflict|climate|technology|biology|null","reason":"<до 12 слов по-русски>"}]}',
+  '',
+  'ШКАЛА score (влияние на глобальную безопасность):',
+  '+5 — катастрофа: ядерный удар, применение ОМП, крупная война между державами;',
+  '+3..4 — серьёзная эскалация: наступление, мобилизация, разрыв договора, удар с жертвами;',
+  '+1..2 — умеренная эскалация: локальный конфликт, испытание ракет, крупная кибератака;',
+  '0 — нейтрально, бытовое или не относится к угрозам (спорт, шоу-бизнес, экономика без угрозы);',
+  '-1..2 — умеренная разрядка: переговоры, прекращение огня, инспекции, гуманитарные шаги;',
+  '-3..4 — заметная разрядка: подписание мира, отвод войск, разоружение, снятие блокады;',
+  '-5 — сильная разрядка: окончание крупной войны, полное разоружение.',
+  '',
+  'НАПРАВЛЕНИЕ важнее отдельных слов:',
+  '«прекращение обстрелов», «отвод/вывод войск», «подписание мира», «снятие блокады',
+  'или боеготовности», «прекращение испытаний» → разрядка (минус);',
+  '«разрыв/срыв соглашения», «выход из договора», «нарушение перемирия», «возобновление',
+  'ударов», «начало операции», «мобилизация» → эскалация (плюс).',
+  '',
+  'ПРАВИЛА:',
+  '1. Различай событие и упоминание: «обсуждают возможность удара» — это не удар;',
+  '   «объявлено о начале» — это начало. Оценивай то, что произошло.',
+  '   Слова «может», «возможно», «обсуждается», «рассматривается», «планируется»,',
+  '   «грозит», «предупреждает» — это ещё не событие: оценка должна быть около 0.',
+  '2. Учитывай масштаб: число жертв, охват, уровень угрозы. Один пострадавший и сотни —',
+  '   разные оценки.',
+  '3. Если новость двусмысленна — ставь меньшую по модулю оценку, вплоть до 0.',
+  '4. category — вектор угрозы; если новость не про угрозы, category = null.',
+  '5. reason — очень кратко, по-русски, без кавычек и переводов строк.',
+  '6. Ответь на ВСЕ id из запроса, ничего не пропускай и не добавляй лишних.'
+].join('\n');
 
 function corsHeaders(origin) {
   const allow = ALLOWED_ORIGINS.indexOf(origin) >= 0 ? origin : ALLOWED_ORIGINS[0];
@@ -65,19 +86,27 @@ function reply(statusCode, body, origin) {
   };
 }
 
-// Лимит на IP в сутки. Если хранилище недоступно — не блокируем.
-async function withinRateLimit(ip) {
+// Лимиты: общий суточный (защищает квоту движка от толпы посетителей)
+// и отдельный на IP. Если хранилище недоступно — не блокируем.
+async function checkLimits(ip) {
   try {
     const { getStore } = require('@netlify/blobs');
     const store = getStore('ai-ratelimit');
     const day = new Date().toISOString().slice(0, 10);
-    const key = day + ':' + ip;
-    const cur = parseInt((await store.get(key)) || '0', 10);
-    if (cur >= PER_IP_DAILY) return false;
-    await store.set(key, String(cur + 1));
-    return true;
+
+    const gKey = 'global:' + day;
+    const gCur = parseInt((await store.get(gKey)) || '0', 10);
+    if (gCur >= GLOBAL_DAILY) return { ok: false, reason: 'global_limit' };
+
+    const iKey = day + ':' + ip;
+    const iCur = parseInt((await store.get(iKey)) || '0', 10);
+    if (iCur >= PER_IP_DAILY) return { ok: false, reason: 'ip_limit' };
+
+    await store.set(gKey, String(gCur + 1));
+    await store.set(iKey, String(iCur + 1));
+    return { ok: true };
   } catch (e) {
-    return true;
+    return { ok: true };
   }
 }
 
@@ -116,8 +145,9 @@ exports.handler = async (event) => {
   if (items.length === 0) return reply(400, { error: 'no_items' }, origin);
 
   const ip = (event.headers && (event.headers['x-nf-client-connection-ip'] || event.headers['x-forwarded-for'])) || 'unknown';
-  if (!(await withinRateLimit(String(ip).split(',')[0].trim()))) {
-    return reply(429, { error: 'rate_limited' }, origin);
+  const limit = await checkLimits(String(ip).split(',')[0].trim());
+  if (!limit.ok) {
+    return reply(429, { error: 'rate_limited', reason: limit.reason }, origin);
   }
 
   const userPayload = items.map((it) => ({
@@ -137,7 +167,6 @@ exports.handler = async (event) => {
       body: JSON.stringify({
         model: MODEL,
         temperature: 0,
-        response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: SYSTEM_PROMPT },
           { role: 'user', content: JSON.stringify({ items: userPayload }) }
