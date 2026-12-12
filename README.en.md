@@ -213,9 +213,12 @@ alike). A language model does — so, when it is available, every headline is
 scored by the model on a **−5…+5** scale (impact on global security). The clock
 still uses the same formula — only the item's score changes.
 
-- **Toggle** — the "🤖 AI analysis" button in the header (the choice is remembered).
+- **Toggle** — the header button shows its state directly: **"🤖 AI: on" /
+  "🤖 AI: off"** (not by colour alone — clearer and more accessible); the choice is
+  remembered.
 - **Under the dial** you see the state: "AI analysis: scored N items" or
-  "⚠️ AI unavailable — the algorithm is running, accuracy is lower".
+  "⚠️ AI unavailable — the algorithm is running, accuracy is lower". When AI is not
+  working, the warning is shown in bold yellow so it does not get lost.
 - **Fallback on failure.** If the service is down or the quota is exhausted, the
   app *silently* falls back to the dictionary and says so honestly — the clock
   never breaks.
@@ -233,8 +236,11 @@ switched to another (Groq, OpenRouter, Mistral) with two environment variables
 without touching the site. On the free tier, Mistral's API requires a linked
 card; Groq and Gemini do not.
 
-Items scored by the model carry a **🤖 AI ±N** badge (hover for a short reason).
-The text analyzer also asks the model and shows its score next to the dictionary one.
+Items scored by the model carry a **🤖 badge with a short reason** — for example
+"🤖 troops withdrawn — de-escalation" (the full reason is in the news window).
+The internal −5…+5 score is deliberately not shown in the card: it would
+duplicate the seconds on the right and cause confusion. The text analyzer, by
+contrast, shows the model's score explicitly, next to the dictionary one.
 
 ### Transparency of the calculation
 
