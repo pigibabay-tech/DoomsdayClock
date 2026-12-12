@@ -11,8 +11,9 @@ It runs directly in the browser and also works as an installable PWA with an
 offline mode.
 
 **Live version:** https://pigibabay-tech.github.io/DoomsdayClock/
-**Version:** 1.2.1 (December 2026) — full localization (interface and news in three
-languages) and a "Text analyzer" instead of manually adding news items.
+**Version:** 1.2.2 (December 2026) — full localization (interface and news in three
+languages), a "Text analyzer" instead of manually adding news items, and the MIT
+license.
 
 ---
 
@@ -218,6 +219,7 @@ sw.js           service worker: offline cache of the app shell (PWA)
 manifest.json   PWA manifest (name, icon, colors)
 README.md       description (Russian)
 README.en.md    description (English)
+LICENSE         MIT license
 ```
 
 There is no build step: the files live in the repository root and are published
@@ -253,3 +255,18 @@ The project is made and maintained by
 The "Doomsday Clock" is a concept of the *Bulletin of the Atomic Scientists*;
 this app is an independent hobby implementation and is not affiliated with the
 Bulletin.
+
+## License
+
+The project's code is released under the **MIT** license — the full text is in
+the [`LICENSE`](LICENSE) file.
+
+In plain words: **you may do anything** — use it, copy it, modify it, embed it in
+your own projects, publish it and sell it. The only condition is to keep the
+license text and the author's name. The app is provided **"as is", without
+warranty**: the author is not liable if something breaks (which matters here —
+this is a toy model of the clock, not a decision-making tool).
+
+What the license does **not** cover: the news texts the app shows from external
+feeds (UN, BBC, Reddit) — they belong to their sources and are opened via links,
+not distributed with the code.
