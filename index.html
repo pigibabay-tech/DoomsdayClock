@@ -604,6 +604,17 @@
       letter-spacing: 0.3px;
     }
 
+    .ai-badge {
+      padding: 2px 8px;
+      border-radius: 4px;
+      border: 1px solid rgba(179, 136, 255, 0.4);
+      background: rgba(179, 136, 255, 0.14);
+      color: #d1b3ff;
+      font-size: 0.68rem;
+      letter-spacing: 0.3px;
+      white-space: nowrap;
+    }
+
     .cat-nuclear { background: rgba(255, 51, 75, 0.18); color: #ff6677; border: 1px solid rgba(255, 51, 75, 0.4); }
     .cat-conflict { background: rgba(255, 152, 0, 0.18); color: #ffb74d; border: 1px solid rgba(255, 152, 0, 0.4); }
     .cat-climate { background: rgba(0, 230, 118, 0.18); color: #69f0ae; border: 1px solid rgba(0, 230, 118, 0.4); }
@@ -778,6 +789,9 @@
       <button class="btn" id="audioBtn" data-i18n-title="header.audioTitle" title="Включить/выключить звук">
         <span id="audioIcon">🔇</span> <span data-i18n="header.audio">Звук</span>
       </button>
+      <button class="btn" id="aiBtn" data-i18n-title="ai.toggleTitle" title="Оценка новостей языковой моделью (точнее, но зависит от внешнего сервиса)">
+        <span id="aiIcon">🤖</span> <span data-i18n="ai.toggle">ИИ-анализ</span>
+      </button>
       <button class="btn btn-cyan" id="installBtn" style="display:none;" data-i18n-title="header.installTitle" title="Установить ярлык на экран">
         <span data-i18n="header.install">📥 Установить ярлык</span>
       </button>
@@ -819,6 +833,7 @@
           </div>
 
           <div class="clock-data-quality" id="clockDataQuality"></div>
+          <div class="clock-data-quality" id="aiStatus"></div>
         </div>
       </div>
 
@@ -908,11 +923,15 @@
       </p>
       <ul>
         <li data-i18n-html="method.liScore">по каждому вектору: <em>число слов угрозы − 1.5 × число слов разрядки</em>;</li>
+        <li data-i18n-html="method.liDirection">направление события: маркеры остановки превращают слова угрозы в разрядку, а маркеры нарушения рядом со словом-договором — наоборот;</li>
         <li data-i18n-html="method.liWeights">умножаем на вес вектора (ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5);</li>
         <li data-i18n-html="method.liCap">складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±2.2 секунды</strong>. Отдельно учитывается вес источника: ООН 1.25, BBC 1.12, Reddit 0.68.</li>
       </ul>
       <p data-i18n-html="method.totals">
         <strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад <strong>только значимых новостей</strong> (свежие влияют сильнее, старые затухают за ~14 дней). Нейтральные новости картину не разбавляют, а когда значимых новостей мало, оценка подтягивается к официальному базису — поэтому одна новость не может сдвинуть стрелку на десятки секунд. Результат ограничен: к полуночи — до 60 секунд, обратно — до 120; он отнимается от официального базиса.
+      </p>
+      <p data-i18n-html="method.ai">
+        <strong>🤖 ИИ-анализ (включён по умолчанию).</strong> Когда он доступен, каждый заголовок оценивает языковая модель по шкале −5…+5: она понимает направление события, масштаб и контекст, чего словарь не умеет. Часы при этом считаются по той же формуле, меняется только оценка новости. Если сервис недоступен или квота исчерпана, приложение <em>молча</em> возвращается к словарю и честно показывает «работает алгоритм, точность ниже». Ключ модели спрятан на сервере-посреднике и в браузер не попадает; выключается кнопкой «🤖 ИИ-анализ» в шапке.
       </p>
       <p data-i18n-html="method.basis">
         <strong>Официальный базис — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года).
@@ -982,13 +1001,20 @@
         weight: 2.5,
         escalationKeywords: [
           "nuclear", "warhead", "icbm", "enrichment", "uranium", "plutonium", "tactical nuke",
-          "atomic", "missile test", "deterrence", "sarmat", "yars", "hypersonic", "proliferation",
+          "atomic", "missile test", "nuclear test", "deterrence", "sarmat", "yars", "hypersonic", "proliferation",
           "ядерн", "боеголов", "мбр", "обогащени", "уран", "плутони", "тактическ", "полигон",
-          "сдерживани", "сармат", "ярс", "триад", "атомн", "ракет", "баллистическ"
+          "сдерживани", "сармат", "ярс", "триад", "атомн", "ракет", "баллистическ",
+          "боеготовност", "ядерн удар", "ядерн испытани"
         ],
         deescalationKeywords: [
           "disarmament", "iaea", "non-proliferation", "nuclear treaty", "new start", "inspection",
           "разоружени", "магатэ", "снв", "нераспространени", "инспекци", "денуклеаризаци"
+        ],
+        // Договоры и инспекции: их нарушение — эскалация, даже если рядом стоит
+        // слово «соглашение». Обычная разрядка («разоружение») сюда не входит.
+        treatyKeywords: [
+          "non-proliferation", "nuclear treaty", "new start", "inspection",
+          "снв", "нераспространени", "инспекци"
         ]
       },
       conflict: {
@@ -1000,15 +1026,27 @@
         escalationKeywords: [
           "war", "warfare", "invasion", "airstrike", "offensive", "mobilization", "tank", "drone",
           "casualties", "martial law", "frontline", "escalation", "skirmish", "missile", "combat",
-          "attack", "strike", "killed", "military", "troops", "clashes", "shelling",
+          "attack", "strike", "military", "troops", "clashes", "shelling",
+          "coup", "protest", "unrest", "riot", "terror",
           "войн", "вторжени", "наступлени", "мобилизаци", "военное положени", "авиаудар", "беспилотник",
           "дрон", "эскалаци", "обстрел", "фронт", "ракетн", "боевые действия", "нато",
-          "блокад", "перехват", "столкновени", "удар", "атак", "погиб", "жертв"
+          "блокад", "перехват", "столкновени", "удар", "атак", "погиб", "жертв", "kill",
+          // Официальная лексика, которой раньше не было в словаре вовсе.
+          "спецопераци", "сво", "военн операци", "специальн военн", "вооруженн конфликт",
+          "переворот", "путч", "протест", "беспорядк", "оккуп", "боеготовност",
+          "теракт", "повстанц", "мятеж"
         ],
         deescalationKeywords: [
           "ceasefire", "peace talks", "truce", "peace treaty", "diplomacy", "prisoner exchange",
           "demilitarized", "negotiations", "перемири", "мирн", "дипломати", "обмен пленными",
-          "демилитаризаци", "переговор", "соглашени"
+          "демилитаризаци", "переговор", "соглашени",
+          "деэскалаци", "разрядк", "прекращени огня"
+        ],
+        // Перемирие, переговоры, соглашения: «разрыв», «срыв», «выход», «отказ»
+        // рядом с ними — это эскалация, а не разрядка.
+        treatyKeywords: [
+          "ceasefire", "peace talks", "truce", "peace treaty", "negotiations",
+          "перемири", "переговор", "соглашени", "прекращени огня"
         ]
       },
       climate: {
@@ -1029,6 +1067,9 @@
           "renewable", "emissions cut", "green energy", "reforestation", "climate pact", "paris agreement",
           "возобновляем", "сокращение выбросов", "зеленая энергетик", "лесовосстановлени", "климатическ пакт",
           "снижение выбросов", "энергопереход"
+        ],
+        treatyKeywords: [
+          "climate pact", "paris agreement", "климатическ пакт"
         ]
       },
       technology: {
@@ -1048,6 +1089,9 @@
         deescalationKeywords: [
           "ai safety", "ai regulation", "cyber treaty", "ethical ai", "tech pact",
           "безопасность ии", "регулирование ии", "киберпакт", "этичный ии", "мораторий"
+        ],
+        treatyKeywords: [
+          "cyber treaty", "tech pact", "киберпакт", "мораторий"
         ]
       },
       biology: {
@@ -1065,6 +1109,9 @@
         deescalationKeywords: [
           "vaccine", "who treaty", "containment", "cure", "eradication",
           "вакцин", "пакт воз", "локализаци", "ликвидация эпидеми", "противовирусн"
+        ],
+        treatyKeywords: [
+          "who treaty", "пакт воз"
         ]
       }
     };
@@ -1098,6 +1145,30 @@
     // Автообновление ленты: пока вкладка открыта, раз в 5 минут подтягиваем
     // свежие новости, чтобы часы были «живыми», а не снимком момента открытия.
     const NEWS_REFRESH_MS = 5 * 60 * 1000;
+
+    /* ===== ИИ-анализ новостей (необязательный слой) =====
+     * По умолчанию включён. Каждый заголовок оценивает языковая модель по
+     * шкале −5…+5 (влияние на глобальную безопасность) — она понимает
+     * направление события, масштаб и контекст, чего словарь не умеет.
+     *
+     * Ключ модели наружу не отдаётся: браузер зовёт наш посредник
+     * (AI_PROXY_URL), а тот уже обращается к модели. Если посредник
+     * недоступен или квота исчерпана — молча возвращаемся к словарю и
+     * показываем честный дисклеймер о снижении точности.
+     */
+    const AI_PROXY_URL = 'https://doomsday-clock-ai.netlify.app/.netlify/functions/score';
+    const AI_ENABLED_KEY = 'doomsday-clock-ai-enabled';
+    const AI_CACHE_KEY = 'doomsday-clock-ai-cache-v1';
+    const AI_CACHE_LIMIT = 800;      // сколько оценок хранить в localStorage
+    const AI_BATCH_SIZE = 10;        // заголовков на один запрос к посреднику
+    const AI_TIMEOUT_MS = 25000;     // через сколько считать посредник недоступным
+    const AI_SCORE_SOFT = 2.5;       // мягкость перевода оценки ИИ в секунды
+    const AI_CATEGORIES = ['nuclear', 'conflict', 'climate', 'technology', 'biology'];
+
+    // Посредник настроен? Пока в адресе стоит заглушка — ИИ считаем выключенным.
+    function aiConfigured() {
+      return AI_PROXY_URL.indexOf('REPLACE-WITH-YOUR-SITE') === -1;
+    }
 
     // Стартовый список — реальные новости (снимок на 11–12.12.2026) со ссылками на источники.
     // Свежие новости дополнительно подгружаются автоматически при открытии страницы.
@@ -1399,10 +1470,12 @@
         'method.liWeight': `<strong>Разрядка весит в 1.5 раза больше</strong> угрозы: «хорошую» новость отыграть сложнее, чем «плохую» — как в реальности.`,
         'method.howTitle': `<strong>Как считается каждая новость:</strong> текст (заголовок + описание) разбивается на слова, и в нём ищутся ключевые слова по 5 векторам угроз.`,
         'method.liScore': `по каждому вектору: <em>число слов угрозы − 1.5 × число слов разрядки</em>;`,
+        'method.liDirection': `направление события: маркеры <em>остановки</em> (окончание, завершение, отвод, вывод, прекращение, снятие, запрет) превращают слова угрозы в разрядку — «отвод войск», «прекращение испытаний»; а маркеры <em>нарушения</em> (разрыв, срыв, нарушение, выход, возобновление) рядом со словом-договором (перемирие, переговоры, соглашение) — наоборот, в угрозу. Отрицание перед маркером («война <strong>не</strong> прекращается») его отменяет;`,
         'method.liWeights': `умножаем на вес вектора (ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5);`,
         'method.liCap': `складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±2.2 секунды</strong>. Отдельно учитывается вес источника: ООН 1.25, BBC 1.12, Reddit 0.68.`,
         'method.totals': `<strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад <strong>только значимых новостей</strong> (свежие влияют сильнее, старые затухают за ~14 дней). Нейтральные новости картину не разбавляют, а когда значимых новостей мало, оценка подтягивается к официальному базису — поэтому одна новость не может сдвинуть стрелку на десятки секунд. Результат ограничен: к полуночи — до 60 секунд, обратно — до 120; он отнимается от официального базиса.`,
         'method.basis': `<strong>Официальный базис — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года).`,
+        'method.ai': `<strong>🤖 ИИ-анализ (включён по умолчанию).</strong> Когда он доступен, каждый заголовок оценивает языковая модель по шкале −5…+5: она понимает направление события, масштаб и контекст, чего словарь не умеет. Часы считаются по той же формуле — меняется только оценка новости. Если сервис недоступен или квота исчерпана, приложение <em>молча</em> возвращается к словарю и честно показывает «работает алгоритм, точность ниже». Ключ модели спрятан на сервере-посреднике и в браузер не попадает; выключается кнопкой «🤖 ИИ-анализ» в шапке.`,
         'method.translation': `<strong>Перевод:</strong> заголовки и описания из иноязычных лент автоматически переводятся на выбранный язык интерфейса. Переведённая карточка помечена значком «🌐 перевод», а в окне новости показан оригинальный текст для сверки. На расчёт перевод не влияет — часы всегда считаются по исходному тексту.`,
         'method.example': `<strong>Пример:</strong> новость «подписано перемирие и договор о разоружении» содержит слова разрядки → её вклад <em>отрицательный</em>, и часов до полуночи становится больше. А новость «испытание ракеты» содержит слова угрозы → вклад <em>положительный</em>, и часы идут вперёд.`,
         'method.note': `Важно: у настоящего Bulletin формулы нет — он ставит время раз в год решением совета экспертов. Здесь работает наша собственная прозрачная модель.`,
@@ -1417,7 +1490,18 @@
         'cat.conflict': `Геополитические конфликты`,
         'cat.climate': `Климатический кризис`,
         'cat.technology': `ИИ и разрушительные технологии`,
-        'cat.biology': `Биобезопасность и пандемии`
+        'cat.biology': `Биобезопасность и пандемии`,
+        'cat.unknown': `Не определена`,
+        'ai.toggle': `ИИ-анализ`,
+        'ai.toggleTitle': `Оценка новостей языковой моделью: точнее словаря, но зависит от внешнего сервиса`,
+        'ai.ready': `🤖 ИИ-анализ включён`,
+        'ai.loading': `🤖 ИИ оценивает новости…`,
+        'ai.active': `🤖 ИИ-анализ: оценено новостей — {n}`,
+        'ai.degraded': `⚠️ ИИ недоступен — работает алгоритм, точность ниже`,
+        'ai.off': `🤖 ИИ-анализ выключен — работает алгоритм`,
+        'ai.notConfigured': `⚠️ ИИ не настроен — работает алгоритм, точность ниже`,
+        'ai.reasonLabel': `Оценка ИИ`,
+        'ai.cardBadge': `🤖 ИИ`
       },
       en: {
         'app.documentTitle': `Doomsday Clock — Threat Monitor`,
@@ -1531,10 +1615,12 @@
         'method.liWeight': `<strong>De-escalation weighs 1.5× more</strong> than escalation: good news is harder to earn than bad news — just like in reality.`,
         'method.howTitle': `<strong>How a single story is scored:</strong> the text (headline + description) is split into words and matched against keywords for 5 threat vectors.`,
         'method.liScore': `per vector: <em>number of threat words − 1.5 × number of de-escalation words</em>;`,
+        'method.liDirection': `direction of the event: <em>stop</em> markers (end, halt, withdrawal, pullout, cessation, lifting, ban) turn threat words into de-escalation — "troops withdrawn", "tests halted"; while <em>break</em> markers (breakdown, collapse, violation, exit, resumption) next to a treaty word (ceasefire, talks, agreement) turn it into escalation. A negation before a marker ("the war does <strong>not</strong> stop") cancels it;`,
         'method.liWeights': `multiplied by the vector weight (nuclear 2.5, climate 2.0, technology 2.0, biology 1.5, conflicts 1.5);`,
         'method.liCap': `summed across vectors and compressed — one story contributes <strong>no more than ±2.2 seconds</strong>. The source weight is applied separately: UN 1.25, BBC 1.12, Reddit 0.68.`,
         'method.totals': `<strong>Then the overall clock is computed:</strong> the weighted average is taken over <strong>significant items only</strong> (fresh news counts more, older news fades over ~14 days). Neutral items do not dilute the picture, and when there are few significant items the estimate is pulled toward the official baseline — so a single headline cannot move the hand by tens of seconds. The result is capped: up to 60 seconds toward midnight and 120 seconds away; it is subtracted from the official baseline.`,
         'method.basis': `<strong>The official baseline is 85 seconds to midnight</strong> (set by the Bulletin on 27 January 2026).`,
+        'method.ai': `<strong>🤖 AI analysis (on by default).</strong> When available, a language model scores every headline on a −5…+5 scale: it understands the direction of an event, its scale and context, which the dictionary cannot. The clock uses the same formula — only the item's score changes. If the service is unavailable or the quota runs out, the app <em>silently</em> falls back to the dictionary and honestly shows "the algorithm is running, accuracy is lower". The model key is hidden on a proxy server and never reaches the browser; toggle it with the "🤖 AI analysis" button in the header.`,
         'method.translation': `<strong>Translation:</strong> headlines and descriptions from foreign-language feeds are translated automatically into your selected language. Translated cards are marked “🌐 translated”, and the original text is shown in the news window for comparison. Translation never affects the calculation — the clock is always computed from the original text.`,
         'method.example': `<strong>Example:</strong> the headline “ceasefire and disarmament treaty signed” contains de-escalation words → its contribution is <em>negative</em>, and more seconds remain. A “missile test” headline contains threat words → its contribution is <em>positive</em>, and the clock moves forward.`,
         'method.note': `Important: the real Bulletin has no formula — it sets the time once a year by a board of experts. What runs here is our own transparent model.`,
@@ -1549,7 +1635,18 @@
         'cat.conflict': `Geopolitical conflicts`,
         'cat.climate': `Climate crisis`,
         'cat.technology': `AI & disruptive technology`,
-        'cat.biology': `Biosecurity & pandemics`
+        'cat.biology': `Biosecurity & pandemics`,
+        'cat.unknown': `Not determined`,
+        'ai.toggle': `AI analysis`,
+        'ai.toggleTitle': `Score news with a language model: more accurate than the dictionary, but depends on an external service`,
+        'ai.ready': `🤖 AI analysis is on`,
+        'ai.loading': `🤖 AI is scoring the news…`,
+        'ai.active': `🤖 AI analysis: scored {n} items`,
+        'ai.degraded': `⚠️ AI unavailable — the algorithm is running, accuracy is lower`,
+        'ai.off': `🤖 AI analysis is off — the algorithm is running`,
+        'ai.notConfigured': `⚠️ AI is not configured — the algorithm is running, accuracy is lower`,
+        'ai.reasonLabel': `AI assessment`,
+        'ai.cardBadge': `🤖 AI`
       },
       zh: {
         'app.documentTitle': `末日时钟 — 威胁监测`,
@@ -1663,10 +1760,12 @@
         'method.liWeight': `<strong>缓和的权重是威胁的 1.5 倍</strong>：好消息比坏消息更难挽回——这与现实一致。`,
         'method.howTitle': `<strong>单条新闻如何评分：</strong>把文本（标题 + 描述）拆成单词，并按五大威胁领域的关键词进行匹配。`,
         'method.liScore': `每个领域：<em>威胁词数量 − 1.5 × 缓和词数量</em>；`,
+        'method.liDirection': `事件方向：<em>停止</em>标记（结束、终止、撤离、撤军、取消、禁令）会把威胁词变为缓和——"撤军"、"停止试验"；而<em>破坏</em>标记（撕毁、崩溃、违反、退出、恢复）与协议词（停火、谈判、协议）相邻时则相反，变为升级。标记前的否定词（"战争<strong>没有</strong>停止"）会将其取消；`,
         'method.liWeights': `乘以领域权重（核 2.5、气候 2.0、技术 2.0、生物 1.5、冲突 1.5）；`,
         'method.liCap': `在所有领域求和并压缩——单条新闻的影响<strong>不超过 ±2.2 秒</strong>。来源权重单独计算：联合国 1.25、BBC 1.12、Reddit 0.68。`,
         'method.totals': `<strong>然后计算整体时钟：</strong>只对<strong>重要新闻</strong>取加权平均（新闻越新影响越大，旧新闻约 14 天内衰减）。中性新闻不会稀释整体画面；当重要新闻很少时，估计值会向官方基准靠拢——因此单条新闻无法让指针移动数十秒。结果再经压缩以避免跳变，并设有上限：向午夜最多 60 秒，远离午夜最多 120 秒；最后从官方基准中减去。`,
         'method.basis': `<strong>官方基准为距午夜 85 秒</strong>（《原子科学家公报》于 2026 年 1 月 27 日设定）。`,
+        'method.ai': `<strong>🤖 AI 分析（默认开启）。</strong>可用时，语言模型会对每条标题按 −5…+5 打分：它能理解事件方向、规模和语境，这是词典做不到的。时钟仍用同一公式，只是新闻评分改变。若服务不可用或额度耗尽，应用会<em>静默</em>回退到词典，并如实显示“正在使用算法，准确度较低”。模型密钥保存在代理服务器上，不会进入浏览器；可用顶部的「🤖 AI 分析」按钮开关。`,
         'method.translation': `<strong>翻译：</strong>外语新闻源中的标题和描述会自动翻译成你选择的语言。翻译后的卡片标有「🌐 已翻译」，新闻窗口中会显示原文以便对照。翻译不影响计算——时钟始终基于原文计算。`,
         'method.example': `<strong>示例：</strong>标题「签署停火与裁军条约」包含缓和词 → 影响为<em>负</em>，剩余秒数增加。标题「导弹试验」包含威胁词 → 影响为<em>正</em>，时钟向前走。`,
         'method.note': `注意：真正的《原子科学家公报》并没有公式——它每年由专家委员会设定一次时间。这里运行的是我们自己透明的模型。`,
@@ -1681,7 +1780,18 @@
         'cat.conflict': `地缘政治冲突`,
         'cat.climate': `气候危机`,
         'cat.technology': `人工智能与颠覆性技术`,
-        'cat.biology': `生物安全与流行病`
+        'cat.biology': `生物安全与流行病`,
+        'cat.unknown': `未确定`,
+        'ai.toggle': `AI 分析`,
+        'ai.toggleTitle': `用语言模型评估新闻：比词典更准确，但依赖外部服务`,
+        'ai.ready': `🤖 AI 分析已开启`,
+        'ai.loading': `🤖 AI 正在评估新闻…`,
+        'ai.active': `🤖 AI 分析：已评估 {n} 条`,
+        'ai.degraded': `⚠️ AI 不可用——正在使用算法，准确度较低`,
+        'ai.off': `🤖 AI 分析已关闭——正在使用算法`,
+        'ai.notConfigured': `⚠️ 未配置 AI——正在使用算法，准确度较低`,
+        'ai.reasonLabel': `AI 评估`,
+        'ai.cardBadge': `🤖 AI`
       }
     };
 
@@ -1699,7 +1809,8 @@
     }
 
     function categoryName(key) {
-      return t('cat.' + key);
+      // key === null — модель не нашла ни одного ключевого слова.
+      return key ? t('cat.' + key) : t('cat.unknown');
     }
 
     /* Статус источника новостей храним структурно, чтобы при смене языка
@@ -1787,6 +1898,7 @@
       renderFeedStatus();
       renderLangPicker();
       refreshScenarioLabels();
+      renderAiStatus();
       const neutralBtn = document.getElementById('toggleNeutralBtn');
       if (neutralBtn) {
         const span = neutralBtn.querySelector('[data-i18n]');
@@ -1823,7 +1935,12 @@
       feedStatus: { kind: 'initial' },
       significantCount: 0,
       totalCount: 0,
-      confidence: 0
+      confidence: 0,
+      // ИИ-слой: включён по умолчанию, но пока посредник не настроен —
+      // считается выключенным (см. aiConfigured).
+      aiEnabled: loadAiEnabled(),
+      aiStatus: 'off',        // off | loading | active | degraded
+      aiScoredCount: 0
     };
 
     /* ===== Автоперевод новостей =====
@@ -2118,8 +2235,78 @@
       return false;
     }
 
+    /* ===== Маркеры направления =====
+     * Словарь ключевых слов сам по себе не знает НАПРАВЛЕНИЯ: «прекращение
+     * обстрелов» и «прекращение договора» выглядят одинаково. Эти два списка
+     * дают модели понятие «что происходит с угрозой»:
+     *
+     *   STOP  — угрозу гасят (окончание, отвод, прекращение, снижение…);
+     *   BREAK — договорённость ломают (разрыв, нарушение, выход, срыв…).
+     *
+     * Правила (см. analyzeArticle):
+     *   1) STOP + слова-угрозы  → угроза гасится: это разрядка, а не эскалация
+     *      («Отвод войск с фронта», «Прекращение ядерных испытаний»);
+     *   2) BREAK + слово-договор → договор ломается: это эскалация, а не разрядка
+     *      («Разрыв перемирия», «Выход из договора о нераспространении»).
+     * «отказ» стоит в обоих списках: «отказ от испытаний» — разрядка,
+     * «отказ от переговоров» — срыв переговоров (разбирается по слову-договору).
+     */
+    const STOP_MARKERS = [
+      "прекращени", "прекращен", "окончани", "окончан", "завершени", "завершен",
+      "остановк", "остановл", "остановлен", "отвод", "отход", "вывод", "сняти",
+      "деэскалаци", "разрядк", "снижени", "замирени", "прекращени огня", "отказ",
+      "запрет", "запрещени", "моратори",
+      // «cease» здесь НЕТ намеренно: оно совпало бы с «ceasefire» (перемирие —
+      // это слово-договор, а не маркер остановки) и переворачивало бы смысл.
+      "end", "ends", "ended", "ending", "stop", "stops", "stopped", "halt",
+      "halts", "halted", "withdraw", "pullout", "lift", "reduce", "reduces",
+      "reduced", "de-escalat", "deescalat"
+    ];
+    const BREAK_MARKERS = [
+      "разрыв", "разорв", "нарушени", "нарушен", "срыв", "сорван", "провал",
+      "провален", "возобновл", "возобновлен", "вышл", "выход", "отказ",
+      "приостанов", "заморозк", "прерван",
+      // «break» заменено на точные формы: «break» совпало бы с «breakthrough»
+      // («прорыв в переговорах» — это хорошо, а не срыв).
+      "breakdown", "broke", "breaks", "violat", "collaps", "resum", "suspend",
+      "exit", "fail", "scrap", "abandon"
+    ];
+
+    // Отрицания: «war does NOT stop» — это не остановка войны, а её продолжение.
+    // Маркер, перед которым стоит отрицание, сработавшим не считается.
+    const NEGATION_WORDS = ["not", "no", "never", "without", "не", "ни", "без"];
+
+    // Совпадение маркера с учётом отрицания (одиночные и фразовые ключи).
+    function markerMatch(words, keyword) {
+      const parts = keywordParts(keyword);
+      if (parts.length === 0) return false;
+      for (let i = 0; i + parts.length <= words.length; i++) {
+        let matched = true;
+        for (let j = 0; j < parts.length; j++) {
+          if (!wordMatches(words[i + j], parts[j])) { matched = false; break; }
+        }
+        if (!matched) continue;
+
+        let negated = false;
+        for (let k = 1; k <= 2; k++) {
+          const w = words[i - k];
+          if (w && NEGATION_WORDS.includes(w)) { negated = true; break; }
+        }
+        if (!negated) return true;
+      }
+      return false;
+    }
+
+    // Есть ли в тексте хоть один маркер из списка (без отрицаний).
+    function hasAnyMarker(words, markers) {
+      return markers.some((m) => markerMatch(words, m));
+    }
+
     function analyzeArticle(title, summary = "") {
       const words = normalizeText(title + " " + summary).split(/[^a-zа-я0-9]+/).filter(Boolean);
+
+      const hasStop = hasAnyMarker(words, STOP_MARKERS);
+      const hasBreak = hasAnyMarker(words, BREAK_MARKERS);
 
       let bestCategory = null;
       let maxCatScore = 0;
@@ -2127,22 +2314,40 @@
       const detectedKeywords = [];
 
       for (const [catKey, cat] of Object.entries(THREAT_CATEGORIES)) {
-        let esc = 0;
-        let de = 0;
+        const escHits = cat.escalationKeywords.filter((kw) => hasKeyword(words, kw));
+        const deHits = cat.deescalationKeywords.filter((kw) => hasKeyword(words, kw));
+        const treatyHits = (cat.treatyKeywords || []).filter((kw) => hasKeyword(words, kw));
 
-        for (const kw of cat.escalationKeywords) {
-          if (hasKeyword(words, kw)) {
-            esc++;
-            if (!detectedKeywords.includes(kw)) detectedKeywords.push(kw);
-          }
+        let esc = escHits.length;
+        let de = deHits.length;
+
+        // Правило 1: угрозу гасят. Слова-угрозы перестают быть эскалацией
+        // и начинают работать на разрядку.
+        let stopped = false;
+        if (hasStop && esc > 0) {
+          de += esc;
+          esc = 0;
+          stopped = true;
         }
 
-        for (const kw of cat.deescalationKeywords) {
-          if (hasKeyword(words, kw)) {
-            de++;
-            if (!detectedKeywords.includes(kw)) detectedKeywords.push("✓ " + kw);
-          }
+        // Правило 2: договор ломают. Слово-договор перестаёт быть разрядкой
+        // и начинает работать на эскалацию.
+        let broken = false;
+        if (hasBreak && treatyHits.length > 0 && de > 0) {
+          esc += de;
+          de = 0;
+          broken = true;
         }
+
+        // Прозрачность: помечаем слова так, как они реально сработали.
+        escHits.forEach((kw) => {
+          const mark = stopped ? "✓ " : "";
+          if (!detectedKeywords.includes(mark + kw)) detectedKeywords.push(mark + kw);
+        });
+        deHits.forEach((kw) => {
+          const mark = broken ? "" : "✓ ";
+          if (!detectedKeywords.includes(mark + kw)) detectedKeywords.push(mark + kw);
+        });
 
         // Вклад категории: эскалация «+», разрядка «−» с усилением 1.5×.
         const catScore = cat.weight * (esc - 1.5 * de);
@@ -2158,13 +2363,15 @@
       const itemDeltaSec = ITEM_DELTA_CAP * Math.tanh(totalScore / ITEM_DELTA_SOFT);
 
       return {
-        category: bestCategory || 'conflict',
+        // null — «не определена»: ни одно ключевое слово не сработало.
+        // Подставлять сюда conflict нельзя: это выглядело бы как настоящий
+        // вывод модели, хотя на деле она просто ничего не поняла.
+        category: detectedKeywords.length ? (bestCategory || 'conflict') : null,
         netScore: totalScore,
         itemDeltaSec: Math.round(itemDeltaSec * 10) / 10,
         keywords: detectedKeywords.slice(0, 4)
       };
     }
-
     // Возраст новости в днях (null — если дата не распознана: сценарии и ручные записи).
     function newsAgeDays(item) {
       if (!item.date) return null;
@@ -2177,6 +2384,208 @@
     function sourceWeight(item) {
       if (!item) return SOURCE_WEIGHT_DEFAULT;
       return SOURCE_WEIGHTS[item.sourceKey] || SOURCE_WEIGHT_DEFAULT;
+    }
+
+    /* ===== ИИ-слой: клиентская часть =====
+     * Вся работа с моделью идёт через посредник (AI_PROXY_URL). Здесь —
+     * включение/выключение, кэш оценок и батч-запросы.
+     */
+
+    function loadAiEnabled() {
+      try {
+        const v = localStorage.getItem(AI_ENABLED_KEY);
+        return v === null ? true : v === '1';
+      } catch (e) { return true; }
+    }
+
+    function saveAiEnabled(v) {
+      try { localStorage.setItem(AI_ENABLED_KEY, v ? '1' : '0'); } catch (e) {}
+    }
+
+    // ИИ реально работает прямо сейчас?
+    function aiActive() {
+      return aiConfigured() && state.aiEnabled;
+    }
+
+    // Простой стабильный хэш текста — ключ кэша оценок.
+    function hashText(text) {
+      let h = 5381;
+      const s = normalizeText(text);
+      for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+      return (h >>> 0).toString(36);
+    }
+
+    function loadAiCache() {
+      try { return JSON.parse(localStorage.getItem(AI_CACHE_KEY) || '{}') || {}; }
+      catch (e) { return {}; }
+    }
+
+    function saveAiCache(cache) {
+      try {
+        const keys = Object.keys(cache);
+        if (keys.length > AI_CACHE_LIMIT) {
+          // Выкидываем самые старые записи (по времени добавления).
+          keys.sort((a, b) => (cache[a].t || 0) - (cache[b].t || 0));
+          keys.slice(0, keys.length - AI_CACHE_LIMIT).forEach((k) => delete cache[k]);
+        }
+        localStorage.setItem(AI_CACHE_KEY, JSON.stringify(cache));
+      } catch (e) {}
+    }
+
+    // Оценка ИИ (−5…+5) → вклад в секундах (до веса источника).
+    function aiDelta(score) {
+      return ITEM_DELTA_CAP * Math.tanh(score / AI_SCORE_SOFT);
+    }
+
+    // Вклад одной новости: при наличии оценки ИИ — по ней, иначе по словарю.
+    function itemContribution(item) {
+      if (typeof item.aiScore === 'number' && !isNaN(item.aiScore)) {
+        return { delta: aiDelta(item.aiScore), category: item.aiCategory || null, keywords: [], source: 'ai' };
+      }
+      const a = analyzeArticle(item.title, item.summary);
+      return { delta: a.itemDeltaSec, category: a.category, keywords: a.keywords, source: 'dict' };
+    }
+
+    // Оценки ИИ из кэша — по заголовку (описание в оценке не участвует).
+    function aiCacheKey(item) {
+      return hashText((item.title || '') + '\u0000' + (item.summary || '').slice(0, 200));
+    }
+
+    /* Оценка новостей через посредник. Кэшированные берём из localStorage,
+     * остальные отправляем батчами. Любая ошибка — тихий откат к словарю. */
+    async function aiScoreItems(items) {
+      if (!aiActive() || !items || items.length === 0) return 0;
+
+      const cache = loadAiCache();
+      const pending = [];
+      let scored = 0;
+
+      items.forEach((item) => {
+        if (typeof item.aiScore === 'number') return; // уже оценена в этой сессии
+        const key = aiCacheKey(item);
+        const hit = cache[key];
+        if (hit && typeof hit.s === 'number') {
+          item.aiScore = hit.s;
+          item.aiCategory = hit.c || null;
+          item.aiReason = hit.r || '';
+          scored++;
+        } else if (item.title) {
+          pending.push({ item: item, key: key });
+        }
+      });
+
+      if (pending.length === 0) return scored;
+
+      state.aiStatus = 'loading';
+      renderAiStatus();
+
+      let failures = 0;
+      for (let i = 0; i < pending.length; i += AI_BATCH_SIZE) {
+        const batch = pending.slice(i, i + AI_BATCH_SIZE);
+        try {
+          const results = await aiRequestBatch(batch.map((b) => ({ id: b.key, title: b.item.title, summary: (b.item.summary || '').slice(0, 300) })));
+          batch.forEach((b) => {
+            const r = results[b.key];
+            if (r && typeof r.s === 'number') {
+              b.item.aiScore = r.s;
+              b.item.aiCategory = AI_CATEGORIES.indexOf(r.c) >= 0 ? r.c : null;
+              b.item.aiReason = (r.r || '').slice(0, 200);
+              cache[b.key] = { s: r.s, c: r.c || null, r: b.item.aiReason, t: Date.now() };
+              scored++;
+            } else {
+              failures++;
+            }
+          });
+        } catch (err) {
+          failures++;
+          console.warn('AI scoring failed:', err && err.message ? err.message : err);
+        }
+      }
+
+      saveAiCache(cache);
+      state.aiScoredCount = scored;
+
+      // Итоговый статус: активен, если хоть что-то оценилось.
+      state.aiStatus = scored > 0 ? 'active' : 'degraded';
+      renderAiStatus();
+      return scored;
+    }
+
+    // Один запрос к посреднику с таймаутом.
+    async function aiRequestBatch(payload) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), AI_TIMEOUT_MS);
+      try {
+        const resp = await fetch(AI_PROXY_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ items: payload }),
+          signal: ctrl.signal
+        });
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        const data = await resp.json();
+        const out = {};
+        (data && data.results ? data.results : []).forEach((r) => {
+          if (r && r.id !== undefined) out[r.id] = r;
+        });
+        return out;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    /* Пересчёт всех новостей через ИИ и обновление часов. Вызывается после
+     * загрузки ленты и при включении ИИ. Не блокирует интерфейс: часы уже
+     * посчитаны по словарю, ИИ лишь уточняет оценку. */
+    async function refreshAiScores(items) {
+      if (!aiActive()) { renderAiStatus(); return; }
+      const list = items || state.newsList;
+      state.aiStatus = 'loading';
+      renderAiStatus();
+      try {
+        const scored = await aiScoreItems(list);
+        if (scored > 0) recomputeClock();
+      } catch (err) {
+        console.warn('AI refresh failed:', err);
+        state.aiStatus = 'degraded';
+      }
+      renderAiStatus();
+    }
+
+    function aiStatusText() {
+      if (!aiConfigured()) return t('ai.notConfigured');
+      if (!state.aiEnabled) return t('ai.off');
+      if (state.aiStatus === 'loading') return t('ai.loading');
+      if (state.aiStatus === 'active') return t('ai.active', { n: state.aiScoredCount });
+      if (state.aiStatus === 'degraded') return t('ai.degraded');
+      return t('ai.ready');
+    }
+
+    function renderAiStatus() {
+      const el = document.getElementById('aiStatus');
+      if (!el) return;
+      const color = !aiActive() ? 'var(--text-muted)'
+        : (state.aiStatus === 'active' ? 'var(--accent-green)'
+          : (state.aiStatus === 'degraded' ? 'var(--accent-yellow)' : 'var(--accent-cyan, #00d2ff)'));
+      el.style.color = color;
+      el.textContent = aiStatusText();
+    }
+
+    function setAiEnabled(v) {
+      state.aiEnabled = !!v;
+      saveAiEnabled(state.aiEnabled);
+      const btn = document.getElementById('aiBtn');
+      if (btn) btn.style.color = state.aiEnabled ? 'var(--accent-green)' : 'var(--text-main)';
+      renderAiStatus();
+      if (state.aiEnabled) {
+        refreshAiScores();
+      } else {
+        // Возврат к словарю: убираем оценки ИИ и пересчитываем.
+        state.newsList.forEach((it) => { delete it.aiScore; delete it.aiCategory; delete it.aiReason; });
+        state.aiStatus = 'off';
+        recomputeClock();
+        renderAiStatus();
+      }
     }
 
     /* Чистый расчёт часов: считает вклад новостей и положение стрелки,
@@ -2195,13 +2604,15 @@
         biology: { sumDelta: 0, count: 0 }
       };
 
-      // 1. Оцениваем каждую новость, применяем вес источника, запоминаем возраст.
+      // 1. Оцениваем каждую новость (ИИ, если доступен, иначе словарь),
+      //    применяем вес источника, запоминаем возраст.
       const analyzed = (items || []).map((item) => {
-        const analysis = analyzeArticle(item.title, item.summary);
-        const delta = analysis.itemDeltaSec * sourceWeight(item);
-        item.computedCategory = item.category || analysis.category;
+        const contrib = itemContribution(item);
+        const delta = contrib.delta * sourceWeight(item);
+        item.computedCategory = item.category || contrib.category || null;
         item.computedDelta = Math.round(delta * 10) / 10;
-        item.detectedKeywords = analysis.keywords;
+        item.detectedKeywords = contrib.keywords;
+        item.deltaSource = contrib.source;
         return { item: item, delta: item.computedDelta, ageDays: newsAgeDays(item) };
       });
 
@@ -2507,6 +2918,15 @@
       drawClockCanvas(state.currentSeconds);
     }
 
+    // Метка «оценка ИИ» для карточки новости (источник вклада — модель).
+    function aiScoreBadge(item) {
+      if (item.deltaSource !== 'ai' || typeof item.aiScore !== 'number') return '';
+      const s = item.aiScore;
+      const sign = s > 0 ? '+' : '';
+      const reason = item.aiReason ? ` title="${escapeHtml(item.aiReason)}"` : '';
+      return `<span class="ai-badge"${reason}>${escapeHtml(t('ai.cardBadge'))} ${sign}${s}</span>`;
+    }
+
     function renderNewsList(preserveScroll) {
       const container = document.getElementById('newsContainer');
       const scrollTop = preserveScroll ? container.scrollTop : 0;
@@ -2583,7 +3003,7 @@
               <span>📅 ${item.date || t('news.today')}</span>
               <span>📡 ${escapeHtml(newsDisplaySource(item))}</span>
               ${isTranslated ? `<span class="lang-badge" title="${escapeHtml(t('news.translatedTitle'))}">${t('news.translatedBadge')}</span>` : ''}
-              ${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
+              ${aiScoreBadge(item)}${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
             </div>
           </div>
           <div class="news-card-impact">
@@ -2637,7 +3057,7 @@
         <span>📅 ${item.date || t('news.today')}</span>
         <span>📡 ${escapeHtml(newsDisplaySource(item))}</span>
         ${isTranslated ? `<span class="lang-badge" title="${escapeHtml(t('news.translatedTitle'))}">${t('news.translatedBadge')}</span>` : ''}
-        ${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
+        ${aiScoreBadge(item)}${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
       `;
 
       const displaySummary = newsDisplaySummary(item);
@@ -2840,6 +3260,9 @@
         syncBtn.innerHTML = `<span data-i18n="news.sync">${t('news.sync')}</span>`;
       }
       recomputeClock();
+      // ИИ уточняет оценку уже после того, как часы посчитаны по словарю,
+      // поэтому интерфейс не ждёт внешний сервис.
+      if (aiActive()) await refreshAiScores();
       diagLog(silent ? 'refresh' : 'manual-refresh');
     }
 
@@ -2901,7 +3324,29 @@
       document.getElementById('analyzerModal').classList.remove('open');
     }
 
-    function runAnalyzer() {
+    // Оценка одного текста языковой моделью (для анализатора).
+    async function aiScoreText(text) {
+      if (!aiActive()) return null;
+      const key = hashText(text);
+      const cache = loadAiCache();
+      const hit = cache[key];
+      if (hit && typeof hit.s === 'number') return { s: hit.s, c: hit.c || null, r: hit.r || '' };
+      try {
+        const res = await aiRequestBatch([{ id: key, title: text.slice(0, 300), summary: '' }]);
+        const r = res[key];
+        if (r && typeof r.s === 'number') {
+          const reason = (r.r || '').slice(0, 200);
+          cache[key] = { s: r.s, c: r.c || null, r: reason, t: Date.now() };
+          saveAiCache(cache);
+          return { s: r.s, c: AI_CATEGORIES.indexOf(r.c) >= 0 ? r.c : null, r: reason };
+        }
+      } catch (err) {
+        console.warn('AI analyzer failed:', err && err.message ? err.message : err);
+      }
+      return null;
+    }
+
+    async function runAnalyzer() {
       const input = document.getElementById('analyzerInput');
       const resultEl = document.getElementById('analyzerResult');
       const text = input.value.trim();
@@ -2912,7 +3357,31 @@
       }
 
       const analyzed = analyzeArticle(text, '');
-      const cat = THREAT_CATEGORIES[analyzed.category] || THREAT_CATEGORIES.conflict;
+      renderAnalyzerResult(resultEl, analyzed, null);
+
+      // Если ИИ включён — уточняем оценку языковой моделью.
+      if (aiActive()) {
+        const aiRow = document.getElementById('analyzerAiVal');
+        const ai = await aiScoreText(text);
+        if (aiRow) {
+          if (ai) {
+            renderAnalyzerResult(resultEl, analyzed, ai);
+          } else {
+            aiRow.textContent = t('ai.degraded');
+            aiRow.style.color = 'var(--accent-yellow)';
+          }
+        }
+      }
+    }
+
+    function renderAnalyzerResult(resultEl, analyzed, ai) {
+      // Категория: если словарь ничего не понял, но ИИ назвал категорию — берём её.
+      const catKey = analyzed.category || (ai && ai.c ? ai.c : null);
+      const cat = THREAT_CATEGORIES[catKey] || null;
+      const catHtml = cat
+        ? `<span class="category-badge cat-${catKey}">${cat.icon} ${escapeHtml(categoryName(catKey))}</span>`
+        : `<span class="category-badge">❔ ${escapeHtml(t('cat.unknown'))}</span>`;
+
       const delta = analyzed.itemDeltaSec || 0;
       const isNeutral = Math.abs(delta) < SIGNIFICANT_DELTA;
       const deltaColor = isNeutral ? 'var(--text-muted)' : (delta > 0 ? 'var(--accent-red)' : 'var(--accent-green)');
@@ -2922,15 +3391,36 @@
         ? `<span>🏷️ ${escapeHtml(analyzed.keywords.join(', '))}</span>`
         : `<span>${escapeHtml(t('analyzer.noKeywords'))}</span>`;
 
+      // Строка ИИ: пока модель думает — «оцениваю…»; потом оценка и причина.
+      let aiRowHtml = '';
+      if (aiActive()) {
+        if (ai) {
+          const s = ai.s;
+          const sign = s > 0 ? '+' : '';
+          const col = s > 0 ? 'var(--accent-red)' : (s < 0 ? 'var(--accent-green)' : 'var(--text-muted)');
+          const reason = ai.r ? ` <span style="color:var(--text-muted);">— ${escapeHtml(ai.r)}</span>` : '';
+          aiRowHtml = `<div class="analyzer-row">
+            <span class="analyzer-label">${escapeHtml(t('ai.reasonLabel'))}</span>
+            <span><strong style="color:${col};">🤖 ${sign}${s} / 5</strong>${reason}</span>
+          </div>`;
+        } else {
+          aiRowHtml = `<div class="analyzer-row">
+            <span class="analyzer-label">${escapeHtml(t('ai.reasonLabel'))}</span>
+            <span id="analyzerAiVal" style="color:var(--text-muted);">🤖 ${escapeHtml(t('ai.loading'))}</span>
+          </div>`;
+        }
+      }
+
       resultEl.innerHTML = `
         <div class="analyzer-row">
           <span class="analyzer-label">${escapeHtml(t('analyzer.resultCategory'))}</span>
-          <span class="category-badge cat-${analyzed.category}">${cat.icon} ${escapeHtml(categoryName(analyzed.category))}</span>
+          ${catHtml}
         </div>
         <div class="analyzer-row">
           <span class="analyzer-label">${escapeHtml(t('analyzer.resultImpact'))}</span>
           <strong style="color:${deltaColor};">${deltaSign}</strong>
         </div>
+        ${aiRowHtml}
         <div class="analyzer-row">
           <span class="analyzer-label">${escapeHtml(t('analyzer.resultKeywords'))}</span>
           <span>${keywordsHtml}</span>
@@ -2958,18 +3448,22 @@
       const result = computeClock(state.newsList, state.baseSeconds);
 
       const items = (state.newsList || []).map((item) => {
-        const analysis = analyzeArticle(item.title, item.summary);
+        const contrib = itemContribution(item);
         const ageDays = newsAgeDays(item);
         return {
           title: (item.title || '').slice(0, 80),
           source: item.sourceKey || item.source || '',
-          category: item.computedCategory || analysis.category,
-          score: Math.round(analysis.netScore * 100) / 100,
-          itemDelta: Math.round(analysis.itemDeltaSec * 100) / 100,
+          category: item.computedCategory || contrib.category,
+          score: Math.round(contrib.delta * 100) / 100,
+          itemDelta: Math.round(contrib.delta * 100) / 100,
           sourceWeight: sourceWeight(item),
           delta: item.computedDelta,
           ageDays: ageDays === null ? null : Math.round(ageDays * 100) / 100,
           significant: Math.abs(item.computedDelta || 0) >= SIGNIFICANT_DELTA,
+          // Чем оценена новость: языковой моделью (ai) или словарём (dict).
+          by: contrib.source,
+          aiScore: typeof item.aiScore === 'number' ? item.aiScore : null,
+          aiReason: item.aiReason || '',
           keywords: (item.detectedKeywords || []).join(', ')
         };
       });
@@ -2978,6 +3472,12 @@
         generatedAt: new Date().toISOString(),
         lang: state.lang,
         base: state.baseSeconds,
+        ai: {
+          enabled: state.aiEnabled,
+          configured: aiConfigured(),
+          status: state.aiStatus,
+          scoredCount: state.aiScoredCount
+        },
         constants: {
           ITEM_DELTA_CAP: ITEM_DELTA_CAP,
           ITEM_DELTA_SOFT: ITEM_DELTA_SOFT,
@@ -3072,6 +3572,18 @@
 
       // Иноязычные новости стартового набора переводим сразу.
       queueNewsTranslation(state.newsList);
+
+      // ИИ-слой: кнопка включения и первичная оценка новостей (если настроен).
+      const aiBtn = document.getElementById('aiBtn');
+      if (aiBtn) {
+        aiBtn.style.color = state.aiEnabled ? 'var(--accent-green)' : 'var(--text-main)';
+        aiBtn.addEventListener('click', () => {
+          setAiEnabled(!state.aiEnabled);
+          showToast(state.aiEnabled ? t('ai.ready') : t('ai.off'));
+        });
+      }
+      renderAiStatus();
+      if (aiActive()) refreshAiScores();
 
       // Если страница открыта с ?diag=1 — сразу печатаем сводку модели.
       diagLog('load');

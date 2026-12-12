@@ -102,11 +102,12 @@ The app is fully translated into three languages: **Russian**, **English** and
   language automatically. Fresh news is loaded when the page opens and then
   **refreshes itself every 5 minutes** while the tab is open; the button is for
   updating right now.
-- **🧪 Text analyzer** — checks your own text against the model's keywords.
-  Type a headline or a phrase and the app shows the category, which keywords
-  matched, and what the item **would** contribute. **Nothing is added** to the
-  news list or the calculation: it is only a hands-on way to see how the model
-  works.
+- **🧪 Text analyzer** — checks your own text against the model. Type a headline
+  or a phrase and the app shows the category, the words that matched, and what the
+  item **would** contribute. If nothing matched, the category is honestly shown as
+  **"Not determined"** instead of defaulting to "conflicts". **Nothing is added**
+  to the news list or the calculation: it is only a hands-on way to see how the
+  model works.
 - **Scenarios** — ready-made sets of events for illustration:
   "Caribbean Crisis 2.0", "Cyber collapse & AI", "Glacier collapse",
   "Peace treaty", "Reset to baseline". The numbers on the buttons are computed by
@@ -142,6 +143,36 @@ The item's category is the one with the largest absolute contribution (unless th
 category is set explicitly). The **source weight** reflects trust: the official UN
 feed and a major news agency weigh more than user-generated Reddit content.
 
+#### Direction of the event
+
+A keyword list alone has no sense of direction: "cessation of shelling" and
+"cessation of a treaty" look alike, yet the direction decides the sign of the
+contribution. So before counting, the model looks for two kinds of markers:
+
+- **stop markers** — *окончание, завершение, прекращение, остановка, отвод,
+  вывод, снятие, снижение, запрет, деэскалация, разрядка* (and *end, stop, halt,
+  withdraw, lift, reduce*);
+- **break markers** — *разрыв, нарушение, срыв, провал, возобновление, выход,
+  отказ, приостановка* (and *breakdown, broke, violate, collapse, resume,
+  suspend, exit, fail, scrap*).
+
+The rules:
+
+1. **Stop marker + a threat word → de-escalation.** "Troops withdrawn from the
+   frontline", "Nuclear tests halted", "State of alert lifted" — the threat is
+   being reduced, not increased.
+2. **Break marker + a treaty word → escalation.** "Ceasefire agreement
+   broken", "Withdrawal from the non-proliferation treaty", "Truce violated" —
+   the agreement is collapsing, and that is escalation, not de-escalation.
+
+Negations are handled: a marker preceded by *не / ни / без / not / no* does not
+count ("the war does **not** stop" is a continuation of war, not peace).
+
+An honest limitation remains: "cessation of shelling" and "cessation of a
+treaty" differ only by the treaty word, so if the treaty is not in the list the
+direction can come out wrong. That is the limit of the method, not a bug that
+words can fix.
+
 ### Step 2. Recalculating the overall clock
 
 ```
@@ -173,6 +204,37 @@ time         = clamp(baseline − shift, 10 … 600 seconds)
 - `tanh` is a saturation function: large changes are smoothed out, there are no
   sharp jumps, and the time cannot fly off to infinity.
 - The `60 / 120` asymmetry: moving toward midnight is "easier" than moving back.
+
+### 🤖 AI analysis of the news
+
+**On by default.** The dictionary model is a list of words: it has no sense of
+direction or scale ("cessation of shelling" and "cessation of a treaty" look
+alike). A language model does — so, when it is available, every headline is
+scored by the model on a **−5…+5** scale (impact on global security). The clock
+still uses the same formula — only the item's score changes.
+
+- **Toggle** — the "🤖 AI analysis" button in the header (the choice is remembered).
+- **Under the dial** you see the state: "AI analysis: scored N items" or
+  "⚠️ AI unavailable — the algorithm is running, accuracy is lower".
+- **Fallback on failure.** If the service is down or the quota is exhausted, the
+  app *silently* falls back to the dictionary and says so honestly — the clock
+  never breaks.
+- **The model key never reaches the browser.** The browser calls a proxy
+  (a Netlify Function), and the proxy calls the model; the key lives in Netlify
+  environment variables. The same place enforces the domain allowlist and a
+  per-visitor limit, so the quota cannot be burned.
+- **Cache.** Repeated headlines are taken from `localStorage` and cost nothing.
+  A full feed refresh is about 3 requests.
+
+The proxy code and step-by-step deployment instructions are in
+[`ai-proxy/`](ai-proxy/README.md). The default engine is **Google Gemini**
+(free tier, no card, the best Russian among the free options); it can be
+switched to another (Groq, OpenRouter, Mistral) with two environment variables
+without touching the site. On the free tier, Mistral's API requires a linked
+card; Groq and Gemini do not.
+
+Items scored by the model carry a **🤖 AI ±N** badge (hover for a short reason).
+The text analyzer also asks the model and shows its score next to the dictionary one.
 
 ### Transparency of the calculation
 
@@ -223,7 +285,9 @@ science:
   there is no method to "copy": the algorithm above is our own, explicitly
   described model.
 - Keywords are matched by word beginning and were chosen by hand — the model does
-  not "understand" the meaning of the text.
+  not "understand" the meaning of the text. It infers the direction of an event
+  (escalation or de-escalation) from marker words rather than from comprehension:
+  where the cue word is missing, the sign can come out wrong.
 - The category weights and constants (`2.2`, `4`, `1.5`, `6`, `60`, `120`, `14`,
   `4`) are set by eye; they can be calibrated.
 - The baseline (85 seconds) is the real Bulletin value for January 2026; it has to
@@ -259,10 +323,12 @@ manifest.json   PWA manifest (name, icon, colors)
 README.md       description (Russian)
 README.en.md    description (English)
 LICENSE         MIT license
+ai-proxy/       AI-analysis proxy (a Netlify Function) — deployed separately
 ```
 
 There is no build step: the files live in the repository root and are published
-as-is via GitHub Pages.
+as-is via GitHub Pages. The `ai-proxy/` directory is not needed by the site: it
+is the proxy code, deployed on Netlify separately (see `ai-proxy/README.md`).
 
 ## Technologies
 
@@ -275,6 +341,8 @@ as-is via GitHub Pages.
   `localStorage`.
 - Interface localization: the `I18N` string dictionary (RU / EN / ZH) inside
   `index.html`, language choice in `localStorage`.
+- AI analysis (optional): a Netlify Function proxy → an OpenAI-compatible LLM API
+  (Mistral by default). Scores are cached in `localStorage`.
 
 ## Requirements
 
