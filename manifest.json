@@ -1,7 +1,7 @@
 {
   "name": "Часы Судного Дня (Doomsday Clock Live)",
   "short_name": "Судный День",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "description": "Интерактивный расчет Часов Судного дня на основе анализа мировых угроз и новостей",
   "start_url": "./index.html",
   "display": "standalone",

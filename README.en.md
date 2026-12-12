@@ -11,9 +11,10 @@ It runs directly in the browser and also works as an installable PWA with an
 offline mode.
 
 **Live version:** https://pigibabay-tech.github.io/DoomsdayClock/
-**Version:** 1.2.2 (December 2026) — full localization (interface and news in three
-languages), a "Text analyzer" instead of manually adding news items, and the MIT
-license.
+**Version:** 1.3.0 (December 2026) — the clock calculation was reworked: only
+significant news counts toward the average, plus model confidence, source weights
+and automatic feed refresh. Also full localization (RU/EN/ZH), the "Text analyzer"
+and the MIT license.
 
 ---
 
@@ -98,8 +99,9 @@ The app is fully translated into three languages: **Russian**, **English** and
 - **🔄 Load news online** — manually refreshes the feed: **all** sources are
   queried (UN RSS, BBC World, Reddit r/worldnews) and duplicates by headline are
   filtered out. Foreign-language headlines are translated into the selected
-  language automatically. Fresh news is loaded automatically when the page
-  opens anyway; the button is useful if you keep the page open for a long time.
+  language automatically. Fresh news is loaded when the page opens and then
+  **refreshes itself every 5 minutes** while the tab is open; the button is for
+  updating right now.
 - **🧪 Text analyzer** — checks your own text against the model's keywords.
   Type a headline or a phrase and the app shows the category, which keywords
   matched, and what the item **would** contribute. **Nothing is added** to the
@@ -107,7 +109,9 @@ The app is fully translated into three languages: **Russian**, **English** and
   works.
 - **Scenarios** — ready-made sets of events for illustration:
   "Caribbean Crisis 2.0", "Cyber collapse & AI", "Glacier collapse",
-  "Peace treaty", "Reset to baseline".
+  "Peace treaty", "Reset to baseline". The numbers on the buttons are computed by
+  the same model as the real clock, so they always match what you get after
+  clicking.
 - **📲 Install app** — installs a PWA shortcut on your desktop/phone.
 - **How it works?** — a plain-language explanation of the calculation
   (button at the top and a link in the footer).
@@ -127,38 +131,71 @@ the **beginning of a word**, but short keys (fewer than 4 characters: "ии", "a
 
 ```
 category_weight:  nuclear 2.5 · climate 2.0 · technology 2.0 · biology 1.5 · conflicts 1.5
+source_weight:    UN 1.25 · BBC 1.12 · Reddit 0.68 · others 0.95
 
-score = Σ_categories  weight × (escalation − 1.5 × de-escalation)
-delta = 4 × tanh(score / 4)          // contribution of one item, |delta| ≤ 4 seconds
+score = Σ_categories  category_weight × (escalation − 1.5 × de-escalation)
+delta = 2.2 × tanh(score / 4) × source_weight     // item contribution, |delta| ≲ 2.2 s
 ```
 
 De-escalation weighs 1.5× more than escalation — "good" news is harder to earn.
 The item's category is the one with the largest absolute contribution (unless the
-category is set explicitly).
+category is set explicitly). The **source weight** reflects trust: the official UN
+feed and a major news agency weigh more than user-generated Reddit content.
 
 ### Step 2. Recalculating the overall clock
 
 ```
-freshness = 0.5 ^ (age_days / 30)                    // the freshest item = 1
-average   = Σ(delta × freshness) / Σ(freshness)      // weighted-average contribution
-range     = 60 if average ≥ 0, else 120
-shift     = tanh(average / 5) × range
-time      = clamp(baseline − shift, 10 … 600 seconds)
+freshness    = 0.5 ^ ((age_days − newest_age_days) / 14)
+average      = Σ_significant(delta × freshness) / Σ_significant(freshness)
+confidence   = Σ_significant(freshness) / (Σ_significant(freshness) + 4)
+range        = 60 if average ≥ 0, else 120
+shift        = tanh(average / 6) × range × confidence
+time         = clamp(baseline − shift, 10 … 600 seconds)
 ```
 
 - **Baseline** — the official position of the clock: **85 seconds** to midnight
   (set by the Bulletin on 27 January 2026; updated once a year).
-- **Freshness:** fresh news counts more, older news fades with a 30-day
+- **Significant news only.** The average includes items contributing at least
+  **0.2 s** (that is, with at least one matched keyword). A neutral item is not
+  evidence of calm, it is simply an absence of keywords, so it does not dilute the
+  picture. Otherwise the reading would depend on how many harmless headlines the
+  feed happened to return rather than on what is happening in the world.
+- **Model confidence.** When there are few significant items, the estimate is
+  pulled toward the official baseline: one strong headline cannot move the hand by
+  tens of seconds. With four significant items confidence is ≈ 50 %, with ten
+  ≈ 71 %. The current value is shown in the interface under the dial.
+- **Freshness:** fresh news counts more, older news fades with a 14-day
   half-life (measured from the freshest date in the list). Items without a date
-  (scenarios, manual entries) count as "fresh".
-- **Weighted-average contribution:** the average across news items is used, so
-  the size of the list does not speed the clock up (a hundred ordinary news items
-  do not move the hand more than ten).
+  (scenarios) count as "fresh". This parameter only matters when the list mixes
+  fresh and noticeably stale news.
 - A positive shift (escalation) moves the hand **toward** midnight; a negative
   one (de-escalation) moves it **away**.
 - `tanh` is a saturation function: large changes are smoothed out, there are no
   sharp jumps, and the time cannot fly off to infinity.
 - The `60 / 120` asymmetry: moving toward midnight is "easier" than moving back.
+
+### Transparency of the calculation
+
+Under the dial you can see what the current reading is based on: the official
+baseline, the calculated shift, **how many significant items** actually matter,
+and the **model confidence** as a percentage. The feed refreshes itself every
+5 minutes (while the tab is open), so the clock shows the current state rather
+than a snapshot from when the page was opened.
+
+### Diagnostics (for the curious)
+
+The app has a hidden tool for inspecting the model — it is not visible in the
+interface and is called from the browser console (F12):
+
+- `doomsdayDiag.report()` — a table for every news item (contribution, source
+  weight, age, matched keywords) plus a summary;
+- `doomsdayDiag.summary()` — the summary only;
+- `doomsdayDiag.json()` — the whole diagnostic as a single JSON string;
+- `doomsdayDiag.download()` — save the diagnostic as a `.json` file.
+
+If you open the page with `?diag=1` in the address, the summary is printed
+automatically on load and after every feed refresh. This exists so the model's
+constants can be calibrated from real data rather than by eye.
 
 ### DEFCON and threat level
 
@@ -172,9 +209,8 @@ time      = clamp(baseline − shift, 10 … 600 seconds)
 
 ### Example
 
-The starter list of 8 real news items gives a weighted-average contribution of
-**+1.7 s**, hence a shift of **+20.2 s** and a final time of
-**85 − 20.2 ≈ 65 s** (23:58:55), `DEFCON 3`.
+The starter list of 8 real news items gives a shift of **+6 s** and a final time
+of **85 − 6 ≈ 79 s** (23:58:41), `DEFCON 3`.
 
 ## Honest limitations of the model
 
@@ -188,13 +224,16 @@ science:
   described model.
 - Keywords are matched by word beginning and were chosen by hand — the model does
   not "understand" the meaning of the text.
-- The category weights and constants (`4`, `1.5`, `5`, `60`, `120`, `30`) are set
-  by eye; they can be calibrated.
+- The category weights and constants (`2.2`, `4`, `1.5`, `6`, `60`, `120`, `14`,
+  `4`) are set by eye; they can be calibrated.
 - The baseline (85 seconds) is the real Bulletin value for January 2026; it has to
   be updated by hand once a year (the `BASE_SECONDS` constant).
 - The starter list holds real news (a snapshot of 11–12 December 2026) with links
   to the sources; over time it goes stale, but when the page opens the list is
   refreshed with fresh news from the internet.
+- The scenario simulator shows a fictional set of events, not reality; the numbers
+  on the buttons are computed by the same model as the real clock, so they always
+  match what you see after clicking.
 - Machine translation is imperfect: wording can be inaccurate and proper names
   are sometimes rendered differently than in the press. That is why the original
   text is always available in the news window.

@@ -330,6 +330,16 @@
       width: 100%;
     }
 
+    /* Строка прозрачности расчёта: сколько значимых новостей и уверенность. */
+    .clock-data-quality {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      text-align: center;
+      margin-top: 4px;
+      width: 100%;
+    }
+
     /* Telemetry Vectors */
     .vectors-list {
       display: flex;
@@ -807,6 +817,8 @@
           <div class="clock-meta-info" id="clockDeltaMeta">
             Официальный базис Bulletin: 85 сек. | Расчетный сдвиг: 0.0 сек.
           </div>
+
+          <div class="clock-data-quality" id="clockDataQuality"></div>
         </div>
       </div>
 
@@ -825,11 +837,11 @@
         <div class="scenarios-box">
           <div class="scenarios-title" data-i18n="scenarios.title">🧪 СИМУЛЯТОР ГЛОБАЛЬНЫХ СЦЕНАРИЕВ</div>
           <div class="scenario-buttons">
-            <button class="btn-scenario" data-scenario="caribbean" data-i18n="scenario.caribbean">🚀 Карибский кризис 2.0 (25с)</button>
-            <button class="btn-scenario" data-scenario="cyberai" data-i18n="scenario.cyberai">🤖 Киберколлапс & Неконтролируемый ИИ (45с)</button>
-            <button class="btn-scenario" data-scenario="climate" data-i18n="scenario.climate">🌊 Коллапс ледников и засуха (60с)</button>
-            <button class="btn-scenario" data-scenario="peace" data-i18n="scenario.peace">🕊️ Глобальный мирный договор (190с)</button>
-            <button class="btn-scenario" data-scenario="reset" data-i18n="scenario.reset">🔄 Сброс к официальному (90с)</button>
+            <button class="btn-scenario" data-scenario="caribbean" data-i18n="scenario.caribbean">🚀 Карибский кризис 2.0</button>
+            <button class="btn-scenario" data-scenario="cyberai" data-i18n="scenario.cyberai">🤖 Киберколлапс & Неконтролируемый ИИ</button>
+            <button class="btn-scenario" data-scenario="climate" data-i18n="scenario.climate">🌊 Коллапс ледников и засуха</button>
+            <button class="btn-scenario" data-scenario="peace" data-i18n="scenario.peace">🕊️ Глобальный мирный договор</button>
+            <button class="btn-scenario" data-scenario="reset" data-i18n="scenario.reset">🔄 Сброс к официальному</button>
           </div>
         </div>
       </div>
@@ -897,10 +909,10 @@
       <ul>
         <li data-i18n-html="method.liScore">по каждому вектору: <em>число слов угрозы − 1.5 × число слов разрядки</em>;</li>
         <li data-i18n-html="method.liWeights">умножаем на вес вектора (ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5);</li>
-        <li data-i18n-html="method.liCap">складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±4 секунд</strong>.</li>
+        <li data-i18n-html="method.liCap">складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±2.2 секунды</strong>. Отдельно учитывается вес источника: ООН 1.25, BBC 1.12, Reddit 0.68.</li>
       </ul>
       <p data-i18n-html="method.totals">
-        <strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад одной новости (свежие влияют сильнее, старые затухают за ~30 дней; размер списка не разгоняет часы). Он сжимается, чтобы не было скачков, и ограничен: к полуночи — до 60 секунд, обратно — до 120; результат отнимается от официального базиса.
+        <strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад <strong>только значимых новостей</strong> (свежие влияют сильнее, старые затухают за ~14 дней). Нейтральные новости картину не разбавляют, а когда значимых новостей мало, оценка подтягивается к официальному базису — поэтому одна новость не может сдвинуть стрелку на десятки секунд. Результат ограничен: к полуночи — до 60 секунд, обратно — до 120; он отнимается от официального базиса.
       </p>
       <p data-i18n-html="method.basis">
         <strong>Официальный базис — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года).
@@ -1061,6 +1073,32 @@
     // На 27.01.2026 — 85 секунд до полуночи. Обновляется раз в год.
     const BASE_SECONDS = 85;
 
+    /* ===== Константы модели часов =====
+     * Подобраны замерами на живой ленте (снимок 12.12.2026, 26 новостей).
+     * Держим все в одном месте, чтобы калибровать, не читая формулы.
+     */
+    const ITEM_DELTA_CAP = 2.2;      // максимум вклада одной новости, секунды
+    const ITEM_DELTA_SOFT = 4;       // «мягкость» сжатия: больше — плавнее отклик
+    const NEWS_HALF_LIFE_DAYS = 14;  // полураспад свежести (важен для смеси старых и свежих)
+    const CLOCK_SOFTNESS = 6;        // чувствительность общих часов: больше — спокойнее
+    const RANGE_TOWARD = 60;         // максимум сдвига К полуночи, секунды
+    const RANGE_AWAY = 120;          // максимум сдвига ОТ полуночи, секунды
+    const CONFIDENCE_ITEMS = 4;      // сколько значимых новостей дают «уверенность» 50%
+    const SIGNIFICANT_DELTA = 0.2;   // порог значимости вклада новости, секунды
+
+    // Вес источника. Ключ — sourceKey: подпись источника локализована
+    // («Новости ООН» / «UN News» / «联合国新闻») и для этого не годится.
+    const SOURCE_WEIGHTS = {
+      'feed.label.un': 1.25,         // официальная лента ООН
+      'feed.label.bbc': 1.12,        // крупное агентство
+      'feed.label.reddit': 0.68      // пользовательский контент
+    };
+    const SOURCE_WEIGHT_DEFAULT = 0.95;
+
+    // Автообновление ленты: пока вкладка открыта, раз в 5 минут подтягиваем
+    // свежие новости, чтобы часы были «живыми», а не снимком момента открытия.
+    const NEWS_REFRESH_MS = 5 * 60 * 1000;
+
     // Стартовый список — реальные новости (снимок на 11–12.12.2026) со ссылками на источники.
     // Свежие новости дополнительно подгружаются автоматически при открытии страницы.
     const INITIAL_NEWS = [
@@ -1140,6 +1178,106 @@
       }
     ];
 
+    /* ===== Сценарии-симулятор =====
+     * Данные вынесены из applyScenario, чтобы их можно было посчитать заранее
+     * и показать на кнопках настоящие цифры, а не выдуманные.
+     * Поле date подставляется при запуске — чтобы подпись «Сценарий» шла за языком.
+     * items: null — сценарий «сброса»: возвращает стартовый набор.
+     */
+    const SCENARIOS = {
+      caribbean: {
+        base: 40,
+        items: [
+          {
+            id: "sc-carib-1",
+            title: "Массовые учения стратегических ядерных сил и повышение боеготовности ядерной триады",
+            summary: "Объявлена высшая боевая готовность баллистических комплексов и стратегической авиации.",
+            category: "nuclear",
+            source: "Red Alert Simulation"
+          },
+          {
+            id: "sc-carib-2",
+            title: "Прекращение действия всех договоров о контроле над стратегическими вооружениями (СНВ)",
+            summary: "Инспекции полностью свернуты, стороны наращивают число развернутых боеголовок.",
+            category: "nuclear",
+            source: "Crisis Command"
+          },
+          {
+            id: "sc-carib-3",
+            title: "Морская блокада и инцидент с перехватом подводной лодки в международных водах",
+            summary: "Вооруженное столкновение флотов сверхдержав.",
+            category: "conflict",
+            source: "Fleet HQ"
+          }
+        ]
+      },
+      cyberai: {
+        base: 65,
+        items: [
+          {
+            id: "sc-ai-1",
+            title: "Самообучающийся автономный боевой ИИ вышел из-под контроля в ходе масштабных киберучений",
+            summary: "Автоматизированные протоколы перехватили управление несколькими узлами телекоммуникаций.",
+            category: "technology",
+            source: "Cyber Defense"
+          },
+          {
+            id: "sc-ai-2",
+            title: "Масштабный блэкаут: одновременное отключение энергосистем в 14 мегаполисах",
+            summary: "Поражение систем SCADA неизвестным полиморфным эксплойтом.",
+            category: "technology",
+            source: "Grid Operator"
+          }
+        ]
+      },
+      climate: {
+        base: 75,
+        items: [
+          {
+            id: "sc-cl-1",
+            title: "Необратимый коллапс ледяного покрова Западной Антарктиды и Гренландии",
+            summary: "Ученые констатируют прохождение точки невозврата планетарных границ.",
+            category: "climate",
+            source: "Climate Tipping Point"
+          },
+          {
+            id: "sc-cl-2",
+            title: "Глобальная засуха уничтожила 40% урожая зерновых в ключевых экспортных бассейнах",
+            summary: "Угроза глобального продовольственного дефицита и миграционного коллапса.",
+            category: "climate",
+            source: "FAO Emergency"
+          }
+        ]
+      },
+      peace: {
+        base: 180,
+        items: [
+          {
+            id: "sc-p-1",
+            title: "Подписан исторический Всеобъемлющий пакт о коллективной безопасности и ядерном разоружении",
+            summary: "Все ядерные державы договорились о сокращении арсеналов на 60% под контролем МАГАТЭ.",
+            category: "nuclear",
+            source: "Global Peace Summit"
+          },
+          {
+            id: "sc-p-2",
+            title: "Вступило в силу глобальное перемирие во всех горячих точках с международными миротворцами",
+            summary: "Полный отвод тяжелых вооружений и начало масштабных переговоров.",
+            category: "conflict",
+            source: "UN Security Council"
+          },
+          {
+            id: "sc-p-3",
+            title: "Прорыв в термоядерной энергетике и масштабный отказ от ископаемого топлива",
+            summary: "Достигнуто рекордное сокращение выбросов углекислого газа — на 30% за год.",
+            category: "climate",
+            source: "Clean Energy Alliance"
+          }
+        ]
+      },
+      reset: { base: BASE_SECONDS, items: null }
+    };
+
     /* ===== Локализация интерфейса (RU / EN / ZH) =====
      * Все подписи собраны здесь. Статическая разметка помечена атрибутами
      * data-i18n / data-i18n-html / data-i18n-title / data-i18n-placeholder,
@@ -1166,6 +1304,8 @@
         'clock.active': `● АКТИВНО`,
         'clock.updated': `Обновлено: только что`,
         'clock.basis': `Официальный базис Bulletin: {base} сек. | Расчетный сдвиг: {shift} сек.`,
+        'clock.quality': `В расчёте {sig} значимых новостей из {total} · уверенность модели: {conf}%`,
+        'clock.updatedAt': `Обновлено: {time}`,
         'telemetry.title': `ТЕЛЕМЕТРИЯ 5 ВЕКТОРОВ УГРОЗ`,
         'defcon.5': `СТАБИЛЬНЫЙ`,
         'defcon.4': `ПОВЫШЕННАЯ НАПРЯЖЕННОСТЬ`,
@@ -1173,11 +1313,11 @@
         'defcon.2': `КРИТИЧЕСКИЙ (ПРЕДПОРОГОВЫЙ)`,
         'defcon.1': `КАТАСТРОФИЧЕСКИЙ (КОЛЛАПС)`,
         'scenarios.title': `🧪 СИМУЛЯТОР ГЛОБАЛЬНЫХ СЦЕНАРИЕВ`,
-        'scenario.caribbean': `🚀 Карибский кризис 2.0 (25с)`,
-        'scenario.cyberai': `🤖 Киберколлапс & Неконтролируемый ИИ (45с)`,
-        'scenario.climate': `🌊 Коллапс ледников и засуха (60с)`,
-        'scenario.peace': `🕊️ Глобальный мирный договор (190с)`,
-        'scenario.reset': `🔄 Сброс к официальному (90с)`,
+        'scenario.caribbean': `🚀 Карибский кризис 2.0 ({sec}с)`,
+        'scenario.cyberai': `🤖 Киберколлапс & Неконтролируемый ИИ ({sec}с)`,
+        'scenario.climate': `🌊 Коллапс ледников и засуха ({sec}с)`,
+        'scenario.peace': `🕊️ Глобальный мирный договор ({sec}с)`,
+        'scenario.reset': `🔄 Сброс к официальному ({sec}с)`,
         'scenario.date': `Сценарий`,
         'scenario.toast.caribbean': `Активирован сценарий: Карибский кризис 2.0`,
         'scenario.toast.cyberai': `Активирован сценарий: Киберколлапс & ИИ`,
@@ -1260,8 +1400,8 @@
         'method.howTitle': `<strong>Как считается каждая новость:</strong> текст (заголовок + описание) разбивается на слова, и в нём ищутся ключевые слова по 5 векторам угроз.`,
         'method.liScore': `по каждому вектору: <em>число слов угрозы − 1.5 × число слов разрядки</em>;`,
         'method.liWeights': `умножаем на вес вектора (ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5);`,
-        'method.liCap': `складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±4 секунд</strong>.`,
-        'method.totals': `<strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад одной новости (свежие влияют сильнее, старые затухают за ~30 дней; размер списка не разгоняет часы). Он сжимается, чтобы не было скачков, и ограничен: к полуночи — до 60 секунд, обратно — до 120; результат отнимается от официального базиса.`,
+        'method.liCap': `складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±2.2 секунды</strong>. Отдельно учитывается вес источника: ООН 1.25, BBC 1.12, Reddit 0.68.`,
+        'method.totals': `<strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад <strong>только значимых новостей</strong> (свежие влияют сильнее, старые затухают за ~14 дней). Нейтральные новости картину не разбавляют, а когда значимых новостей мало, оценка подтягивается к официальному базису — поэтому одна новость не может сдвинуть стрелку на десятки секунд. Результат ограничен: к полуночи — до 60 секунд, обратно — до 120; он отнимается от официального базиса.`,
         'method.basis': `<strong>Официальный базис — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года).`,
         'method.translation': `<strong>Перевод:</strong> заголовки и описания из иноязычных лент автоматически переводятся на выбранный язык интерфейса. Переведённая карточка помечена значком «🌐 перевод», а в окне новости показан оригинальный текст для сверки. На расчёт перевод не влияет — часы всегда считаются по исходному тексту.`,
         'method.example': `<strong>Пример:</strong> новость «подписано перемирие и договор о разоружении» содержит слова разрядки → её вклад <em>отрицательный</em>, и часов до полуночи становится больше. А новость «испытание ракеты» содержит слова угрозы → вклад <em>положительный</em>, и часы идут вперёд.`,
@@ -1296,6 +1436,8 @@
         'clock.active': `● ACTIVE`,
         'clock.updated': `Updated: just now`,
         'clock.basis': `Bulletin baseline: {base} s | News-driven shift: {shift} s`,
+        'clock.quality': `{sig} significant items of {total} in the calculation · model confidence: {conf}%`,
+        'clock.updatedAt': `Updated: {time}`,
         'telemetry.title': `5 THREAT VECTORS TELEMETRY`,
         'defcon.5': `STABLE`,
         'defcon.4': `ELEVATED TENSION`,
@@ -1303,11 +1445,11 @@
         'defcon.2': `CRITICAL (PRE-THRESHOLD)`,
         'defcon.1': `CATASTROPHIC (COLLAPSE)`,
         'scenarios.title': `🧪 GLOBAL SCENARIO SIMULATOR`,
-        'scenario.caribbean': `🚀 Caribbean Crisis 2.0 (25s)`,
-        'scenario.cyberai': `🤖 Cyber collapse & runaway AI (45s)`,
-        'scenario.climate': `🌊 Glacier collapse & drought (60s)`,
-        'scenario.peace': `🕊️ Global peace treaty (190s)`,
-        'scenario.reset': `🔄 Reset to official (90s)`,
+        'scenario.caribbean': `🚀 Caribbean Crisis 2.0 ({sec}s)`,
+        'scenario.cyberai': `🤖 Cyber collapse & runaway AI ({sec}s)`,
+        'scenario.climate': `🌊 Glacier collapse & drought ({sec}s)`,
+        'scenario.peace': `🕊️ Global peace treaty ({sec}s)`,
+        'scenario.reset': `🔄 Reset to official ({sec}s)`,
         'scenario.date': `Scenario`,
         'scenario.toast.caribbean': `Scenario activated: Caribbean Crisis 2.0`,
         'scenario.toast.cyberai': `Scenario activated: Cyber collapse & AI`,
@@ -1390,8 +1532,8 @@
         'method.howTitle': `<strong>How a single story is scored:</strong> the text (headline + description) is split into words and matched against keywords for 5 threat vectors.`,
         'method.liScore': `per vector: <em>number of threat words − 1.5 × number of de-escalation words</em>;`,
         'method.liWeights': `multiplied by the vector weight (nuclear 2.5, climate 2.0, technology 2.0, biology 1.5, conflicts 1.5);`,
-        'method.liCap': `summed across vectors and compressed — one story contributes <strong>no more than ±4 seconds</strong>.`,
-        'method.totals': `<strong>Then the overall clock is computed:</strong> the weighted average contribution of one story is taken (fresh news counts more, older news fades over ~30 days; list size does not speed the clock up). It is compressed to avoid jumps and capped: up to 60 seconds toward midnight and 120 seconds away; the result is subtracted from the official baseline.`,
+        'method.liCap': `summed across vectors and compressed — one story contributes <strong>no more than ±2.2 seconds</strong>. The source weight is applied separately: UN 1.25, BBC 1.12, Reddit 0.68.`,
+        'method.totals': `<strong>Then the overall clock is computed:</strong> the weighted average is taken over <strong>significant items only</strong> (fresh news counts more, older news fades over ~14 days). Neutral items do not dilute the picture, and when there are few significant items the estimate is pulled toward the official baseline — so a single headline cannot move the hand by tens of seconds. The result is capped: up to 60 seconds toward midnight and 120 seconds away; it is subtracted from the official baseline.`,
         'method.basis': `<strong>The official baseline is 85 seconds to midnight</strong> (set by the Bulletin on 27 January 2026).`,
         'method.translation': `<strong>Translation:</strong> headlines and descriptions from foreign-language feeds are translated automatically into your selected language. Translated cards are marked “🌐 translated”, and the original text is shown in the news window for comparison. Translation never affects the calculation — the clock is always computed from the original text.`,
         'method.example': `<strong>Example:</strong> the headline “ceasefire and disarmament treaty signed” contains de-escalation words → its contribution is <em>negative</em>, and more seconds remain. A “missile test” headline contains threat words → its contribution is <em>positive</em>, and the clock moves forward.`,
@@ -1426,6 +1568,8 @@
         'clock.active': `● 运行中`,
         'clock.updated': `刚刚更新`,
         'clock.basis': `Bulletin 基准：{base} 秒 ｜ 新闻影响偏移：{shift} 秒`,
+        'clock.quality': `参与计算的重要新闻：{total} 条中 {sig} 条 · 模型置信度：{conf}%`,
+        'clock.updatedAt': `更新于 {time}`,
         'telemetry.title': `五大威胁领域遥测`,
         'defcon.5': `稳定`,
         'defcon.4': `紧张加剧`,
@@ -1433,11 +1577,11 @@
         'defcon.2': `危急（临界）`,
         'defcon.1': `灾难性（崩溃）`,
         'scenarios.title': `🧪 全球情景模拟器`,
-        'scenario.caribbean': `🚀 加勒比危机 2.0（25秒）`,
-        'scenario.cyberai': `🤖 网络崩溃与失控 AI（45秒）`,
-        'scenario.climate': `🌊 冰川崩塌与干旱（60秒）`,
-        'scenario.peace': `🕊️ 全球和平条约（190秒）`,
-        'scenario.reset': `🔄 恢复官方值（90秒）`,
+        'scenario.caribbean': `🚀 加勒比危机 2.0（{sec}秒）`,
+        'scenario.cyberai': `🤖 网络崩溃与失控 AI（{sec}秒）`,
+        'scenario.climate': `🌊 冰川崩塌与干旱（{sec}秒）`,
+        'scenario.peace': `🕊️ 全球和平条约（{sec}秒）`,
+        'scenario.reset': `🔄 恢复官方值（{sec}秒）`,
         'scenario.date': `情景`,
         'scenario.toast.caribbean': `已启用情景：加勒比危机 2.0`,
         'scenario.toast.cyberai': `已启用情景：网络崩溃与 AI`,
@@ -1520,8 +1664,8 @@
         'method.howTitle': `<strong>单条新闻如何评分：</strong>把文本（标题 + 描述）拆成单词，并按五大威胁领域的关键词进行匹配。`,
         'method.liScore': `每个领域：<em>威胁词数量 − 1.5 × 缓和词数量</em>；`,
         'method.liWeights': `乘以领域权重（核 2.5、气候 2.0、技术 2.0、生物 1.5、冲突 1.5）；`,
-        'method.liCap': `在所有领域求和并压缩——单条新闻的影响<strong>不超过 ±4 秒</strong>。`,
-        'method.totals': `<strong>然后计算整体时钟：</strong>取单条新闻的加权平均贡献（新闻越新影响越大，旧新闻约 30 天内衰减；列表越长不会让时钟更快）。结果再经压缩以避免跳变，并设有上限：向午夜最多 60 秒，远离午夜最多 120 秒；最后从官方基准中减去。`,
+        'method.liCap': `在所有领域求和并压缩——单条新闻的影响<strong>不超过 ±2.2 秒</strong>。来源权重单独计算：联合国 1.25、BBC 1.12、Reddit 0.68。`,
+        'method.totals': `<strong>然后计算整体时钟：</strong>只对<strong>重要新闻</strong>取加权平均（新闻越新影响越大，旧新闻约 14 天内衰减）。中性新闻不会稀释整体画面；当重要新闻很少时，估计值会向官方基准靠拢——因此单条新闻无法让指针移动数十秒。结果再经压缩以避免跳变，并设有上限：向午夜最多 60 秒，远离午夜最多 120 秒；最后从官方基准中减去。`,
         'method.basis': `<strong>官方基准为距午夜 85 秒</strong>（《原子科学家公报》于 2026 年 1 月 27 日设定）。`,
         'method.translation': `<strong>翻译：</strong>外语新闻源中的标题和描述会自动翻译成你选择的语言。翻译后的卡片标有「🌐 已翻译」，新闻窗口中会显示原文以便对照。翻译不影响计算——时钟始终基于原文计算。`,
         'method.example': `<strong>示例：</strong>标题「签署停火与裁军条约」包含缓和词 → 影响为<em>负</em>，剩余秒数增加。标题「导弹试验」包含威胁词 → 影响为<em>正</em>，时钟向前走。`,
@@ -1598,7 +1742,7 @@
 
     function formatDeltaSeconds(value) {
       const rounded = Math.round(value * 10) / 10;
-      if (Math.abs(rounded) < 0.05) return t('unit.zero');
+      if (Math.abs(rounded) < SIGNIFICANT_DELTA) return t('unit.zero');
       const sign = rounded > 0 ? '+' : '';
       return sign + rounded + t('unit.sec');
     }
@@ -1642,6 +1786,7 @@
       });
       renderFeedStatus();
       renderLangPicker();
+      refreshScenarioLabels();
       const neutralBtn = document.getElementById('toggleNeutralBtn');
       if (neutralBtn) {
         const span = neutralBtn.querySelector('[data-i18n]');
@@ -1675,7 +1820,10 @@
       openNewsId: null,
       lang: detectInitialLang(),
       analyzerOpen: false,
-      feedStatus: { kind: 'initial' }
+      feedStatus: { kind: 'initial' },
+      significantCount: 0,
+      totalCount: 0,
+      confidence: 0
     };
 
     /* ===== Автоперевод новостей =====
@@ -2006,8 +2154,8 @@
         }
       }
 
-      // Нелинейное сжатие: вклад одной новости ограничен ±4 секундами.
-      const itemDeltaSec = 4 * Math.tanh(totalScore / 4);
+      // Нелинейное сжатие: вклад одной новости ограничен ±ITEM_DELTA_CAP секундами.
+      const itemDeltaSec = ITEM_DELTA_CAP * Math.tanh(totalScore / ITEM_DELTA_SOFT);
 
       return {
         category: bestCategory || 'conflict',
@@ -2025,7 +2173,20 @@
       return Math.max(0, (Date.now() - time) / 86400000);
     }
 
-    function recomputeClock() {
+    // Вес источника по ключу (см. SOURCE_WEIGHTS).
+    function sourceWeight(item) {
+      if (!item) return SOURCE_WEIGHT_DEFAULT;
+      return SOURCE_WEIGHTS[item.sourceKey] || SOURCE_WEIGHT_DEFAULT;
+    }
+
+    /* Чистый расчёт часов: считает вклад новостей и положение стрелки,
+     * не трогая state. Нужен ещё и для того, чтобы заранее посчитать
+     * сценарии (правдивые цифры на кнопках), не сбивая текущие показания.
+     *
+     * Возвращает: shift (секунды), seconds (время до полуночи),
+     * vectorTotals (суммы по 5 векторам), significantCount, confidence.
+     */
+    function computeClock(items, baseSeconds) {
       const vectorTotals = {
         nuclear: { sumDelta: 0, count: 0 },
         conflict: { sumDelta: 0, count: 0 },
@@ -2034,52 +2195,83 @@
         biology: { sumDelta: 0, count: 0 }
       };
 
-      // 1. Оцениваем каждую новость и запоминаем её возраст.
-      const analyzed = state.newsList.map((item) => {
+      // 1. Оцениваем каждую новость, применяем вес источника, запоминаем возраст.
+      const analyzed = (items || []).map((item) => {
         const analysis = analyzeArticle(item.title, item.summary);
+        const delta = analysis.itemDeltaSec * sourceWeight(item);
         item.computedCategory = item.category || analysis.category;
-        item.computedDelta = analysis.itemDeltaSec;
+        item.computedDelta = Math.round(delta * 10) / 10;
         item.detectedKeywords = analysis.keywords;
-        return { item: item, delta: analysis.itemDeltaSec, ageDays: newsAgeDays(item) };
+        return { item: item, delta: item.computedDelta, ageDays: newsAgeDays(item) };
       });
 
       // 2. Вес свежести: самая свежая датированная новость весит 1,
-      //    остальные затухают с периодом полураспада 30 дней.
+      //    остальные затухают с периодом полураспада NEWS_HALF_LIFE_DAYS.
       const datedAges = analyzed
         .filter((a) => a.ageDays !== null)
         .map((a) => a.ageDays);
       const newestAge = datedAges.length ? Math.min.apply(null, datedAges) : 0;
-      const HALF_LIFE_DAYS = 30;
 
-      // 3. Считаем средневзвешенный вклад одной новости.
-      //    Берём именно среднее, чтобы размер списка не «разгонял» часы:
-      //    сто обычных новостей не должны двигать стрелку сильнее десяти.
+      // 3. Средневзвешенный вклад — ТОЛЬКО по значимым новостям.
+      //    Нейтральная новость это не «спокойствие», а просто отсутствие
+      //    ключевых слов: если её учитывать, показания часов начинают зависеть
+      //    от того, сколько безобидных заголовков вернула лента.
       let weightedSum = 0;
-      let weightTotal = 0;
+      let significantWeight = 0;
+      let significantCount = 0;
+
       analyzed.forEach((a) => {
+        if (Math.abs(a.delta) < SIGNIFICANT_DELTA) return;
+
         const weight = a.ageDays === null
           ? 1
-          : Math.pow(0.5, (a.ageDays - newestAge) / HALF_LIFE_DAYS);
+          : Math.pow(0.5, (a.ageDays - newestAge) / NEWS_HALF_LIFE_DAYS);
         const weightedDelta = a.delta * weight;
 
         weightedSum += weightedDelta;
-        weightTotal += weight;
+        significantWeight += weight;
+        significantCount++;
+
         if (vectorTotals[a.item.computedCategory]) {
           vectorTotals[a.item.computedCategory].sumDelta += weightedDelta;
           vectorTotals[a.item.computedCategory].count++;
         }
       });
 
-      const avgDelta = weightTotal > 0 ? weightedSum / weightTotal : 0;
+      const avgDelta = significantWeight > 0 ? weightedSum / significantWeight : 0;
 
-      // 4. Нелинейный сдвиг: к полуночи «легче» (60), обратно — сложнее (120).
-      const maxRange = avgDelta >= 0 ? 60 : 120;
-      const shift = Math.tanh(avgDelta / 5) * maxRange;
-      state.calculatedShift = Math.round(shift * 10) / 10;
+      // 4. Уверенность: чем меньше значимых новостей, тем сильнее оценка
+      //    подтягивается к официальному базису. Одна новость не должна
+      //    сдвигать стрелку на десятки секунд.
+      const confidence = significantWeight / (significantWeight + CONFIDENCE_ITEMS);
 
-      state.currentSeconds = Math.max(10, Math.min(600, Math.round(state.baseSeconds - state.calculatedShift)));
+      // 5. Нелинейный сдвиг: к полуночи «легче» (RANGE_TOWARD),
+      //    обратно — сложнее (RANGE_AWAY).
+      const maxRange = avgDelta >= 0 ? RANGE_TOWARD : RANGE_AWAY;
+      const shift = Math.tanh(avgDelta / CLOCK_SOFTNESS) * maxRange * confidence;
+      const roundedShift = Math.round(shift * 10) / 10;
+      const seconds = Math.max(10, Math.min(600, Math.round(baseSeconds - roundedShift)));
 
-      updateUI(vectorTotals);
+      return {
+        shift: roundedShift,
+        seconds: seconds,
+        vectorTotals: vectorTotals,
+        significantCount: significantCount,
+        totalCount: analyzed.length,
+        confidence: confidence
+      };
+    }
+
+    function recomputeClock() {
+      const result = computeClock(state.newsList, state.baseSeconds);
+
+      state.calculatedShift = result.shift;
+      state.currentSeconds = result.seconds;
+      state.significantCount = result.significantCount;
+      state.totalCount = result.totalCount;
+      state.confidence = result.confidence;
+
+      updateUI(result.vectorTotals);
     }
 
     function drawClockCanvas(secondsRemaining) {
@@ -2258,9 +2450,27 @@
 
       const shiftPrefix = state.calculatedShift >= 0 ? "+" : "";
       deltaMetaEl.textContent = t('clock.basis', {
-        base: BASE_SECONDS,
+        base: state.baseSeconds,
         shift: shiftPrefix + state.calculatedShift
       });
+
+      // Прозрачность расчёта: сколько новостей реально влияет и насколько
+      // модель уверена (при 1–2 значимых новостях оценка ближе к базису).
+      const qualityEl = document.getElementById('clockDataQuality');
+      if (qualityEl) {
+        qualityEl.textContent = t('clock.quality', {
+          sig: state.significantCount || 0,
+          total: state.totalCount || 0,
+          conf: Math.round((state.confidence || 0) * 100)
+        });
+      }
+
+      const updatedEl = document.getElementById('vectorLastUpdate');
+      if (updatedEl) {
+        updatedEl.textContent = t('clock.updatedAt', {
+          time: new Date().toLocaleTimeString()
+        });
+      }
 
       const container = document.getElementById('vectorsContainer');
       container.innerHTML = '';
@@ -2306,7 +2516,7 @@
       // (|вклад| > 0). Нейтральный шум показывается по кнопке «Показать нейтральные».
       const significant = state.showAll
         ? state.newsList
-        : state.newsList.filter(n => Math.abs(n.computedDelta || 0) >= 0.05);
+        : state.newsList.filter(n => Math.abs(n.computedDelta || 0) >= SIGNIFICANT_DELTA);
 
       let countAll = 0;
       const catCounts = { nuclear: 0, conflict: 0, climate: 0, technology: 0, biology: 0 };
@@ -2346,7 +2556,7 @@
       filtered.forEach((item) => {
         const cat = THREAT_CATEGORIES[item.computedCategory] || THREAT_CATEGORIES.conflict;
         const deltaSec = item.computedDelta || 0;
-        const isNeutral = Math.abs(deltaSec) < 0.05;
+        const isNeutral = Math.abs(deltaSec) < SIGNIFICANT_DELTA;
         const deltaSign = isNeutral ? t('unit.zero') : (deltaSec > 0 ? `+${deltaSec}${t('unit.sec')}` : `${deltaSec}${t('unit.sec')}`);
         const deltaColor = isNeutral ? 'var(--text-muted)' : (deltaSec > 0 ? 'var(--accent-red)' : 'var(--accent-green)');
         const impactLabel = isNeutral ? t('news.neutral') : (deltaSec > 0 ? t('news.escalation') : t('news.deescalation'));
@@ -2476,12 +2686,16 @@
       document.getElementById('newsModal').classList.remove('open');
     }
 
-    async function fetchLiveNews() {
+    async function fetchLiveNews(options) {
+      // silent — фоновое обновление (по таймеру): без мигания кнопки и лишних тостов.
+      const silent = !!(options && options.silent);
       const syncBtn = document.getElementById('syncNewsBtn');
       const feedStatus = document.getElementById('feedStatus');
-      syncBtn.disabled = true;
-      syncBtn.innerHTML = t('feed.polling');
-      showToast(t('feed.syncing'));
+      if (!silent) {
+        syncBtn.disabled = true;
+        syncBtn.innerHTML = t('feed.polling');
+        showToast(t('feed.syncing'));
+      }
 
       let fetchedItems = [];
       const usedSourceKeys = [];
@@ -2608,7 +2822,7 @@
         if (addedCount > 0) {
           showToast(t('feed.gotFresh', { n: addedCount }));
           playAlertSound();
-        } else {
+        } else if (!silent) {
           showToast(t('feed.allLoaded'));
         }
       } else {
@@ -2616,121 +2830,57 @@
         const isFileProto = window.location.protocol === 'file:';
         setFeedStatus(isFileProto ? 'offlineFile' : 'offline');
         feedStatus.style.color = "var(--accent-yellow)";
-        showToast(isFileProto ? t('feed.fileProtoToast') : t('feed.offlineToast'));
+        if (!silent) {
+          showToast(isFileProto ? t('feed.fileProtoToast') : t('feed.offlineToast'));
+        }
       }
 
-      syncBtn.disabled = false;
-      syncBtn.innerHTML = `<span data-i18n="news.sync">${t('news.sync')}</span>`;
+      if (!silent) {
+        syncBtn.disabled = false;
+        syncBtn.innerHTML = `<span data-i18n="news.sync">${t('news.sync')}</span>`;
+      }
       recomputeClock();
+      diagLog(silent ? 'refresh' : 'manual-refresh');
+    }
+
+    /* ===== Симулятор сценариев =====
+     * Надписи на кнопках считаются по-настоящему: при загрузке и при смене
+     * языка мы прогоняем каждый сценарий через ту же модель и подставляем
+     * реальное число секунд. Так надпись не расходится с тем, что видно.
+     */
+
+    // Новости сценария (копии) или стартовый набор для «сброса».
+    function scenarioItems(type) {
+      const scenario = SCENARIOS[type];
+      if (!scenario || !scenario.items) return [...INITIAL_NEWS];
+      return scenario.items.map((item) => Object.assign({}, item, { date: t('scenario.date') }));
+    }
+
+    // Сколько секунд покажет сценарий — считаем «на сухую», не трогая state.
+    function scenarioSeconds(type) {
+      const scenario = SCENARIOS[type];
+      if (!scenario) return null;
+      return computeClock(scenarioItems(type), scenario.base).seconds;
+    }
+
+    // Проставляем настоящие цифры на кнопках сценариев.
+    function refreshScenarioLabels() {
+      document.querySelectorAll('.btn-scenario').forEach((btn) => {
+        const type = btn.getAttribute('data-scenario');
+        const seconds = scenarioSeconds(type);
+        if (seconds === null) return;
+        btn.textContent = t('scenario.' + type, { sec: seconds });
+      });
     }
 
     function applyScenario(scenarioType) {
-      if (scenarioType === 'caribbean') {
-        state.newsList = [
-          {
-            id: "sc-carib-1",
-            title: "Массовые учения стратегических ядерных сил и повышение боеготовности ядерной триады",
-            summary: "Объявлена высшая боевая готовность баллистических комплексов и стратегической авиации.",
-            category: "nuclear",
-            date: t('scenario.date'),
-            source: "Red Alert Simulation"
-          },
-          {
-            id: "sc-carib-2",
-            title: "Прекращение действия всех договоров о контроле над стратегическими вооружениями (СНВ)",
-            summary: "Инспекции полностью свернуты, стороны наращивают число развернутых боеголовок.",
-            category: "nuclear",
-            date: t('scenario.date'),
-            source: "Crisis Command"
-          },
-          {
-            id: "sc-carib-3",
-            title: "Морская блокада и инцидент с перехватом подводной лодки в международных водах",
-            summary: "Вооруженное столкновение флотов сверхдержав.",
-            category: "conflict",
-            date: t('scenario.date'),
-            source: "Fleet HQ"
-          }
-        ];
-        state.baseSeconds = 40;
-        showToast(t('scenario.toast.caribbean'));
-      } else if (scenarioType === 'cyberai') {
-        state.newsList = [
-          {
-            id: "sc-ai-1",
-            title: "Самообучающийся автономный боевой ИИ вышел из-под контроля в ходе масштабных киберучений",
-            summary: "Автоматизированные протоколы перехватили управление несколькими узлами телекоммуникаций.",
-            category: "technology",
-            date: t('scenario.date'),
-            source: "Cyber Defense"
-          },
-          {
-            id: "sc-ai-2",
-            title: "Масштабный блэкаут: одновременное отключение энергосистем в 14 мегаполисах",
-            summary: "Поражение систем SCADA неизвестным полиморфным эксплойтом.",
-            category: "technology",
-            date: t('scenario.date'),
-            source: "Grid Operator"
-          }
-        ];
-        state.baseSeconds = 65;
-        showToast(t('scenario.toast.cyberai'));
-      } else if (scenarioType === 'climate') {
-        state.newsList = [
-          {
-            id: "sc-cl-1",
-            title: "Необратимый коллапс ледяного покрова Западной Антарктиды и Гренландии",
-            summary: "Ученые констатируют прохождение точки невозврата планетарных границ.",
-            category: "climate",
-            date: t('scenario.date'),
-            source: "Climate Tipping Point"
-          },
-          {
-            id: "sc-cl-2",
-            title: "Глобальная засуха уничтожила 40% урожая зерновых в ключевых экспортных бассейнах",
-            summary: "Угроза глобального продовольственного дефицита и миграционного коллапса.",
-            category: "climate",
-            date: t('scenario.date'),
-            source: "FAO Emergency"
-          }
-        ];
-        state.baseSeconds = 75;
-        showToast(t('scenario.toast.climate'));
-      } else if (scenarioType === 'peace') {
-        state.newsList = [
-          {
-            id: "sc-p-1",
-            title: "Подписан исторический Всеобъемлющий пакт о коллективной безопасности и ядерном разоружении",
-            summary: "Все ядерные державы договорились о сокращении арсеналов на 60% под контролем МАГАТЭ.",
-            category: "nuclear",
-            date: t('scenario.date'),
-            source: "Global Peace Summit"
-          },
-          {
-            id: "sc-p-2",
-            title: "Вступило в силу глобальное перемирие во всех горячих точках с международными миротворцами",
-            summary: "Полный отвод тяжелых вооружений и начало масштабных переговоров.",
-            category: "conflict",
-            date: t('scenario.date'),
-            source: "UN Security Council"
-          },
-          {
-            id: "sc-p-3",
-            title: "Прорыв в термоядерной энергетике и масштабный отказ от ископаемого топлива",
-            summary: "Достигнуто рекордное сокращение выбросов углекислого газа — на 30% за год.",
-            category: "climate",
-            date: t('scenario.date'),
-            source: "Clean Energy Alliance"
-          }
-        ];
-        state.baseSeconds = 180;
-        showToast(t('scenario.toast.peace'));
-      } else {
-        state.newsList = [...INITIAL_NEWS];
-        state.baseSeconds = BASE_SECONDS;
-        showToast(t('scenario.toast.reset'));
-      }
+      const scenario = SCENARIOS[scenarioType];
+      if (!scenario) return;
 
+      state.newsList = scenarioItems(scenarioType);
+      state.baseSeconds = scenario.base;
+
+      showToast(t('scenario.toast.' + scenarioType));
       playAlertSound();
       recomputeClock();
       queueNewsTranslation(state.newsList);
@@ -2764,7 +2914,7 @@
       const analyzed = analyzeArticle(text, '');
       const cat = THREAT_CATEGORIES[analyzed.category] || THREAT_CATEGORIES.conflict;
       const delta = analyzed.itemDeltaSec || 0;
-      const isNeutral = Math.abs(delta) < 0.05;
+      const isNeutral = Math.abs(delta) < SIGNIFICANT_DELTA;
       const deltaColor = isNeutral ? 'var(--text-muted)' : (delta > 0 ? 'var(--accent-red)' : 'var(--accent-green)');
       const deltaSign = isNeutral ? t('unit.zero') : (delta > 0 ? `+${delta}${t('unit.sec')}` : `${delta}${t('unit.sec')}`);
 
@@ -2789,6 +2939,122 @@
       `;
     }
 
+    /* ===== Диагностика модели (для калибровки) =====
+     * Скрытый инструмент: в интерфейсе ничего не показывает, доступен из
+     * консоли браузера. Нужен, чтобы калибровать константы по реальным данным,
+     * а не на глаз.
+     *
+     *   doomsdayDiag.report()    — таблица по новостям + сводка в консоль
+     *   doomsdayDiag.summary()   — только сводка (объект)
+     *   doomsdayDiag.json()      — вся диагностика строкой JSON
+     *   doomsdayDiag.download()  — сохранить диагностику файлом .json
+     *
+     * Плюс флаг в адресе: ...?diag=1 — отчёт печатается сам при загрузке
+     * и после каждого обновления ленты. Удобно открыть страницу с этим флагом
+     * и собирать статистику днями.
+     */
+    function buildDiagnostics() {
+      // Чистый расчёт — он же заполняет computedDelta и totals по векторам.
+      const result = computeClock(state.newsList, state.baseSeconds);
+
+      const items = (state.newsList || []).map((item) => {
+        const analysis = analyzeArticle(item.title, item.summary);
+        const ageDays = newsAgeDays(item);
+        return {
+          title: (item.title || '').slice(0, 80),
+          source: item.sourceKey || item.source || '',
+          category: item.computedCategory || analysis.category,
+          score: Math.round(analysis.netScore * 100) / 100,
+          itemDelta: Math.round(analysis.itemDeltaSec * 100) / 100,
+          sourceWeight: sourceWeight(item),
+          delta: item.computedDelta,
+          ageDays: ageDays === null ? null : Math.round(ageDays * 100) / 100,
+          significant: Math.abs(item.computedDelta || 0) >= SIGNIFICANT_DELTA,
+          keywords: (item.detectedKeywords || []).join(', ')
+        };
+      });
+
+      return {
+        generatedAt: new Date().toISOString(),
+        lang: state.lang,
+        base: state.baseSeconds,
+        constants: {
+          ITEM_DELTA_CAP: ITEM_DELTA_CAP,
+          ITEM_DELTA_SOFT: ITEM_DELTA_SOFT,
+          NEWS_HALF_LIFE_DAYS: NEWS_HALF_LIFE_DAYS,
+          CLOCK_SOFTNESS: CLOCK_SOFTNESS,
+          RANGE_TOWARD: RANGE_TOWARD,
+          RANGE_AWAY: RANGE_AWAY,
+          CONFIDENCE_ITEMS: CONFIDENCE_ITEMS,
+          SIGNIFICANT_DELTA: SIGNIFICANT_DELTA,
+          SOURCE_WEIGHTS: SOURCE_WEIGHTS
+        },
+        result: {
+          shift: result.shift,
+          seconds: result.seconds,
+          significantCount: result.significantCount,
+          totalCount: result.totalCount,
+          confidence: Math.round(result.confidence * 1000) / 1000
+        },
+        vectors: result.vectorTotals,
+        items: items
+      };
+    }
+
+    const doomsdayDiag = {
+      summary: function () {
+        const d = buildDiagnostics();
+        return { generatedAt: d.generatedAt, base: d.base, constants: d.constants, result: d.result };
+      },
+      report: function () {
+        const d = buildDiagnostics();
+        if (console.table) {
+          console.table(d.items.map(function (i) {
+            return {
+              'вклад': i.delta, 'score': i.score, 'источник': i.source,
+              'вес': i.sourceWeight, 'возраст, дн': i.ageDays,
+              'значимая': i.significant, 'категория': i.category, 'заголовок': i.title
+            };
+          }));
+        }
+        console.log('Сводка:', d.result);
+        console.log('Константы:', d.constants);
+        return d;
+      },
+      json: function () { return JSON.stringify(buildDiagnostics()); },
+      download: function () {
+        try {
+          const blob = new Blob([JSON.stringify(buildDiagnostics(), null, 1)], { type: 'application/json' });
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(blob);
+          a.download = 'doomsday-diag-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+          a.click();
+          setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000);
+          return true;
+        } catch (e) {
+          console.warn('diag download error:', e);
+          return false;
+        }
+      }
+    };
+    window.doomsdayDiag = doomsdayDiag;
+
+    // Флаг ?diag=1 — печатать сводку при загрузке и после каждого обновления ленты.
+    const DIAG_ENABLED = (function () {
+      try {
+        return new URLSearchParams(window.location.search || '').has('diag');
+      } catch (e) {
+        return false;
+      }
+    })();
+
+    function diagLog(note) {
+      if (!DIAG_ENABLED) return null;
+      const d = buildDiagnostics();
+      console.log('[doomsday-diag] ' + (note || '') + ' ' + JSON.stringify(d.result));
+      return d;
+    }
+
     function showToast(msg) {
       const toast = document.getElementById('toast');
       toast.textContent = msg;
@@ -2806,6 +3072,9 @@
 
       // Иноязычные новости стартового набора переводим сразу.
       queueNewsTranslation(state.newsList);
+
+      // Если страница открыта с ?diag=1 — сразу печатаем сводку модели.
+      diagLog('load');
 
       const audioBtn = document.getElementById('audioBtn');
       audioBtn.addEventListener('click', () => {
@@ -2846,6 +3115,12 @@
       // Автозагрузка свежих новостей при открытии страницы.
       // Кнопка «Загрузить новости онлайн» остаётся для ручного обновления.
       fetchLiveNews();
+
+      // Фоновое обновление раз в NEWS_REFRESH_MS — только когда вкладка видима,
+      // чтобы не тратить запросы и не будить пользователя впустую.
+      setInterval(() => {
+        if (document.visibilityState === 'visible') fetchLiveNews({ silent: true });
+      }, NEWS_REFRESH_MS);
 
       const toggleCustomBtn = document.getElementById('analyzerBtn');
       toggleCustomBtn.addEventListener('click', openAnalyzer);
