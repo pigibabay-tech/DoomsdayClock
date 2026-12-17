@@ -3878,7 +3878,8 @@
       const emptyEl = document.getElementById('historyEmpty');
       const all = sanitizeHistory(state.history || [], HISTORY_LIMIT);
       const list = all.slice(-HISTORY_CHART_POINTS);
-      const indexPoints = list.filter((s) => typeof s.index === 'number' && Number.isFinite(s.index));
+      const indexPoints = list.filter((s) => s.modelVersion === MODEL_VERSION &&
+        typeof s.index === 'number' && Number.isFinite(s.index));
 
       if (metaEl) {
         metaEl.textContent = t('history.meta', {

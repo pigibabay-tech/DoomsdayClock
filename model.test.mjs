@@ -1224,6 +1224,30 @@ test('renderHistoryChart: рисует точки и линию, обновля�
     return { display: empty.style.display };
   })()`));
   assert.equal(empty.display, 'flex');
+
+  const oldVersion = plain(fresh.evaluate(`(() => {
+    const calls = { arcs: 0 };
+    const ctx = {
+      setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {},
+      arc() { calls.arcs++; }, fill() {}, stroke() {}, fillText() {},
+      set strokeStyle(v) {}, set fillStyle(v) {}, set lineWidth(v) {}, set font(v) {},
+      set textAlign(v) {}, set textBaseline(v) {}, set lineJoin(v) {}
+    };
+    const canvas = { width: 1000, height: 180, clientWidth: 800, getContext: () => ctx };
+    const meta = { textContent: '' };
+    const empty = { style: { display: 'none' } };
+    document.getElementById = (id) => {
+      if (id === 'historyCanvas') return canvas;
+      if (id === 'historyMeta') return meta;
+      if (id === 'historyEmpty') return empty;
+      return null;
+    };
+    state.history = [${JSON.stringify(historySnapshot(t1, 80, { index: 50, modelVersion: 1 }))}];
+    renderHistoryChart();
+    return { display: empty.style.display, arcs: calls.arcs };
+  })()`));
+  assert.equal(oldVersion.display, 'flex');
+  assert.equal(oldVersion.arcs, 0);
 });
 
 test('i18n: ключи истории есть во всех языках и наборы ключей совпадают', () => {
