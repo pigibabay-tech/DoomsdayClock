@@ -13,6 +13,12 @@ import {
 import { refreshSharedHistory, buildSharedHistoryPayload } from './shared-history-service.mjs';
 import { parseRss2JsonPayload, parseRedditPayload, fetchServerFeedEvents } from './server-feeds.mjs';
 import { createBlobsHistoryAdapter, runScheduledSharedHistory, SHARED_BLOBS_KEY } from './shared-history-netlify.mjs';
+import {
+  EVENT_RECORD_SCHEMA_VERSION,
+  normalizeEventRecord,
+  applyEventRecord,
+  buildEventRecords
+} from './event-layer.mjs';
 
 const requireFromHere = createRequire(import.meta.url);
 
@@ -554,6 +560,152 @@ test('ИИ-контракт: aiScore/aiCategory задают direction/severity/
   assert.ok(negative.severity > 0.9 && negative.severity <= 1);
   assert.equal(negative.category, 'conflict');
   assert.equal(positive.confidence, null, 'неизвестная уверенность остаётся null, не 0');
+});
+
+test('event-layer: запись события, источники, обновления и сохранение статуса без новостей', () => {
+  const base = normalizeEventRecord({
+    id: 'evt-layer-1',
+    title: 'Испытание ядерной ракеты',
+    summary: '',
+    date: '2026-12-10',
+    availableAt: '2026-12-10T12:00:00Z',
+    sourceKey: 'feed.label.un',
+    source: 'UN News',
+    severity: 0.7,
+    confidence: 0.8,
+    clusterId: 'crisis-layer-1'
+  });
+  assert.equal(base.schemaVersion, EVENT_RECORD_SCHEMA_VERSION);
+  assert.equal(base.id, 'evt-layer-1');
+  assert.equal(base.firstSeen, '2026-12-10T12:00:00.000Z');
+  assert.equal(base.magnitude, 0.7);
+  assert.equal(base.reliability, 0.8);
+  assert.equal(base.status, 'active');
+  assert.equal(base.direction, 1);
+  assert.equal(base.sources.length, 1);
+  assert.equal(base.updates.length, 1);
+
+  const more = applyEventRecord(base, {
+    id: 'evt-layer-2',
+    title: 'Испытание ядерной ракеты',
+    summary: '',
+    date: '2026-12-11',
+    availableAt: '2026-12-11T12:00:00Z',
+    sourceKey: 'feed.label.bbc',
+    source: 'BBC World',
+    severity: 0.9,
+    confidence: 0.6
+  });
+  assert.equal(more.updates.length, 2);
+  assert.equal(more.sources.length, 2);
+  assert.equal(more.magnitude, 0.9);
+  assert.equal(more.firstSeen, '2026-12-10T12:00:00.000Z');
+  assert.equal(more.lastSeen, '2026-12-11T12:00:00.000Z');
+
+  const later = normalizeEventRecord(more);
+  assert.equal(later.status, 'active', 'тишина/отсутствие новых сообщений не закрывает событие');
+  assert.equal(later.lastSeen, more.lastSeen);
+  assert.equal(later.direction, 1);
+});
+
+test('event-layer: группировка источников, порядок не влияет, явное закрытие resolves', () => {
+  const items = [
+    { id: 'el-a', eventKey: 'evt-layer-9', title: 'Испытание ядерной ракеты', summary: '',
+      date: '2026-12-10', availableAt: '2026-12-10T12:00:00Z', sourceKey: 'feed.label.un', source: 'UN News',
+      severity: 0.6, direction: 1, aiScore: 4, aiCategory: 'conflict' },
+    { id: 'el-b', eventKey: 'evt-layer-9', title: 'Сообщение об испытании', summary: '',
+      date: '2026-12-10', availableAt: '2026-12-10T13:00:00Z', sourceKey: 'feed.label.bbc', source: 'BBC World',
+      severity: 0.8, direction: 1, aiScore: 4, aiCategory: 'conflict' },
+    { id: 'el-c', eventKey: 'evt-layer-9', title: 'Ещё одна лента', summary: '',
+      date: '2026-12-10', availableAt: '2026-12-10T14:00:00Z', sourceKey: 'feed.label.reddit', source: 'Reddit',
+      severity: 0.5, direction: 1, aiScore: 4, aiCategory: 'conflict' }
+  ];
+  const records = plain(buildEventRecords(items, '2026-12-12T12:00:00Z'));
+  const reversed = plain(buildEventRecords(items.slice().reverse(), '2026-12-12T12:00:00Z'));
+  assert.equal(records.length, 1);
+  assert.equal(records[0].id, 'eventKey:evt-layer-9');
+  assert.equal(records[0].updates.length, 3);
+  assert.equal(records[0].sources.length, 3);
+  assert.equal(records[0].status, 'active');
+  assert.deepEqual(reversed, records, 'порядок входа не влияет на записи');
+
+  const monthLater = plain(buildEventRecords(items, '2027-01-15T12:00:00Z'));
+  assert.equal(monthLater[0].status, 'active');
+  assert.equal(monthLater[0].lastSeen, records[0].lastSeen);
+  assert.equal(monthLater[0].updates.length, 3);
+
+  const escalation = {
+    id: 'el-target', clusterId: 'layer-crisis-42', title: 'Испытание ядерной ракеты', summary: '',
+    date: '2026-12-10', availableAt: '2026-12-10T12:00:00Z', direction: 1, severity: 0.8,
+    aiScore: 4, aiCategory: 'conflict'
+  };
+  const resolver = {
+    id: 'el-resolver', clusterId: 'el-resolver', title: 'Подписание мирного договора', summary: '',
+    date: '2026-12-11', availableAt: '2026-12-11T12:00:00Z', direction: -1, severity: 0.7,
+    aiScore: -4, aiCategory: 'conflict', resolves: 'layer-crisis-42'
+  };
+  const closed = plain(buildEventRecords([resolver, escalation], '2026-12-12T12:00:00Z'));
+  const target = closed.find((r) => r.id === 'cluster:layer-crisis-42');
+  const act = closed.find((r) => r.id === 'cluster:el-resolver');
+  assert.equal(target.status, 'resolved');
+  assert.equal(target.resolvedBy, 'el-resolver');
+  assert.equal(act.status, 'active');
+  assert.equal(act.direction, -1);
+});
+
+test('resolves: разрядка явно закрывает указанный кризис, а не только вычитается из среднего', () => {
+  const escalation = crisisEvent({
+    id: 'evt-42', clusterId: 'crisis-42', eventKey: 'evt-42', version: 1,
+    direction: 1, severity: 0.8, aiScore: 4, aiCategory: 'conflict',
+    date: '2026-12-10', availableAt: '2026-12-10T12:00:00Z'
+  });
+  const resolver = crisisEvent({
+    id: 'deesc-42', title: 'Подписание мирного договора и отвод войск',
+    clusterId: 'deesc-42', version: 1, direction: -1, severity: 0.9,
+    aiScore: -4, aiCategory: 'conflict', resolves: '  crisis-42  ',
+    date: '2026-12-11', availableAt: '2026-12-11T12:00:00Z'
+  });
+  const asOf = '2026-12-12T12:00:00Z';
+
+  assert.deepEqual(plain(model.normalizeEvent(resolver).resolves), ['crisis-42']);
+  assert.deepEqual(plain(model.normalizeEvent({ ...resolver, resolves: ['a', ' a ', '', null] }).resolves), ['a']);
+
+  const states = model.buildCrisisStates([escalation, resolver], asOf);
+  const target = states.find((s) => s.id === 'cluster:crisis-42');
+  const act = states.find((s) => s.id === 'cluster:deesc-42');
+  assert.equal(target.status, 'resolved');
+  assert.equal(target.resolvedBy, 'deesc-42');
+  assert.equal(target.resolvedAt, '2026-12-11T12:00:00.000Z');
+  assert.equal(act.status, 'active');
+  assert.equal(act.direction, -1);
+
+  const closed = model.computeClock([escalation, resolver], 85, asOf);
+  const open = model.computeClock([
+    escalation,
+    { ...resolver, resolves: [] }
+  ], 85, asOf);
+  assert.equal(closed.items[0].excluded, true);
+  assert.equal(closed.items[0].crisisStatus, 'resolved');
+  assert.equal(closed.items[1].excluded, false);
+  assert.equal(closed.crisisStates.find((s) => s.id === 'cluster:crisis-42').status, 'resolved');
+  assert.ok(closed.seconds > open.seconds, 'закрытый кризис не тянет к полуночи');
+});
+
+test('resolves: старая разрядка не закрывает более новую эскалацию', () => {
+  const oldResolver = crisisEvent({
+    id: 'old-deesc', clusterId: 'old-deesc', direction: -1, severity: 0.6,
+    aiScore: -3, aiCategory: 'conflict', resolves: 'crisis-42',
+    date: '2026-12-09', availableAt: '2026-12-09T12:00:00Z'
+  });
+  const newer = crisisEvent({
+    id: 'evt-42', clusterId: 'crisis-42', eventKey: 'evt-42', version: 2,
+    direction: 1, severity: 0.9, aiScore: 4, aiCategory: 'conflict',
+    date: '2026-12-11', availableAt: '2026-12-11T12:00:00Z'
+  });
+  const states = model.buildCrisisStates([oldResolver, newer], '2026-12-12T12:00:00Z');
+  const target = states.find((s) => s.id === 'cluster:crisis-42');
+  assert.equal(target.status, 'active');
+  assert.equal(target.resolvedBy, null);
 });
 
 test('eventKey: общий eventKey склеивает пересказы в один кластер', () => {

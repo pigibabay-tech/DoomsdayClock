@@ -560,6 +560,13 @@
       const eventKeyRaw = item.eventKey !== undefined && item.eventKey !== null
         ? String(item.eventKey).trim() : '';
       const eventKey = eventKeyRaw || null;
+      const resolves = [];
+      const rawResolves = Array.isArray(item.resolves) ? item.resolves : [item.resolves];
+      rawResolves.forEach((value) => {
+        if (value === undefined || value === null) return;
+        const target = String(value).trim();
+        if (target && resolves.indexOf(target) === -1) resolves.push(target);
+      });
 
       const versionRaw = Number(item.version);
       const version = Number.isInteger(versionRaw) && versionRaw > 0
@@ -594,6 +601,7 @@
         halfLifeDays: halfLifeDays,
         clusterId: clusterId,
         eventKey: eventKey,
+        resolves: resolves,
         version: version,
         status: status,
         date: legacyDate
@@ -635,7 +643,12 @@
         // Будущие даты не должны влиять на состояние на момент asOf.
         const evTimeMs = eventTimestampMs(ev);
         if (evTimeMs !== null && evTimeMs > asOfMs) return;
-        entries.push({ ev: ev, index: index, keys: newsClusterKeys(ev) });
+        entries.push({
+          ev: ev,
+          index: index,
+          keys: newsClusterKeys(ev),
+          identityKeys: newsIdentityKeys(ev)
+        });
       });
 
       // Кластеры по всем ключам идентичности (id, clusterId, URL, длинный
@@ -670,8 +683,61 @@
         groups.get(root).push(entry);
       });
 
+      // Явное закрытие кризиса: событие с direction < 0 (разрядка) или
+      // status: 'resolved' и полем resolves: 'cluster-id' / 'event-key' / 'id'
+      // закрывает указанную группу. Более поздняя эскалация цели не даёт
+      // старой разрядке закрыть её; сам акт разрядки остаётся отрицательным
+      // вкладом, а цель исключается как resolved.
+      const targetExact = new Map();
+      const targetRaw = new Map();
+      entries.forEach((entry, idx) => {
+        const root = findRoot(idx);
+        const allKeys = entry.identityKeys.concat(entry.keys);
+        allKeys.forEach((key) => {
+          if (!targetExact.has(key)) targetExact.set(key, root);
+          const sep = key.indexOf(':');
+          if (sep > 0) {
+            const raw = key.slice(sep + 1);
+            if (raw && !targetRaw.has(raw)) targetRaw.set(raw, root);
+          }
+        });
+        [entry.ev.id, entry.ev.eventKey, entry.ev.clusterId].forEach((raw) => {
+          if (raw && !targetRaw.has(String(raw))) targetRaw.set(String(raw), root);
+        });
+      });
+
+      const resolvedByRoot = new Map();
+      entries.forEach((entry, idx) => {
+        const ev = entry.ev;
+        if (!Array.isArray(ev.resolves) || ev.resolves.length === 0) return;
+        if (!(ev.status === 'resolved' || ev.direction < 0)) return;
+        const resolverRoot = findRoot(idx);
+        const resolverMs = eventTimestampMs(ev);
+        const resolverBy = ev.id || ev.eventKey || ev.url || ev.title || 'unknown';
+        ev.resolves.forEach((target) => {
+          let root = targetExact.get(target);
+          if (root === undefined) root = targetRaw.get(target);
+          if (root === undefined || root === resolverRoot) return;
+          const targetEntries = groups.get(root) || [];
+          const targetTimes = targetEntries
+            .map((e) => eventTimestampMs(e.ev))
+            .filter((ms) => ms !== null);
+          const targetLast = targetTimes.length ? Math.max.apply(null, targetTimes) : null;
+          if (resolverMs !== null && targetLast !== null && resolverMs < targetLast) return;
+          const prev = resolvedByRoot.get(root);
+          if (!prev || (resolverMs === null ? -Infinity : resolverMs) >=
+              (prev.ms === null ? -Infinity : prev.ms)) {
+            resolvedByRoot.set(root, {
+              ms: resolverMs,
+              by: resolverBy,
+              resolverIndex: entry.index
+            });
+          }
+        });
+      });
+
       const states = [];
-      groups.forEach((groupEntries) => {
+      groups.forEach((groupEntries, root) => {
         const evs = groupEntries.map((e) => e.ev);
         const indices = groupEntries.map((e) => e.index).sort((a, b) => a - b);
         const allKeys = [];
@@ -698,8 +764,13 @@
         let status;
         let direction = null;
         let severity = null;
+        const resolvedInfo = resolvedByRoot.get(root) || null;
 
-        if (statuses.has('resolved') && statuses.has('active')) {
+        if (resolvedInfo) {
+          status = 'resolved';
+          direction = 0;
+          severity = 0;
+        } else if (statuses.has('resolved') && statuses.has('active')) {
           status = 'conflict';
         } else if (statuses.has('resolved')) {
           status = 'resolved';
@@ -719,6 +790,9 @@
           status: status,
           resolved: status === 'resolved',
           stale: status === 'stale',
+          resolvedBy: resolvedInfo ? resolvedInfo.by : null,
+          resolvedAt: resolvedInfo && resolvedInfo.ms !== null
+            ? new Date(resolvedInfo.ms).toISOString() : null,
           version: maxVersion,
           direction: direction,
           severity: severity,

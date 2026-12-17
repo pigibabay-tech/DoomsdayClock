@@ -186,6 +186,7 @@ DEFCON 5. Все пять уровней достижимы на 0…100.
 | `halfLifeDays` | положительное число или `NEWS_HALF_LIFE_DAYS` (14) |
 | `clusterId` / `version` | id кластера (trim) или `null`; версия — целое > 0, иначе `1` |
 | `eventKey` | необязательный ключ события от ИИ/сервера (trim) или `null`; входит в ключи дедупликации наравне с id/URL/заголовком |
+| `resolves` | необязательный список целей (`clusterId`/`eventKey`/`id`), которые закрывает разрядка (`direction<0`) или `status='resolved'`; нормализуется в уникальный массив строк |
 | `status` | `active` (по умолчанию) или `resolved` (явное завершение; `resolved:true` тоже понимается) |
 
 Явные `direction`/`severity` из входа сохраняются (если валидны), иначе считаются
@@ -224,6 +225,10 @@ DEFCON 5. Все пять уровней достижимы на 0…100.
   факта в той же версии не удваивает вклад (`direction`/`severity` те же,
   `eventCount` растёт).
 - `status='resolved'` у последней версии → `resolved` (`direction=0`, `severity=0`).
+- Явное закрытие: событие с `direction<0` или `status='resolved'` и полем
+  `resolves` закрывает указанную группу (`resolvedBy`, `resolvedAt`). Более
+  поздняя эскалация цели не даёт старой разрядке её закрыть. Сама разрядка
+  остаётся отдельным отрицательным вкладом в индексе, а цель исключается.
 - Конфликт последней версии: разные `direction` или одновременно `active` и
   `resolved` → `status='conflict'`, `direction=null`, `severity=null`.
 - Давность: без новых событий кризис не закрывается; если `ageDays >=
@@ -245,6 +250,23 @@ DEFCON 5. Все пять уровней достижимы на 0…100.
 - `result.crisisStates` возвращается для диагностики; `buildDiagnostics`
   включает `crisisStatus`/`excluded` по каждой новости и `crisisStates` в
   `result`.
+
+## Слой событий (event-layer.mjs)
+
+Хранимая запись события (JSON, схема v1):
+`{ schemaVersion, id, firstSeen, lastSeen, sources[{key,name}], magnitude,
+reliability, status, direction, category, updates[], resolvedBy, resolvedAt }`.
+
+- `normalizeEventRecord(input)` — принимает запись или одиночное событие и
+  приводит к схеме; `updates` сортируются и дедуплицируются, `sources`
+  уникальны, `magnitude` — пик 0…1, `reliability` — последняя известная или
+  `null`, `status` — `active`/`resolved`/`stale`/`conflict`.
+- `applyEventRecord(record, item)` — добавляет наблюдение/обновление, не
+  мутируя вход; отсутствие новых сообщений не переводит запись в `resolved`.
+- `buildEventRecords(items, asOf)` — детерминированная (не зависит от порядка)
+  группировка событий по id/clusterId/eventKey/URL/заголовку в записи; будущие
+  события исключаются; `resolves` закрывает цель, если она не новее закрывающего
+  события. Отсутствие новостей оставляет запись `active` и не «улучшает» её.
 
 ## История показаний
 
@@ -414,9 +436,11 @@ node calibration.mjs
 - `server-feeds` + `shared-history-netlify` + Netlify wrapper: парсеры
   RSS/Reddit, fallback источников, Blobs-адаптер, плановый прогон снимка и
   клиентское чтение общей истории с fallback;
-- `eventKey` в дедупликации (пересказы с общим ключом) и ИИ-контракт
-  `aiScore/aiCategory` → direction/severity/category, confidence null при
-  неизвестности (тесты 61/61);
+- `eventKey` в дедупликации (пересказы с общим ключом), `resolves` (явное
+  закрытие кризиса разрядкой) и ИИ-контракт `aiScore/aiCategory` →
+  direction/severity/category, confidence null при неизвестности;
+- `event-layer.mjs`: хранимые записи событий, источники, обновления, отсутствие
+  новостей не закрывает событие (тесты 65/65);
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
   20/20 синтетика и 30/30 исторические направления, нейтральные не дают индекса,
   вложенные слова угрозы внутри фразы разрядки поглощаются;
@@ -459,6 +483,7 @@ shared-history-service.mjs оркестрация снимка: refreshSharedHis
                 load/save/fetchItems) и buildSharedHistoryPayload
 server-feeds.mjs серверные парсеры лент (rss2json/Reddit) и fetchServerFeedEvents
 shared-history-netlify.mjs адаптер Netlify Blobs (get/set) и runScheduledSharedHistory
+event-layer.mjs  слой хранимых событий: normalizeEventRecord, applyEventRecord, buildEventRecords
 netlify/functions/history-snapshot.mjs Netlify Scheduled Function (раз в 30 мин, пишет снимок)
 netlify/functions/history.mjs публичный read-only GET общей истории (CORS, кэш 60с)
 package.json    зависимости/скрипты для Netlify Function (@netlify/blobs); не сборка
