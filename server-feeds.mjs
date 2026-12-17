@@ -1,14 +1,9 @@
-import path from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import model from './model.js';
 
 // Серверный сбор лент для общей истории (S1+): чистые парсеры RSS-ответов
 // rss2json и Reddit + оркестрация fetch с инъекцией для тестов. События
 // нормализуются через model.normalizeEvent (схема v1, precision/availableAt).
-
-const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const requireFromHere = createRequire(import.meta.url);
-const model = requireFromHere(path.join(ROOT, 'model.js'));
+// Статический import model.js — чтобы модель попала в Netlify-бандл функции.
 
 export const SERVER_RSS_ENDPOINTS = [
   {

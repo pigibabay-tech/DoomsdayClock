@@ -3,6 +3,7 @@
  * Расписание: раз в 30 минут; хранилище — Netlify Blobs store 'doomsday-history'.
  * Клиент только читает публичный JSON; запись от клиентов не принимается.
  */
+import { getStore } from '@netlify/blobs';
 import { runScheduledSharedHistory, SHARED_BLOBS_STORE } from '../../shared-history-netlify.mjs';
 
 export const config = {
@@ -10,7 +11,6 @@ export const config = {
 };
 
 export default async function handler() {
-  const { getStore } = await import('@netlify/blobs');
   const store = getStore(SHARED_BLOBS_STORE);
   const result = await runScheduledSharedHistory({ store });
   return new Response(JSON.stringify({

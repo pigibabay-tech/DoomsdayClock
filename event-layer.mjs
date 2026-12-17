@@ -1,15 +1,10 @@
-import path from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import model from './model.js';
 
 // Слой событий (P1): запись события {id, firstSeen, lastSeen, sources[],
 // magnitude, reliability, status, direction, category, updates[]}.
 // Запись обновляется приходящими наблюдениями и хранится как JSON; отсутствие
 // новых сообщений не переводит её в resolved и не улучшает состояние.
-
-const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const requireFromHere = createRequire(import.meta.url);
-const model = requireFromHere(path.join(ROOT, 'model.js'));
+// Статический import model.js — совместимость с бандлером Netlify.
 
 export const EVENT_RECORD_SCHEMA_VERSION = 1;
 

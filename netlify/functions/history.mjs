@@ -2,11 +2,11 @@
  * Запись сюда не принимается; снимки пишет Scheduled Function history-snapshot.
  * Ответ: { schemaVersion, modelVersion, updatedAt, snapshots }.
  */
+import { getStore } from '@netlify/blobs';
 import { createBlobsHistoryAdapter, SHARED_BLOBS_STORE } from '../../shared-history-netlify.mjs';
 import { buildSharedHistoryPayload } from '../../shared-history-service.mjs';
 
 export default async function handler() {
-  const { getStore } = await import('@netlify/blobs');
   const store = getStore(SHARED_BLOBS_STORE);
   const adapter = createBlobsHistoryAdapter(store);
   const history = await adapter.load();

@@ -1,13 +1,9 @@
-import path from 'node:path';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import model from './model.js';
 
 // Слой общей истории (S1+): чистые функции контракта для серверного снимка
 // и слияния локальной/общей истории. Сеть, Blobs и деплой — отдельно.
-
-const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const requireFromHere = createRequire(import.meta.url);
-const model = requireFromHere(path.join(ROOT, 'model.js'));
+// Статический import model.js нужен, чтобы Netlify-бандлер включил модель в
+// функцию (динамический require(path.join(...)) в прод-бандле не находится).
 
 export const SHARED_HISTORY_SCHEMA_VERSION = 1;
 export const SHARED_HISTORY_LIMIT = 200;
