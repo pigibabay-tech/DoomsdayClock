@@ -1,0 +1,14 @@
+{
+  "name": "doomsday-clock",
+  "version": "1.4.1",
+  "private": true,
+  "description": "DoomsdayClock — статический монитор угроз; пакет нужен только для Netlify Scheduled Function общей истории",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test model.test.mjs",
+    "calibrate": "node calibration.mjs"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.13"
+  }
+}

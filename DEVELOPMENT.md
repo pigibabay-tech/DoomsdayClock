@@ -344,9 +344,18 @@ node calibration.mjs --json    # то же в JSON
   JSON-payload `{schemaVersion, modelVersion, updatedAt, snapshots}`),
   `runScheduledSharedHistory({ store, fetchImpl, now })` — плановый снимок в Blobs.
 
-Осталось для S1+: тонкая Netlify Scheduled Function обёртка (импорт
-`@netlify/blobs`), клиентское чтение общей истории с локальным fallback,
-`SHARED_HISTORY_URL` и деплой (по отдельному «да»).
+- `netlify/functions/history-snapshot.mjs` + `package.json`: Scheduled Function
+  (`*/30 * * * *`, store `doomsday-history`, `@netlify/blobs`); обёртка не
+  импортируется тестами (пакет не установлен локально), логика покрыта через
+  `shared-history-netlify.mjs`.
+- Клиент (`index.html`): `SHARED_HISTORY_URL` (пустой до деплоя), только чтение
+  `fetchSharedHistory(url)`, `viewHistoryList()` (локальная + общая история
+  текущей `MODEL_VERSION`), `refreshSharedHistoryView()`; при ошибке сети/URL
+  молча остаётся локальная история; график и тренд используют объединённый вид.
+
+Осталось для S1+: задеплоить Scheduled Function/Blobs, заполнить
+`SHARED_HISTORY_URL`, проверить общую историю в проде (деплой — только по
+отдельному «да»).
 
 ## Проверка модели
 
@@ -398,8 +407,9 @@ node calibration.mjs
 - `shared-history`/`shared-history-service`: снимок для всех (schema/modelVersion,
   index/status/crisisCounts), слияние локальной и общей истории, цикл
   load→fetch→build→save с инъекцией зависимостей;
-- `server-feeds` + `shared-history-netlify`: парсеры RSS/Reddit, fallback
-  источников, Blobs-адаптер и плановый прогон снимка (тесты 58/58);
+- `server-feeds` + `shared-history-netlify` + Netlify wrapper: парсеры
+  RSS/Reddit, fallback источников, Blobs-адаптер, плановый прогон снимка и
+  клиентское чтение общей истории с fallback (тесты 59/59);
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
   20/20 синтетика и 30/30 исторические направления, нейтральные не дают индекса,
   вложенные слова угрозы внутри фразы разрядки поглощаются;
@@ -442,6 +452,8 @@ shared-history-service.mjs оркестрация снимка: refreshSharedHis
                 load/save/fetchItems) и buildSharedHistoryPayload
 server-feeds.mjs серверные парсеры лент (rss2json/Reddit) и fetchServerFeedEvents
 shared-history-netlify.mjs адаптер Netlify Blobs (get/set) и runScheduledSharedHistory
+netlify/functions/history-snapshot.mjs Netlify Scheduled Function (раз в 30 мин)
+package.json    зависимости/скрипты для Netlify Function (@netlify/blobs); не сборка
 model-harness.mjs Node-харнес: загружает model.js и inline-скрипт в vm-контекст
 model.test.mjs  Node-тесты расчётной модели (без браузера и сети)
 calibration.mjs прогон калибровки направлений v0

@@ -1130,6 +1130,10 @@
     const AI_TIMEOUT_MS = 25000;     // через сколько считать посредник недоступным
     const AI_CATEGORIES = ['nuclear', 'conflict', 'climate', 'technology', 'biology'];
 
+    // Общая история (S1+): после деплоя Netlify Function сюда вписывается URL
+    // публичного read-only endpoint. Пусто — используется только локальная история.
+    const SHARED_HISTORY_URL = '';
+
     // Посредник настроен? Пока в адресе стоит заглушка — ИИ считаем выключенным.
     function aiConfigured() {
       return AI_PROXY_URL.indexOf('REPLACE-WITH-YOUR-SITE') === -1;
@@ -2001,6 +2005,7 @@
       // История показаний (последние снимки) и признак активного сценария:
       // вымышленные сценарии не должны попадать в реальную историю.
       history: loadHistory(),
+      sharedHistory: [],
       activeScenario: null,
       // ИИ-слой: включён по умолчанию, но пока посредник не настроен —
       // считается выключенным (см. aiConfigured).
@@ -2619,6 +2624,38 @@
 
     // Подхватывает историю, которую обновила другая вкладка того же браузера
     // (событие storage приходит только в остальные вкладки).
+    // Общая история (если SHARED_HISTORY_URL настроен): только чтение, при
+    // недоступности/ошибке молча остаёмся на локальной истории.
+    async function fetchSharedHistory(url) {
+      const target = url === undefined ? SHARED_HISTORY_URL : url;
+      if (!target) return null;
+      try {
+        const resp = await fetch(target, { cache: 'no-store' });
+        if (!resp || !resp.ok) return null;
+        const data = await resp.json();
+        const raw = data && Array.isArray(data.snapshots) ? data.snapshots : data;
+        return sanitizeHistory(raw, HISTORY_LIMIT)
+          .filter((s) => s.modelVersion === MODEL_VERSION);
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function viewHistoryList() {
+      const local = sanitizeHistory(state.history || [], HISTORY_LIMIT);
+      const shared = sanitizeHistory(state.sharedHistory || [], HISTORY_LIMIT);
+      const merged = local.concat(shared).filter((s) => s.modelVersion === MODEL_VERSION);
+      return sanitizeHistory(merged, HISTORY_LIMIT);
+    }
+
+    async function refreshSharedHistoryView() {
+      const shared = await fetchSharedHistory();
+      if (!shared || shared.length === 0) return false;
+      state.sharedHistory = shared;
+      renderHistoryChart();
+      return true;
+    }
+
     function syncHistoryFromStorage() {
       const next = loadHistory();
       const changed = JSON.stringify(next) !== JSON.stringify(state.history || []);
@@ -2778,7 +2815,7 @@
       const canvas = document.getElementById('historyCanvas');
       const metaEl = document.getElementById('historyMeta');
       const emptyEl = document.getElementById('historyEmpty');
-      const all = sanitizeHistory(state.history || [], HISTORY_LIMIT);
+      const all = viewHistoryList();
       const list = all.slice(-HISTORY_CHART_POINTS);
       const indexPoints = list.filter((s) => s.modelVersion === MODEL_VERSION &&
         typeof s.index === 'number' && Number.isFinite(s.index));
@@ -2932,7 +2969,8 @@
       if (assessEl && state.assessment) {
         const a = state.assessment;
         if (a.status === 'ok' && a.index !== null) {
-          const trend = computeThreatTrend(state.history || []);
+          // Для тренда берём объединённую локальную+общую историю текущей версии.
+          const trend = computeThreatTrend(viewHistoryList());
           const trendKey = trend.status !== 'ok' ? 'assessment.trendNew'
             : (trend.direction > 0 ? 'assessment.trendUp'
               : (trend.direction < 0 ? 'assessment.trendDown' : 'assessment.trendFlat'));
@@ -3719,6 +3757,9 @@
 
       // Если страница открыта с ?diag=1 — сразу печатаем сводку модели.
       diagLog('load');
+
+      // Общая история (если URL настроен) подтягивается в фоне и не блокирует UI.
+      if (SHARED_HISTORY_URL) refreshSharedHistoryView();
 
       const audioBtn = document.getElementById('audioBtn');
       audioBtn.addEventListener('click', () => {

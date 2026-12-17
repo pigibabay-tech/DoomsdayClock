@@ -357,6 +357,35 @@ test('shared-history-netlify: адаптер Blobs и плановый прог�
   assert.ok(payload.snapshots[0].index > 50);
 });
 
+test('client shared history: чтение общей истории и fallback на локальную', async () => {
+  const fresh = loadModel();
+  const tLocal = '2026-12-18T10:00:00.000Z';
+  const tShared = '2026-12-19T10:00:00.000Z';
+  const out = plain(await fresh.evaluate(`(async () => {
+    const localSnap = ${JSON.stringify(historySnapshot(tLocal, 80, { index: 50, modelVersion: 2 }))};
+    const sharedSnap = ${JSON.stringify(historySnapshot(tShared, 76, { index: 60, modelVersion: 2 }))};
+    state.history = [localSnap];
+    state.sharedHistory = [];
+    fetch = async () => ({ ok: true, json: async () => ({ schemaVersion: 1, modelVersion: 2, snapshots: [sharedSnap] }) });
+    const loaded = await fetchSharedHistory('https://example.test/history');
+    state.sharedHistory = loaded;
+    const merged = viewHistoryList();
+    const ok = await refreshSharedHistoryView();
+    fetch = async () => { throw new Error('offline'); };
+    const failed = await fetchSharedHistory('https://example.test/history');
+    state.sharedHistory = [];
+    const localOnly = viewHistoryList();
+    return {
+      loadedLen: loaded.length, mergedAsOf: merged.map((s) => s.asOf),
+      ok, failed, localOnlyLen: localOnly.length
+    };
+  })()`));
+  assert.equal(out.loadedLen, 1);
+  assert.equal(out.mergedAsOf.length, 2);
+  assert.equal(out.mergedAsOf[1], tShared);
+  assert.equal(out.localOnlyLen, 1);
+});
+
 test('calibration/bulletin-reference.json: 28 справочных точек, структура и последняя 85с', () => {
   const ref = JSON.parse(fs.readFileSync(path.join(ROOT, 'calibration', 'bulletin-reference.json'), 'utf8'));
   assert.equal(ref.kind, 'bulletin-reference-only');
