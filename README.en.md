@@ -18,6 +18,8 @@ an installable PWA with an offline mode.
 - News scoring by a language model; a keyword dictionary as a fallback.
 - Interface and news in Russian, English and Chinese.
 - A "Text analyzer" for checking a single phrase against the model.
+- Reading history and a mini-chart of changes (stored separately in each user's
+  browser and not synced across devices).
 - A scenario simulator.
 - PWA installation, offline mode.
 
@@ -35,6 +37,10 @@ calculation still work.
 - **Threat level** — from `DEFCON 1` (collapse) to `DEFCON 5` (stable).
 - **Five threat vectors** — bars per category; each one shows how many seconds it
   moved the hand.
+- **Reading history** — a mini-chart: each point is a saved reading, the latest one
+  is highlighted in red. The history is stored only in this browser (each device
+  has its own), is not synced across devices and is cleared with site data.
+  Fictional scenarios are not added to the history.
 - **News list** — the events currently taken into account.
 
 ### Interface language
@@ -60,8 +66,8 @@ depend on the language: the analysis always runs on the original text.
 ### Controls
 
 - **🔄 Load news online** — refreshes the feed manually (all sources at once,
-  duplicates by headline filtered out). On page load the news is fetched
-  automatically and then refreshed every 5 minutes while the tab is open.
+  repeats of the same story are not counted twice). On page load the news is
+  fetched automatically and then refreshed every 5 minutes while the tab is open.
 - **🤖 AI: on / off** — turns scoring of the news by the language model on and off.
   When AI is off or unavailable, the dictionary runs, and the app says so under the
   dial.

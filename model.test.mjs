@@ -1,0 +1,1156 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+// Node-харнес для Sprint 0: вытаскивает inline-скрипт из index.html в изолированный
+// vm-контекст с минимальными заглушками браузера. Тесты проверяют расчётную модель
+// независимо от DOM; сеть и таймеры интерфейса в тестах не запускаются.
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const HTML_PATH = path.join(ROOT, 'index.html');
+const AS_OF = '2026-12-20T12:00:00.000Z';
+
+function createStorage() {
+  const map = new Map();
+  return {
+    getItem: (key) => (map.has(key) ? map.get(key) : null),
+    setItem: (key, value) => { map.set(String(key), String(value)); },
+    removeItem: (key) => { map.delete(key); },
+    clear: () => { map.clear(); }
+  };
+}
+
+function loadModel() {
+  const html = fs.readFileSync(HTML_PATH, 'utf8');
+  const scripts = Array.from(html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))
+    .map((m) => m[1]);
+  const source = scripts.find((s) => s.includes('function computeClock'));
+  assert.ok(source, 'в index.html должен быть inline-скрипт с computeClock');
+
+  const storage = createStorage();
+  const sandbox = {
+    console,
+    URL,
+    URLSearchParams,
+    setTimeout,
+    clearTimeout,
+    Blob: globalThis.Blob,
+    localStorage: storage,
+    navigator: { language: 'ru', languages: ['ru'] },
+    fetch: async () => {
+      throw new Error('network disabled in model tests');
+    }
+  };
+  sandbox.window = sandbox;
+  sandbox.window.location = { search: '', protocol: 'https:' };
+  sandbox.window.addEventListener = () => {};
+  sandbox.document = {
+    documentElement: {},
+    getElementById: () => null,
+    querySelectorAll: () => [],
+    querySelector: () => null
+  };
+
+  vm.createContext(sandbox);
+  vm.runInContext(source, sandbox, { filename: 'index.html#inline-script' });
+
+  const evaluate = (code) => vm.runInContext(code, sandbox);
+  return {
+    analyzeArticle: sandbox.analyzeArticle,
+    computeClock: sandbox.computeClock,
+    scenarioSeconds: sandbox.scenarioSeconds,
+    scenarioItems: sandbox.scenarioItems,
+    sourceWeight: sandbox.sourceWeight,
+    snapshotFromClockResult: sandbox.snapshotFromClockResult,
+    appendHistorySnapshot: sandbox.appendHistorySnapshot,
+    sanitizeHistory: sandbox.sanitizeHistory,
+    mergeNewsItems: sandbox.mergeNewsItems,
+    normalizeEvent: sandbox.normalizeEvent,
+    normalizeEvents: sandbox.normalizeEvents,
+    normalizeEventTime: sandbox.normalizeEventTime,
+    buildCrisisStates: sandbox.buildCrisisStates,
+    newsDateLabel: sandbox.newsDateLabel,
+    constants: evaluate(`({
+      BASE_SECONDS, ITEM_DELTA_CAP, ITEM_DELTA_SOFT, NEWS_HALF_LIFE_DAYS,
+      CLOCK_SOFTNESS, RANGE_TOWARD, RANGE_AWAY, CONFIDENCE_ITEMS,
+      SIGNIFICANT_DELTA, SOURCE_WEIGHT_DEFAULT
+    })`),
+    scenarioKeys: evaluate('Object.keys(SCENARIOS)'),
+    scenario: (key) => evaluate(`SCENARIOS[${JSON.stringify(key)}]`),
+    evaluate
+  };
+}
+
+const model = loadModel();
+const C = model.constants;
+
+function escalationItem(overrides = {}) {
+  return {
+    id: 'ev-test-1',
+    title: 'Испытание ядерной ракеты',
+    summary: '',
+    date: '2026-12-10',
+    sourceKey: 'feed.label.un',
+    ...overrides
+  };
+}
+
+function deepFreeze(value) {
+  if (value && typeof value === 'object') {
+    Object.freeze(value);
+    Object.values(value).forEach(deepFreeze);
+  }
+  return value;
+}
+
+function plain(value) {
+  return JSON.parse(JSON.stringify(value));
+}
+
+function historySnapshot(asOf, seconds, overrides = {}) {
+  return {
+    asOf: asOf,
+    seconds: seconds,
+    shift: 85 - seconds,
+    confidence: 0.25,
+    baseSeconds: 85,
+    significantCount: 1,
+    totalCount: 1,
+    ...overrides
+  };
+}
+
+function crisisEvent(overrides = {}) {
+  return {
+    id: 'crisis-ev-1',
+    title: 'Испытание ядерной ракеты',
+    summary: '',
+    date: '2026-12-10',
+    clusterId: 'crisis-1',
+    version: 1,
+    direction: 1,
+    severity: 0.5,
+    status: 'active',
+    availableAt: '2026-12-10T12:00:00Z',
+    ...overrides
+  };
+}
+
+function expectedScenarioSeconds(type, asOf) {
+  const scenario = model.scenario(type);
+  const items = model.scenarioItems(type);
+  const asOfMs = Date.parse(asOf);
+
+  const analyzed = items.map((item) => {
+    const contrib = model.analyzeArticle(item.title, item.summary);
+    const delta = Math.round(contrib.itemDeltaSec * model.sourceWeight(item) * 10) / 10;
+    let ageDays = null;
+    if (item.date) {
+      const time = Date.parse(item.date);
+      if (!Number.isNaN(time)) ageDays = Math.max(0, (asOfMs - time) / 86400000);
+    }
+    return { delta, ageDays };
+  });
+
+  const significant = analyzed.filter((a) => Math.abs(a.delta) >= C.SIGNIFICANT_DELTA);
+  const datedAges = significant.filter((a) => a.ageDays !== null).map((a) => a.ageDays);
+  const newestAge = datedAges.length ? Math.min(...datedAges) : 0;
+
+  let weightedSum = 0;
+  let significantWeight = 0;
+  significant.forEach((a) => {
+    const weight = a.ageDays === null
+      ? 1
+      : Math.pow(0.5, (a.ageDays - newestAge) / C.NEWS_HALF_LIFE_DAYS);
+    weightedSum += a.delta * weight;
+    significantWeight += weight;
+  });
+
+  const avgDelta = significantWeight > 0 ? weightedSum / significantWeight : 0;
+  const confidence = significantWeight / (significantWeight + C.CONFIDENCE_ITEMS);
+  const maxRange = avgDelta >= 0 ? C.RANGE_TOWARD : C.RANGE_AWAY;
+  const shift = Math.tanh(avgDelta / C.CLOCK_SOFTNESS) * maxRange * confidence;
+  const roundedShift = Math.round(shift * 10) / 10;
+  return Math.max(10, Math.min(600, Math.round(scenario.base - roundedShift)));
+}
+
+test('analyzeArticle: нейтральный текст не даёт вклада и категории', () => {
+  const result = model.analyzeArticle('В музее открылась выставка живописи', '');
+  assert.equal(result.category, null);
+  assert.equal(result.netScore, 0);
+  assert.equal(result.itemDeltaSec, 0);
+  assert.equal(result.keywords.length, 0);
+});
+
+test('analyzeArticle: детерминирован и не выходит за предел сжатия', () => {
+  const title = 'Массовые испытания ядерных ракет и рост боеготовности';
+  const summary = 'Объявлена высокая боевая готовность стратегических сил.';
+  const a = model.analyzeArticle(title, summary);
+  const b = model.analyzeArticle(title, summary);
+  assert.deepEqual(a, b);
+  assert.ok(a.itemDeltaSec > 0, 'эскалация должна быть положительной');
+  assert.ok(Math.abs(a.itemDeltaSec) <= C.ITEM_DELTA_CAP + 1e-9);
+  assert.ok(Number.isFinite(a.itemDeltaSec));
+  assert.equal(Math.round(a.itemDeltaSec * 10), a.itemDeltaSec * 10);
+});
+
+test('analyzeArticle: направление учитывает маркеры и отрицание', () => {
+  const stop = model.analyzeArticle('Отвод войск с фронта', '');
+  assert.ok(stop.itemDeltaSec < 0, 'отвод войск — разрядка');
+
+  const broken = model.analyzeArticle('Разрыв перемирия', '');
+  assert.ok(broken.itemDeltaSec > 0, 'разрыв перемирия — эскалация');
+
+  const negated = model.analyzeArticle('Война не прекращена', '');
+  assert.ok(negated.itemDeltaSec > 0, 'отрицание отменяет маркер остановки');
+
+  const stopped = model.analyzeArticle('Война прекращена', '');
+  assert.ok(stopped.itemDeltaSec < 0, 'остановка войны — разрядка');
+});
+
+test('computeClock: пустая лента не двигает часы', () => {
+  const result = model.computeClock([], 85, AS_OF);
+  assert.equal(result.shift, 0);
+  assert.equal(result.seconds, 85);
+  assert.equal(result.significantCount, 0);
+  assert.equal(result.confidence, 0);
+});
+
+test('computeClock: лента только из нейтральных новостей не двигает часы', () => {
+  const neutral = [
+    { id: 'n1', title: 'В музее открылась выставка живописи', date: '2026-12-20' },
+    { id: 'n2', title: 'Погода в выходные будет солнечной', date: '2026-12-19' }
+  ];
+  const result = model.computeClock(neutral, 85, AS_OF);
+  assert.equal(result.shift, 0);
+  assert.equal(result.seconds, 85);
+  assert.equal(result.significantCount, 0);
+});
+
+test('computeClock: нейтральная новость не меняет показания', () => {
+  const base = model.computeClock([escalationItem()], 85, AS_OF);
+  const neutralNewer = { id: 'n-new', title: 'Погода в выходные будет солнечной', date: '2026-12-19' };
+  const neutralOlder = { id: 'n-old', title: 'В музее открылась выставка живописи', date: '2026-12-01' };
+  const withNeutral = model.computeClock(
+    [escalationItem(), neutralNewer, neutralOlder],
+    85,
+    AS_OF
+  );
+
+  assert.equal(withNeutral.seconds, base.seconds);
+  assert.equal(withNeutral.shift, base.shift);
+  assert.equal(withNeutral.significantCount, base.significantCount);
+  assert.equal(withNeutral.confidence, base.confidence);
+  assert.deepEqual(withNeutral.vectorTotals, base.vectorTotals);
+});
+
+test('computeClock: дубль по id/url/clusterId/title не считается дважды', () => {
+  const single = model.computeClock([escalationItem()], 85, AS_OF);
+
+  const byId = model.computeClock(
+    [escalationItem(), escalationItem({ title: 'Ядерное испытание ракеты' })],
+    85,
+    AS_OF
+  );
+  assert.equal(byId.seconds, single.seconds);
+  assert.equal(byId.significantCount, single.significantCount);
+
+  const byUrl = model.computeClock(
+    [escalationItem({ link: 'https://example.test/news/item?utm_source=x' }),
+     escalationItem({ id: 'ev-test-2', title: 'Испытание ядерных ракет', link: 'https://example.test/news/item/' })],
+    85,
+    AS_OF
+  );
+  assert.equal(byUrl.seconds, single.seconds);
+  assert.equal(byUrl.significantCount, single.significantCount);
+
+  const byCluster = model.computeClock(
+    [escalationItem({ clusterId: 'cluster-1', link: 'https://example.test/a' }),
+     escalationItem({ id: 'ev-test-3', clusterId: 'cluster-1', title: 'Ядерная ракета прошла испытания', link: 'https://example.test/b' })],
+    85,
+    AS_OF
+  );
+  assert.equal(byCluster.seconds, single.seconds);
+  assert.equal(byCluster.significantCount, single.significantCount);
+
+  const byTitle = model.computeClock(
+    [escalationItem(), escalationItem({ id: 'ev-test-4', link: 'https://example.test/other' })],
+    85,
+    AS_OF
+  );
+  assert.equal(byTitle.seconds, single.seconds);
+  assert.equal(byTitle.significantCount, single.significantCount);
+
+  const byUrlVariants = model.computeClock(
+    [escalationItem({ link: 'http://www.example.test/news/item/?utm_source=x&b=2&a=1' }),
+     escalationItem({ id: 'ev-test-5', title: 'Испытание ядерных ракет', link: 'https://example.test/news/item?a=1&b=2' })],
+    85,
+    AS_OF
+  );
+  assert.equal(byUrlVariants.seconds, single.seconds);
+  assert.equal(byUrlVariants.significantCount, single.significantCount);
+});
+
+test('computeClock: одинаковые короткие заголовки не склеиваются по названию', () => {
+  const first = escalationItem({ id: 'short-1', title: 'Война', link: 'https://example.test/1' });
+  const second = escalationItem({ id: 'short-2', title: 'Война', link: 'https://example.test/2', date: '2026-12-10' });
+  const result = model.computeClock([first, second], 85, AS_OF);
+  assert.equal(result.significantCount, 2);
+  assert.equal(result.duplicateCount, 0);
+});
+
+test('computeClock: выбор представителя кластера не зависит от порядка ленты', () => {
+  const reddit = escalationItem({
+    id: 'reddit-1', clusterId: 'cluster-x', title: 'Испытание ядерной ракеты',
+    link: 'https://example.test/r', sourceKey: 'feed.label.reddit'
+  });
+  const bbc = escalationItem({
+    id: 'bbc-1', clusterId: 'cluster-x', title: 'Ядерные испытания ракеты',
+    link: 'https://example.test/b', sourceKey: 'feed.label.bbc'
+  });
+  const expected = model.computeClock([bbc], 85, AS_OF);
+  const firstOrder = model.computeClock([reddit, bbc], 85, AS_OF);
+  const secondOrder = model.computeClock([bbc, reddit], 85, AS_OF);
+
+  assert.equal(firstOrder.seconds, expected.seconds);
+  assert.equal(firstOrder.shift, expected.shift);
+  assert.equal(firstOrder.significantCount, expected.significantCount);
+  assert.equal(secondOrder.seconds, expected.seconds);
+  assert.equal(secondOrder.shift, expected.shift);
+  assert.equal(secondOrder.significantCount, expected.significantCount);
+  assert.equal(firstOrder.duplicateCount, 1);
+  assert.equal(secondOrder.duplicateCount, 1);
+  assert.deepEqual(plain(firstOrder.vectorTotals), plain(secondOrder.vectorTotals));
+});
+
+test('computeClock: чистая и детерминированная функция', () => {
+  const input = [
+    escalationItem(),
+    { id: 'n1', title: 'В музее открылась выставка живописи', date: '2026-12-19' },
+    escalationItem({ id: 'ev-test-2', title: 'Военная блокада и обстрелы', link: 'https://example.test/2' })
+  ];
+  const snapshot = JSON.stringify(input);
+
+  const first = model.computeClock(input, 85, AS_OF);
+  const second = model.computeClock(input, 85, AS_OF);
+
+  assert.deepEqual(first, second);
+  assert.equal(JSON.stringify(input), snapshot);
+  // Результат не должен содержать ссылок на исходные объекты списка.
+  assert.equal(first.items[0].item, undefined);
+
+  deepFreeze(input);
+  assert.deepEqual(model.computeClock(input, 85, AS_OF), first);
+  assert.equal(first.asOf, AS_OF);
+});
+
+test('computeClock: расчёт привязан к явному asOf, а не к системным часам', () => {
+  const item = escalationItem({ date: '2026-12-01' });
+  const a = model.computeClock([item], 85, '2026-12-02T00:00:00.000Z');
+  const b = model.computeClock([item], 85, '2026-12-20T00:00:00.000Z');
+  assert.equal(a.asOf, '2026-12-02T00:00:00.000Z');
+  assert.equal(b.asOf, '2026-12-20T00:00:00.000Z');
+  // Возраст меняется, но веса относительны самой свежей значимой новости,
+  // поэтому для одной новости вес = 1 в обоих случаях; проверяем, что параметр
+  // реально доходит до результата и не подменяется Date.now().
+  assert.equal(a.seconds, b.seconds);
+  assert.notEqual(a.asOf, b.asOf);
+});
+
+test('computeClock: resolved-кризис исключается из расчёта', () => {
+  const v1 = escalationItem({ id: 'res-1', clusterId: 'res-cluster', link: 'https://example.test/r1', version: 1 });
+  const resolved = escalationItem({
+    id: 'res-2', clusterId: 'res-cluster', link: 'https://example.test/r2',
+    title: 'Испытание ядерной ракеты завершено', version: 2, status: 'resolved',
+    direction: 0, severity: 0
+  });
+  const result = model.computeClock([v1, resolved], 85, AS_OF);
+  assert.equal(result.seconds, 85);
+  assert.equal(result.shift, 0);
+  assert.equal(result.significantCount, 0);
+  assert.equal(result.totalCount, 0);
+  assert.ok(result.items.length === 2);
+  assert.ok(result.items.every((a) => a.crisisStatus === 'resolved' && a.excluded === true));
+});
+
+test('computeClock: conflict-кризис не даёт вклада', () => {
+  const up = escalationItem({
+    id: 'conf-up', clusterId: 'conf-cluster', link: 'https://example.test/up',
+    title: 'Испытание ядерной ракеты', version: 1
+  });
+  const down = escalationItem({
+    id: 'conf-down', clusterId: 'conf-cluster', link: 'https://example.test/down',
+    title: 'Отвод войск с фронта', version: 1
+  });
+  const result = model.computeClock([up, down], 85, AS_OF);
+  assert.equal(result.seconds, 85);
+  assert.equal(result.shift, 0);
+  assert.equal(result.significantCount, 0);
+  assert.ok(result.items.every((a) => a.crisisStatus === 'conflict' && a.excluded === true));
+});
+
+test('computeClock: новая версия кризиса заменяет старую в расчёте', () => {
+  const v1 = escalationItem({
+    id: 'ver-1', clusterId: 'ver-cluster', link: 'https://example.test/v1',
+    title: 'Отвод войск с фронта', version: 1
+  });
+  const v2 = escalationItem({
+    id: 'ver-2', clusterId: 'ver-cluster', link: 'https://example.test/v2',
+    title: 'Испытание ядерной ракеты', version: 2
+  });
+  const onlyV2 = model.computeClock([v2], 85, AS_OF);
+  const both = model.computeClock([v1, v2], 85, AS_OF);
+
+  assert.equal(both.seconds, onlyV2.seconds);
+  assert.equal(both.shift, onlyV2.shift);
+  assert.equal(both.significantCount, onlyV2.significantCount);
+  assert.equal(both.totalCount, 1);
+  assert.equal(both.duplicateCount, 1);
+  const oldEntry = both.items.find((a) => a.index === 0);
+  const newEntry = both.items.find((a) => a.index === 1);
+  assert.equal(oldEntry.duplicate, true);
+  assert.equal(newEntry.duplicate, false);
+  assert.equal(newEntry.crisisStatus, 'stale');
+});
+
+test('computeClock: stale-кризис остаётся в расчёте с пометкой stale', () => {
+  const old = escalationItem({ date: '2026-12-10' });
+  const result = model.computeClock([old], 85, AS_OF);
+  assert.equal(result.items[0].crisisStatus, 'stale');
+  assert.equal(result.significantCount, 1);
+  assert.ok(result.seconds < 85);
+});
+
+test('computeClock: resolved-кластер не глушит другие активные события', () => {
+  const active = escalationItem({ id: 'other-active', clusterId: 'other-cluster', link: 'https://example.test/other' });
+  const resolved = escalationItem({
+    id: 'done', clusterId: 'done-cluster', link: 'https://example.test/done',
+    version: 1, status: 'resolved', direction: 0, severity: 0
+  });
+  const onlyActive = model.computeClock([active], 85, AS_OF);
+  const both = model.computeClock([active, resolved], 85, AS_OF);
+  assert.equal(both.seconds, onlyActive.seconds);
+  assert.equal(both.shift, onlyActive.shift);
+  assert.equal(both.significantCount, 1);
+});
+
+test('scenarioSeconds: согласован с формулой модели и не трогает state', () => {
+  const before = model.evaluate('JSON.stringify(state.newsList)');
+  assert.ok(model.scenarioKeys.length > 0);
+  for (const type of model.scenarioKeys) {
+    assert.equal(
+      model.scenarioSeconds(type, AS_OF),
+      expectedScenarioSeconds(type, AS_OF),
+      `сценарий ${type}`
+    );
+  }
+  assert.equal(model.evaluate('JSON.stringify(state.newsList)'), before);
+});
+
+test('mergeNewsItems: пустая/дублирующая лента не меняет список и не мутирует вход', () => {
+  const existing = deepFreeze([
+    escalationItem({ id: 'existing-1', link: 'https://example.test/a' })
+  ]);
+
+  const empty = model.mergeNewsItems(existing, []);
+  assert.equal(empty.addedItems.length, 0);
+  assert.equal(empty.newsList.length, 1);
+  assert.equal(empty.newsList[0].id, 'existing-1');
+
+  const fetched = [
+    // Дубль по URL, но несёт новый clusterId.
+    escalationItem({ id: 'fetched-dup-url', link: 'https://example.test/a?utm_source=x', clusterId: 'cl-1', title: 'Другой заголовок' }),
+    // Должен отсечься по clusterId, хотя URL и заголовок новые (цепочка дублей).
+    escalationItem({ id: 'fetched-dup-cluster', link: 'https://example.test/c', clusterId: 'cl-1', title: 'Третий заголовок' }),
+    escalationItem({ id: 'fetched-new', link: 'https://example.test/new', clusterId: 'cl-2', title: 'Свежая ядерная новость' })
+  ];
+  const merged = model.mergeNewsItems(existing, fetched);
+  assert.equal(merged.addedItems.length, 1);
+  assert.equal(merged.addedItems[0].id, 'fetched-new');
+  assert.equal(merged.newsList.length, 2);
+  assert.deepEqual(plain(merged.newsList.map((n) => n.id)), ['fetched-new', 'existing-1']);
+  assert.equal(existing.length, 1);
+
+  const none = model.mergeNewsItems(existing, null);
+  assert.equal(none.addedItems.length, 0);
+  assert.equal(none.newsList.length, 1);
+});
+
+test('fetchLiveNews: недоступная сеть не меняет список, показания и историю', async () => {
+  const fresh = loadModel();
+  const result = plain(await fresh.evaluate(`(async () => {
+    updateUI = function () {};
+    state.aiEnabled = false;
+    const el = {
+      style: {}, textContent: '', innerHTML: '', disabled: false,
+      classList: { add() {}, remove() {} }
+    };
+    document.getElementById = () => el;
+    recomputeClock();
+    const before = {
+      list: JSON.stringify(state.newsList),
+      seconds: state.currentSeconds,
+      history: JSON.stringify(state.history)
+    };
+    await fetchLiveNews({ silent: true });
+    return {
+      listSame: JSON.stringify(state.newsList) === before.list,
+      secondsSame: state.currentSeconds === before.seconds,
+      historySame: JSON.stringify(state.history) === before.history,
+      status: state.feedStatus && state.feedStatus.kind
+    };
+  })()`));
+  assert.equal(result.listSame, true);
+  assert.equal(result.secondsSame, true);
+  assert.equal(result.historySame, true);
+  assert.equal(result.status, 'offline');
+});
+
+test('fetchLiveNews: успешная лента добавляет новое один раз и пересчитывает часы', async () => {
+  const fresh = loadModel();
+  const result = plain(await fresh.evaluate(`(async () => {
+    updateUI = function () {};
+    state.aiEnabled = false;
+    state.lang = 'ru';
+    const el = {
+      style: {}, textContent: '', innerHTML: '', disabled: false,
+      classList: { add() {}, remove() {} }
+    };
+    document.getElementById = () => el;
+    recomputeClock();
+    const beforeCount = state.newsList.length;
+    const rssItem = {
+      title: 'Испытание ядерной ракеты',
+      description: '',
+      pubDate: '2026-12-10 10:00:00',
+      link: 'https://example.test/news/story-1'
+    };
+    fetch = async (url) => {
+      if (String(url).includes('rss2json') && String(url).includes('news.un.org')) {
+        return { ok: true, json: async () => ({ status: 'ok', feed: { title: 'UN News' }, items: [rssItem] }) };
+      }
+      if (String(url).includes('rss2json')) {
+        return { ok: true, json: async () => ({ status: 'ok', feed: { title: 'BBC' }, items: [] }) };
+      }
+      return { ok: true, json: async () => ({}) };
+    };
+    await fetchLiveNews({ silent: true });
+    const added = state.newsList.find((n) => n.link === 'https://example.test/news/story-1');
+    const afterFirst = {
+      count: state.newsList.length,
+      hasNew: !!added,
+      event: added || null,
+      seconds: state.currentSeconds,
+      history: state.history.length
+    };
+    await fetchLiveNews({ silent: true });
+    const afterSecond = {
+      count: state.newsList.length,
+      seconds: state.currentSeconds,
+      history: state.history.length
+    };
+    return { beforeCount, afterFirst, afterSecond };
+  })()`));
+
+  assert.equal(result.afterFirst.count, result.beforeCount + 1);
+  assert.equal(result.afterFirst.hasNew, true);
+  assert.equal(result.afterFirst.event.schemaVersion, 1);
+  assert.equal(result.afterFirst.event.publishedAt, '2026-12-10T10:00:00.000Z');
+  assert.equal(result.afterFirst.event.precision, 'exact');
+  assert.equal(result.afterFirst.event.date, '2026-12-10');
+  assert.equal(result.afterFirst.event.url, 'https://example.test/news/story-1');
+  assert.equal(result.afterFirst.event.availableAt !== null, true);
+  assert.ok(Number.isFinite(Date.parse(result.afterFirst.event.availableAt)));
+  assert.equal(result.afterSecond.count, result.afterFirst.count);
+  assert.equal(result.afterSecond.seconds, result.afterFirst.seconds);
+  assert.equal(result.afterSecond.history, result.afterFirst.history);
+});
+
+test('fetchLiveNews: RSS без pubDate не получает сегодняшнюю дату', async () => {
+  const fresh = loadModel();
+  const result = plain(await fresh.evaluate(`(async () => {
+    updateUI = function () {};
+    state.aiEnabled = false;
+    state.lang = 'ru';
+    const el = {
+      style: {}, textContent: '', innerHTML: '', disabled: false,
+      classList: { add() {}, remove() {} }
+    };
+    document.getElementById = () => el;
+    recomputeClock();
+    fetch = async (url) => {
+      if (String(url).includes('rss2json') && String(url).includes('news.un.org')) {
+        return { ok: true, json: async () => ({
+          status: 'ok', feed: { title: 'UN News' },
+          items: [{ title: 'Испытание ядерной ракеты', description: '', link: 'https://example.test/no-date' }]
+        }) };
+      }
+      return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
+    };
+    await fetchLiveNews({ silent: true });
+    const item = state.newsList.find((n) => n.link === 'https://example.test/no-date');
+    return {
+      publishedAt: item ? item.publishedAt : 'missing',
+      date: item ? item.date : 'missing',
+      precision: item ? item.precision : 'missing',
+      label: item ? newsDateLabel(item) : 'missing',
+      availableAt: item ? item.availableAt : 'missing'
+    };
+  })()`));
+  assert.equal(result.publishedAt, null);
+  assert.equal(result.date, null);
+  assert.equal(result.precision, 'unknown');
+  assert.equal(result.label, 'Дата не указана');
+  assert.equal(result.availableAt !== null, true);
+});
+
+test('fetchLiveNews: прямой Reddit получает publishedAt/availableAt и схему v1', async () => {
+  const fresh = loadModel();
+  const result = plain(await fresh.evaluate(`(async () => {
+    updateUI = function () {};
+    state.aiEnabled = false;
+    state.lang = 'ru';
+    const el = {
+      style: {}, textContent: '', innerHTML: '', disabled: false,
+      classList: { add() {}, remove() {} }
+    };
+    document.getElementById = () => el;
+    recomputeClock();
+    fetch = async (url) => {
+      const u = String(url);
+      if (u.includes('rss2json')) {
+        return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
+      }
+      if (u.includes('allorigins')) {
+        return { ok: true, json: async () => ({}) };
+      }
+      if (u.includes('reddit.com')) {
+        return { ok: true, json: async () => ({ data: { children: [{
+          data: {
+            id: 'r1', title: 'Испытание ядерной ракеты', selftext: '',
+            created_utc: 1765360800, url: 'https://example.test/reddit-story', stickied: false
+          }
+        }] } }) };
+      }
+      return { ok: true, json: async () => ({}) };
+    };
+    await fetchLiveNews({ silent: true });
+    const item = state.newsList.find((n) => n.link === 'https://example.test/reddit-story');
+    return item ? {
+      schemaVersion: item.schemaVersion,
+      publishedAt: item.publishedAt,
+      date: item.date,
+      precision: item.precision,
+      availableAt: item.availableAt,
+      url: item.url,
+      sourceKey: item.sourceKey
+    } : null;
+  })()`));
+
+  assert.ok(result, 'новость Reddit должна добавиться');
+  const expected = new Date(1765360800 * 1000).toISOString();
+  assert.equal(result.schemaVersion, 1);
+  assert.equal(result.publishedAt, expected);
+  assert.equal(result.date, expected.slice(0, 10));
+  assert.equal(result.precision, 'exact');
+  assert.equal(result.url, 'https://example.test/reddit-story');
+  assert.equal(result.sourceKey, 'feed.label.reddit');
+  assert.equal(result.availableAt !== null, true);
+  assert.ok(Number.isFinite(Date.parse(result.availableAt)));
+});
+
+test('normalizeEventTime: exact/date/unknown и UTC для формата ленты', () => {
+  assert.deepEqual(plain(model.normalizeEventTime('2026-12-11')), { value: '2026-12-11', precision: 'date' });
+  assert.deepEqual(plain(model.normalizeEventTime('2026-12-11T15:30:45Z')), {
+    value: '2026-12-11T15:30:45.000Z', precision: 'exact'
+  });
+  assert.deepEqual(plain(model.normalizeEventTime('2026-12-11 15:30:00')), {
+    value: '2026-12-11T15:30:00.000Z', precision: 'exact'
+  });
+  assert.deepEqual(plain(model.normalizeEventTime(new Date('2026-12-11T15:30:00Z'))), {
+    value: '2026-12-11T15:30:00.000Z', precision: 'exact'
+  });
+  assert.deepEqual(plain(model.normalizeEventTime(null)), { value: null, precision: 'unknown' });
+  assert.deepEqual(plain(model.normalizeEventTime('Сценарий')), { value: null, precision: 'unknown' });
+  assert.deepEqual(plain(model.normalizeEventTime('2026-02-30')), { value: null, precision: 'unknown' });
+});
+
+test('normalizeEvent: схема v1 без ломки старых полей и без мутации входа', () => {
+  const raw = escalationItem({
+    id: 'ev-schema-1',
+    date: '2026-12-11',
+    link: 'https://example.test/schema',
+    source: 'BBC News',
+    sourceKey: 'feed.label.bbc'
+  });
+  const snapshot = JSON.stringify(raw);
+  const ev = plain(model.normalizeEvent(raw));
+
+  assert.equal(JSON.stringify(raw), snapshot);
+  assert.equal(ev.id, 'ev-schema-1');
+  assert.equal(ev.title, raw.title);
+  assert.equal(ev.date, '2026-12-11');
+  assert.equal(ev.link, 'https://example.test/schema');
+
+  assert.equal(ev.schemaVersion, 1);
+  assert.equal(ev.occurredAt, null);
+  assert.equal(ev.publishedAt, '2026-12-11');
+  assert.equal(ev.availableAt, null);
+  assert.equal(ev.precision, 'date');
+  assert.equal(ev.source, 'BBC News');
+  assert.equal(ev.sourceKey, 'feed.label.bbc');
+  assert.equal(ev.url, 'https://example.test/schema');
+  assert.equal(ev.quote, '');
+  assert.equal(ev.category, 'nuclear');
+  assert.equal(ev.direction, 1);
+  assert.ok(ev.severity > 0 && ev.severity <= 1);
+  assert.equal(ev.confidence, null);
+  assert.equal(ev.halfLifeDays, 14);
+  assert.equal(ev.clusterId, null);
+  assert.equal(ev.version, 1);
+  assert.equal(ev.status, 'active');
+  assert.deepEqual(plain(model.normalizeEvent(ev)), ev);
+});
+
+test('normalizeEvent: явные direction/severity/status сохраняются', () => {
+  const ev = plain(model.normalizeEvent({
+    id: 'manual-1', title: '...', date: '2026-12-10',
+    direction: -1, severity: 0.25, status: 'resolved', resolved: true
+  }));
+  assert.equal(ev.direction, -1);
+  assert.equal(ev.severity, 0.25);
+  assert.equal(ev.status, 'resolved');
+});
+
+test('buildCrisisStates: повтор того же факта не удваивает вклад и не мутирует вход', () => {
+  const first = crisisEvent();
+  const repeat = crisisEvent({ id: 'crisis-ev-2' });
+  const input = deepFreeze([first, repeat]);
+  const snapshot = JSON.stringify(input);
+  const one = model.buildCrisisStates([first], '2026-12-10T13:00:00Z');
+  const two = model.buildCrisisStates(input, '2026-12-10T13:00:00Z');
+
+  assert.equal(JSON.stringify(input), snapshot);
+  assert.equal(one.length, 1);
+  assert.equal(two.length, 1);
+  assert.equal(two[0].status, 'active');
+  assert.equal(two[0].version, 1);
+  assert.equal(two[0].direction, one[0].direction);
+  assert.equal(two[0].severity, one[0].severity);
+  assert.equal(two[0].eventCount, 2);
+});
+
+test('buildCrisisStates: кризис живёт без новостей, но после 7 дней становится stale, а не resolved', () => {
+  const events = [crisisEvent()];
+  const before = model.buildCrisisStates(events, '2026-12-17T11:59:00Z');
+  const atSeven = model.buildCrisisStates(events, '2026-12-17T12:00:00Z');
+  const later = model.buildCrisisStates(events, '2026-12-25T12:00:00Z');
+
+  assert.equal(before[0].status, 'active');
+  assert.equal(before[0].stale, false);
+  assert.equal(atSeven[0].status, 'stale');
+  assert.equal(atSeven[0].stale, true);
+  assert.equal(atSeven[0].resolved, false);
+  assert.equal(later[0].status, 'stale');
+  assert.equal(later[0].resolved, false);
+  assert.equal(later[0].direction, 1);
+});
+
+test('buildCrisisStates: новая версия заменяет старую, явное завершение закрывает кризис', () => {
+  const v1 = crisisEvent({ version: 1, direction: 1, severity: 0.8 });
+  const v2 = crisisEvent({ id: 'v2', version: 2, direction: -1, severity: 0.4 });
+  const replaced = model.buildCrisisStates([v1, v2], '2026-12-10T13:00:00Z');
+  assert.equal(replaced.length, 1);
+  assert.equal(replaced[0].status, 'active');
+  assert.equal(replaced[0].version, 2);
+  assert.equal(replaced[0].direction, -1);
+  assert.equal(replaced[0].severity, 0.4);
+
+  const resolvedEvent = crisisEvent({
+    id: 'v3', version: 3, status: 'resolved', direction: 0, severity: 0
+  });
+  const resolved = model.buildCrisisStates([v1, resolvedEvent], '2026-12-10T13:00:00Z');
+  assert.equal(resolved.length, 1);
+  assert.equal(resolved[0].status, 'resolved');
+  assert.equal(resolved[0].resolved, true);
+  assert.equal(resolved[0].version, 3);
+  assert.equal(resolved[0].direction, 0);
+  assert.equal(resolved[0].severity, 0);
+});
+
+test('buildCrisisStates: конфликт версий — отдельный статус без вклада', () => {
+  const up = crisisEvent({ id: 'up', version: 2, direction: 1, severity: 0.6 });
+  const down = crisisEvent({ id: 'down', version: 2, direction: -1, severity: 0.7 });
+  const conflict = model.buildCrisisStates([up, down], '2026-12-10T13:00:00Z');
+  assert.equal(conflict.length, 1);
+  assert.equal(conflict[0].status, 'conflict');
+  assert.equal(conflict[0].resolved, false);
+  assert.equal(conflict[0].direction, null);
+  assert.equal(conflict[0].severity, null);
+
+  const active = crisisEvent({ id: 'active', version: 2, status: 'active' });
+  const resolvedSameVersion = crisisEvent({ id: 'res', version: 2, status: 'resolved' });
+  const mixed = model.buildCrisisStates([active, resolvedSameVersion], '2026-12-10T13:00:00Z');
+  assert.equal(mixed[0].status, 'conflict');
+});
+
+test('buildCrisisStates: разные clusterId дают разные состояния и стабильный порядок', () => {
+  const a = crisisEvent({ id: 'a', clusterId: 'cluster-b' });
+  const b = crisisEvent({ id: 'b', clusterId: 'cluster-a' });
+  const states = model.buildCrisisStates([a, b], '2026-12-10T13:00:00Z');
+  assert.equal(states.length, 2);
+  assert.equal(states[0].id, 'cluster:cluster-a');
+  assert.equal(states[1].id, 'cluster:cluster-b');
+});
+
+test('normalizeEvent: occurredAt/publishedAt/availableAt и precision', () => {
+  const withTimes = plain(model.normalizeEvent({
+    id: 't1', title: 'Испытание ядерной ракеты', date: '2026-12-11',
+    occurredAt: '2026-12-10', availableAt: '2026-12-17T12:00:00Z'
+  }, { availableAt: '2026-12-18T00:00:00Z' }));
+  assert.equal(withTimes.occurredAt, '2026-12-10');
+  assert.equal(withTimes.publishedAt, '2026-12-11');
+  assert.equal(withTimes.availableAt, '2026-12-17T12:00:00.000Z');
+  assert.equal(withTimes.precision, 'date');
+
+  const exact = plain(model.normalizeEvent({
+    id: 't2', title: 'Испытание ядерной ракеты', date: '2026-12-11T15:00:00Z'
+  }, { availableAt: '2026-12-17T12:00:00Z' }));
+  assert.equal(exact.publishedAt, '2026-12-11T15:00:00.000Z');
+  assert.equal(exact.availableAt, '2026-12-17T12:00:00.000Z');
+  assert.equal(exact.precision, 'exact');
+  assert.equal(exact.date, '2026-12-11T15:00:00Z');
+
+  const onlyOccurred = plain(model.normalizeEvent({
+    id: 't3', title: 'Испытание ядерной ракеты', occurredAt: '2026-12-10'
+  }));
+  assert.equal(onlyOccurred.publishedAt, null);
+  assert.equal(onlyOccurred.occurredAt, '2026-12-10');
+  assert.equal(onlyOccurred.precision, 'date');
+  assert.equal(onlyOccurred.date, null);
+
+  const unknown = plain(model.normalizeEvent({
+    id: 't4', title: 'Испытание ядерной ракеты', date: 'Сценарий'
+  }));
+  assert.equal(unknown.publishedAt, null);
+  assert.equal(unknown.occurredAt, null);
+  assert.equal(unknown.availableAt, null);
+  assert.equal(unknown.precision, 'unknown');
+  assert.equal(unknown.date, 'Сценарий');
+});
+
+test('normalizeEvent: направление, масштаб, confidence, halfLifeDays, clusterId/version', () => {
+  const deesc = plain(model.normalizeEvent({
+    id: 'd', title: 'Отвод войск с фронта', summary: '', date: '2026-12-11'
+  }));
+  assert.equal(deesc.direction, -1);
+  assert.ok(deesc.severity > 0 && deesc.severity <= 1);
+  assert.equal(deesc.category, 'conflict');
+
+  const neutral = plain(model.normalizeEvent({
+    id: 'n', title: 'В музее открылась выставка живописи', date: '2026-12-11'
+  }));
+  assert.equal(neutral.direction, 0);
+  assert.equal(neutral.severity, 0);
+  assert.equal(neutral.category, null);
+
+  const custom = plain(model.normalizeEvent({
+    id: 'c', title: '...', date: '2026-12-11',
+    confidence: 1.5, halfLifeDays: 7, clusterId: '  cl-9 ', version: 3
+  }));
+  assert.equal(custom.confidence, 1);
+  assert.equal(custom.halfLifeDays, 7);
+  assert.equal(custom.clusterId, 'cl-9');
+  assert.equal(custom.version, 3);
+
+  const clamped = plain(model.normalizeEvent({
+    id: 'c2', title: '...', date: '2026-12-11',
+    confidence: -0.4, halfLifeDays: -1, version: 0
+  }));
+  assert.equal(clamped.confidence, 0);
+  assert.equal(clamped.halfLifeDays, 14);
+  assert.equal(clamped.version, 1);
+});
+
+test('normalizeEvents и стартовый набор/сценарии получают схему v1', () => {
+  const list = model.normalizeEvents([
+    { id: 'a', title: 'Война', date: '2026-12-10' },
+    null,
+    { id: 'b', title: 'Испытание ядерной ракеты', date: '2026-12-11' }
+  ]);
+  assert.equal(list.length, 2);
+
+  const fresh = loadModel();
+  const first = plain(fresh.evaluate('state.newsList[0]'));
+  assert.equal(first.schemaVersion, 1);
+  assert.equal(first.publishedAt, '2026-12-11');
+  assert.equal(first.precision, 'date');
+  assert.equal(first.availableAt, null);
+  assert.equal(first.url, 'https://www.bbc.co.uk/news/articles/cm782y0v445do');
+
+  const resetItem = plain(fresh.evaluate("scenarioItems('reset')[0]"));
+  assert.equal(resetItem.schemaVersion, 1);
+  assert.equal(resetItem.publishedAt, '2026-12-11');
+
+  const scenarioItem = plain(fresh.evaluate("scenarioItems('caribbean')[0]"));
+  assert.equal(scenarioItem.schemaVersion, 1);
+  assert.equal(scenarioItem.publishedAt, null);
+  assert.equal(scenarioItem.precision, 'unknown');
+});
+
+test('snapshotFromClockResult: снимок берёт значения из расчёта и asOf', () => {
+  const result = model.computeClock([escalationItem()], 85, AS_OF);
+  const snap = model.snapshotFromClockResult(result, 85);
+
+  assert.equal(snap.asOf, result.asOf);
+  assert.equal(snap.seconds, result.seconds);
+  assert.equal(snap.shift, result.shift);
+  assert.equal(snap.baseSeconds, 85);
+  assert.equal(snap.confidence, Math.round(result.confidence * 1000) / 1000);
+  assert.equal(snap.significantCount, result.significantCount);
+  assert.equal(snap.totalCount, result.totalCount);
+});
+
+test('appendHistorySnapshot: не мутирует вход, сортирует по времени и не плодит дубли', () => {
+  const t1 = '2026-12-20T10:00:00.000Z';
+  const t2 = '2026-12-20T11:00:00.000Z';
+  const t3 = '2026-12-20T12:00:00.000Z';
+
+  const input = deepFreeze([
+    historySnapshot(t3, 75),
+    historySnapshot(t1, 80)
+  ]);
+  const sorted = model.appendHistorySnapshot(input, historySnapshot(t2, 78));
+  assert.deepEqual(plain(sorted.map((s) => s.asOf)), [t1, t2, t3]);
+  assert.deepEqual(plain(sorted.map((s) => s.seconds)), [80, 78, 75]);
+  assert.equal(input.length, 2);
+
+  const first = model.appendHistorySnapshot([], historySnapshot(t1, 80));
+  const sameReading = model.appendHistorySnapshot(first, historySnapshot(t2, 80));
+  assert.equal(sameReading.length, 1);
+  assert.equal(sameReading[0].asOf, t1);
+
+  const changed = model.appendHistorySnapshot(first, historySnapshot(t2, 78));
+  assert.equal(changed.length, 2);
+  assert.equal(changed[1].seconds, 78);
+
+  const replaced = model.appendHistorySnapshot(first, historySnapshot(t1, 70));
+  assert.equal(replaced.length, 1);
+  assert.equal(replaced[0].seconds, 70);
+});
+
+test('appendHistorySnapshot: хранит только последние N снимков', () => {
+  let history = [];
+  for (let i = 1; i <= 5; i++) {
+    history = model.appendHistorySnapshot(
+      history,
+      historySnapshot(
+        `2026-12-2${i}T10:00:00.000Z`,
+        90 - i,
+        { shift: i }
+      ),
+      3
+    );
+  }
+  assert.equal(history.length, 3);
+  assert.deepEqual(plain(history.map((s) => s.seconds)), [87, 86, 85]);
+  assert.equal(history[0].asOf, '2026-12-23T10:00:00.000Z');
+  assert.equal(history[2].asOf, '2026-12-25T10:00:00.000Z');
+});
+
+test('sanitizeHistory: переживает битый JSON, чистит мусор, дедуплицирует и режет лимит', () => {
+  assert.deepEqual(plain(model.sanitizeHistory('{oops', 10)), []);
+  assert.deepEqual(plain(model.sanitizeHistory(null, 10)), []);
+
+  const t1 = '2026-12-20T10:00:00.000Z';
+  const t2 = '2026-12-20T11:00:00.000Z';
+  const t3 = '2026-12-20T12:00:00.000Z';
+  const raw = JSON.stringify([
+    historySnapshot(t2, 78),
+    { foo: 'bar' },
+    historySnapshot(t1, 80),
+    historySnapshot(t2, 77)
+  ]);
+  const cleaned = model.sanitizeHistory(raw, 10);
+  assert.equal(cleaned.length, 2);
+  assert.equal(cleaned[0].asOf, t1);
+  assert.equal(cleaned[0].seconds, 80);
+  assert.equal(cleaned[1].asOf, t2);
+  assert.equal(cleaned[1].seconds, 77);
+
+  const capped = model.sanitizeHistory(
+    [historySnapshot(t1, 80), historySnapshot(t2, 78), historySnapshot(t3, 75)],
+    2
+  );
+  assert.equal(capped.length, 2);
+  assert.deepEqual(plain(capped.map((s) => s.asOf)), [t2, t3]);
+});
+
+test('история: сохранение и чтение через localStorage, битое хранилище не ломает', () => {
+  const t1 = '2026-12-20T10:00:00.000Z';
+  const roundtrip = model.evaluate(`(() => {
+    saveHistory([${JSON.stringify(historySnapshot(t1, 80))}]);
+    return loadHistory();
+  })()`);
+  assert.equal(roundtrip.length, 1);
+  assert.equal(roundtrip[0].seconds, 80);
+
+  const corrupt = model.evaluate(`(() => {
+    localStorage.setItem(HISTORY_KEY, '{broken');
+    return loadHistory();
+  })()`);
+  assert.equal(corrupt.length, 0);
+  model.evaluate('localStorage.removeItem(HISTORY_KEY)');
+});
+
+test('syncHistoryFromStorage: подхватывает историю из localStorage для другой вкладки', () => {
+  const fresh = loadModel();
+  const t1 = '2026-12-20T10:00:00.000Z';
+  const t2 = '2026-12-20T11:00:00.000Z';
+  const out = plain(fresh.evaluate(`(() => {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify([
+      ${JSON.stringify(historySnapshot(t1, 80))},
+      ${JSON.stringify(historySnapshot(t2, 78))}
+    ]));
+    state.history = [];
+    syncHistoryFromStorage();
+    return { len: state.history.length, seconds: state.history.map((s) => s.seconds) };
+  })()`));
+  assert.equal(out.len, 2);
+  assert.deepEqual(out.seconds, [80, 78]);
+});
+
+test('buildDiagnostics: отражает статусы кризисов, excluded и crisisStates', () => {
+  const fresh = loadModel();
+  const out = plain(fresh.evaluate(`(() => {
+    updateUI = function () {};
+    state.aiEnabled = false;
+    state.activeScenario = 'diag-test';
+    state.newsList = normalizeEvents([
+      { id: 'diag-active', title: 'Испытание ядерной ракеты', summary: '', date: '2026-12-10',
+        link: 'https://example.test/diag-active', clusterId: 'diag-active', version: 1 },
+      { id: 'diag-done', title: 'Отвод войск с фронта завершён', summary: '', date: '2026-12-10',
+        link: 'https://example.test/diag-done', clusterId: 'diag-done', version: 2,
+        status: 'resolved', direction: 0, severity: 0 },
+      { id: 'diag-up', title: 'Испытание ядерной ракеты', summary: '', date: '2026-12-10',
+        link: 'https://example.test/diag-up', clusterId: 'diag-conflict', version: 1 },
+      { id: 'diag-down', title: 'Отвод войск с фронта', summary: '', date: '2026-12-10',
+        link: 'https://example.test/diag-down', clusterId: 'diag-conflict', version: 1 }
+    ]);
+    recomputeClock();
+    const diag = buildDiagnostics();
+    return {
+      result: diag.result,
+      items: diag.items.map((i) => ({
+        title: i.title, duplicate: i.duplicate, excluded: i.excluded,
+        crisisStatus: i.crisisStatus, significant: i.significant
+      }))
+    };
+  })()`));
+
+  assert.equal(out.items.length, 4);
+  assert.equal(out.result.excludedCount, 3);
+  assert.equal(out.result.totalCount, 1);
+  assert.equal(out.result.significantCount, 1);
+  assert.equal(out.result.crisisStates.length, 3);
+  const statuses = out.items.map((i) => i.crisisStatus);
+  assert.ok(statuses.includes('resolved'));
+  assert.ok(statuses.includes('conflict'));
+  assert.equal(out.items.filter((i) => i.excluded).length, 3);
+});
+
+test('recomputeClock: пишет реальный снимок в историю, вымышленный сценарий — нет', () => {
+  const fresh = loadModel();
+  fresh.evaluate('updateUI = function () {};');
+  fresh.evaluate('recomputeClock();');
+
+  const real = plain(fresh.evaluate(`({
+    current: state.currentSeconds,
+    history: state.history,
+    stored: JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]')
+  })`));
+  assert.equal(real.history.length, 1);
+  assert.equal(real.history[0].seconds, real.current);
+  assert.equal(real.stored.length, 1);
+
+  fresh.evaluate(`
+    state.newsList = scenarioItems('caribbean');
+    state.baseSeconds = SCENARIOS.caribbean.base;
+    state.activeScenario = 'caribbean';
+    recomputeClock();
+  `);
+  const afterScenario = plain(fresh.evaluate(`({
+    history: state.history,
+    stored: JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]')
+  })`));
+  assert.equal(afterScenario.history.length, 1);
+  assert.equal(afterScenario.stored.length, 1);
+  assert.equal(afterScenario.history[0].seconds, real.current);
+});
+
+test('renderHistoryChart: рисует точки и линию, обновляет метаданные и пустое состояние', () => {
+  const fresh = loadModel();
+  const t1 = '2026-12-20T10:00:00.000Z';
+  const t2 = '2026-12-20T11:00:00.000Z';
+  const drawn = plain(fresh.evaluate(`(() => {
+    const calls = { arcs: 0, strokes: 0, texts: 0 };
+    const ctx = {
+      setTransform() {}, clearRect() {}, beginPath() {}, moveTo() {}, lineTo() {},
+      arc() { calls.arcs++; }, fill() {}, stroke() { calls.strokes++; }, fillText() { calls.texts++; },
+      set strokeStyle(v) {}, set fillStyle(v) {}, set lineWidth(v) {}, set font(v) {},
+      set textAlign(v) {}, set textBaseline(v) {}, set lineJoin(v) {}
+    };
+    const canvas = { width: 1000, height: 180, clientWidth: 800, getContext: () => ctx };
+    const meta = { textContent: '' };
+    const empty = { style: { display: 'flex' } };
+    document.getElementById = (id) => {
+      if (id === 'historyCanvas') return canvas;
+      if (id === 'historyMeta') return meta;
+      if (id === 'historyEmpty') return empty;
+      return null;
+    };
+    state.lang = 'ru';
+    state.history = [${JSON.stringify(historySnapshot(t1, 80))}, ${JSON.stringify(historySnapshot(t2, 78))}];
+    renderHistoryChart();
+    return {
+      arcs: calls.arcs, strokes: calls.strokes, texts: calls.texts,
+      meta: meta.textContent, emptyDisplay: empty.style.display,
+      canvasWidth: canvas.width, lang: state.lang
+    };
+  })()`));
+  assert.ok(drawn.meta.includes('2'), 'в метаданных должно быть число снимков');
+  assert.equal(drawn.emptyDisplay, 'none');
+  assert.equal(drawn.arcs, 2);
+  assert.ok(drawn.strokes >= 5, 'сетка + линия графика');
+  assert.ok(drawn.texts >= 5, 'подписи оси Y');
+  assert.equal(drawn.canvasWidth, 800);
+
+  const empty = plain(fresh.evaluate(`(() => {
+    state.history = [];
+    const empty = { style: { display: 'none' } };
+    document.getElementById = (id) => (id === 'historyEmpty' ? empty : null);
+    renderHistoryChart();
+    return { display: empty.style.display };
+  })()`));
+  assert.equal(empty.display, 'flex');
+});
+
+test('i18n: ключи истории есть во всех языках и наборы ключей совпадают', () => {
+  const dicts = model.evaluate(`(() => {
+    const out = {};
+    Object.keys(I18N).forEach((lang) => { out[lang] = Object.keys(I18N[lang]).sort(); });
+    return out;
+  })()`);
+  const ru = plain(dicts.ru);
+  const en = plain(dicts.en);
+  const zh = plain(dicts.zh);
+
+  assert.deepEqual(en, ru);
+  assert.deepEqual(zh, ru);
+  for (const key of ['history.title', 'history.empty', 'history.hint', 'history.meta', 'history.aria']) {
+    assert.ok(ru.includes(key), `нет ключа ${key}`);
+  }
+});

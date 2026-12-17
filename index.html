@@ -320,6 +320,45 @@
       color: var(--text-main);
     }
 
+    /* History mini-chart */
+    .history-meta {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      text-align: right;
+    }
+
+    .history-chart-wrap {
+      position: relative;
+      min-height: 140px;
+    }
+
+    .history-canvas {
+      width: 100%;
+      height: 180px;
+      display: block;
+    }
+
+    .history-empty {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      text-align: center;
+      padding: 12px;
+    }
+
+    .history-hint {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      margin-top: 8px;
+      text-align: center;
+    }
+
     .clock-meta-info {
       font-size: 0.8rem;
       color: var(--text-muted);
@@ -867,6 +906,20 @@
       </div>
     </div>
 
+    <div class="card history-card">
+      <div class="card-header">
+        <div class="card-title">
+          <span>📈</span> <span data-i18n="history.title">ИСТОРИЯ ПОКАЗАНИЙ</span>
+        </div>
+        <div class="history-meta" id="historyMeta"></div>
+      </div>
+      <div class="history-chart-wrap">
+        <canvas id="historyCanvas" class="history-canvas" width="1000" height="180" role="img" aria-label="График истории показаний часов" data-i18n-aria="history.aria"></canvas>
+        <div class="history-empty" id="historyEmpty" data-i18n="history.empty">Снимков пока нет — история появится после расчёта часов.</div>
+      </div>
+      <div class="history-hint" data-i18n="history.hint">Каждая точка — сохранённое показание часов в этом браузере; история не синхронизируется между устройствами.</div>
+    </div>
+
     <div class="card">
       <div class="news-section-header">
         <div>
@@ -1150,6 +1203,52 @@
     const RANGE_AWAY = 120;          // максимум сдвига ОТ полуночи, секунды
     const CONFIDENCE_ITEMS = 4;      // сколько значимых новостей дают «уверенность» 50%
     const SIGNIFICANT_DELTA = 0.2;   // порог значимости вклада новости, секунды
+    const TITLE_DEDUP_MIN_LENGTH = 20; // короткие заголовки не склеиваем по названию
+
+    // Схема события v1 (расширяет поля новости, старые поля сохраняются).
+    const EVENT_SCHEMA_VERSION = 1;
+    const EVENT_PRECISIONS = ['exact', 'date', 'unknown'];
+
+    /* ===== Маркеры направления =====
+     * Словарь ключевых слов сам по себе не знает НАПРАВЛЕНИЯ: «прекращение
+     * обстрелов» и «прекращение договора» выглядят одинаково. Эти два списка
+     * дают модели понятие «что происходит с угрозой»:
+     *
+     *   STOP  — угрозу гасят (окончание, отвод, прекращение, снижение…);
+     *   BREAK — договорённость ломают (разрыв, нарушение, выход, срыв…).
+     *
+     * Правила (см. analyzeArticle):
+     *   1) STOP + слова-угрозы  → угроза гасится: это разрядка, а не эскалация
+     *      («Отвод войск с фронта», «Прекращение ядерных испытаний»);
+     *   2) BREAK + слово-договор → договор ломается: это эскалация, а не разрядка
+     *      («Разрыв перемирия», «Выход из договора о нераспространении»).
+     * «отказ» стоит в обоих списках: «отказ от испытаний» — разрядка,
+     * «отказ от переговоров» — срыв переговоров (разбирается по слову-договору).
+     */
+    const STOP_MARKERS = [
+      "прекращени", "прекращен", "окончани", "окончан", "завершени", "завершен",
+      "остановк", "остановл", "остановлен", "отвод", "отход", "вывод", "сняти",
+      "деэскалаци", "разрядк", "снижени", "замирени", "прекращени огня", "отказ",
+      "запрет", "запрещени", "моратори",
+      // «cease» здесь НЕТ намеренно: оно совпало бы с «ceasefire» (перемирие —
+      // это слово-договор, а не маркер остановки) и переворачивало бы смысл.
+      "end", "ends", "ended", "ending", "stop", "stops", "stopped", "halt",
+      "halts", "halted", "withdraw", "pullout", "lift", "reduce", "reduces",
+      "reduced", "de-escalat", "deescalat"
+    ];
+    const BREAK_MARKERS = [
+      "разрыв", "разорв", "нарушени", "нарушен", "срыв", "сорван", "провал",
+      "провален", "возобновл", "возобновлен", "вышл", "выход", "отказ",
+      "приостанов", "заморозк", "прерван",
+      // «break» заменено на точные формы: «break» совпало бы с «breakthrough»
+      // («прорыв в переговорах» — это хорошо, а не срыв).
+      "breakdown", "broke", "breaks", "violat", "collaps", "resum", "suspend",
+      "exit", "fail", "scrap", "abandon"
+    ];
+
+    // Отрицания: «war does NOT stop» — это не остановка войны, а её продолжение.
+    // Маркер, перед которым стоит отрицание, сработавшим не считается.
+    const NEGATION_WORDS = ["not", "no", "never", "without", "не", "ни", "без"];
 
     // Вес источника. Ключ — sourceKey: подпись источника локализована
     // («Новости ООН» / «UN News» / «联合国新闻») и для этого не годится.
@@ -1163,6 +1262,11 @@
     // Автообновление ленты: пока вкладка открыта, раз в 5 минут подтягиваем
     // свежие новости, чтобы часы были «живыми», а не снимком момента открытия.
     const NEWS_REFRESH_MS = 5 * 60 * 1000;
+
+    // История показаний: последние снимки храним локально в браузере.
+    const HISTORY_KEY = 'doomsday-clock-history-v1';
+    const HISTORY_LIMIT = 200;
+    const HISTORY_CHART_POINTS = 60;
 
     /* ===== ИИ-анализ новостей (необязательный слой) =====
      * По умолчанию включён. Каждый заголовок оценивает языковая модель по
@@ -1395,6 +1499,11 @@
         'clock.basis': `Официальный базис Bulletin: {base} сек. | Расчетный сдвиг: {shift} сек.`,
         'clock.quality': `В расчёте {sig} значимых новостей из {total} · уверенность модели: {conf}%`,
         'clock.updatedAt': `Обновлено: {time}`,
+        'history.title': `ИСТОРИЯ ПОКАЗАНИЙ`,
+        'history.empty': `Снимков пока нет — история появится после расчёта часов.`,
+        'history.hint': `Каждая точка — сохранённое показание часов в этом браузере; история не синхронизируется между устройствами.`,
+        'history.meta': `Снимков: {n} · последнее изменение: {time}`,
+        'history.aria': `График истории показаний часов`,
         'telemetry.title': `ТЕЛЕМЕТРИЯ 5 ВЕКТОРОВ УГРОЗ`,
         'defcon.5': `СТАБИЛЬНЫЙ`,
         'defcon.4': `ПОВЫШЕННАЯ НАПРЯЖЕННОСТЬ`,
@@ -1444,6 +1553,7 @@
         'feed.fileProtoToast': `Запуск из файла: онлайн-новости недоступны. Откройте сайт в интернете.`,
         'feed.offlineToast': `Сеть недоступна — показаны уже загруженные новости`,
         'news.today': `Сегодня`,
+        'news.unknownDate': `Дата не указана`,
         'news.unknownSource': `Инфо-агентство`,
         'news.translatedBadge': `🌐 перевод`,
         'news.translatedTitle': `Заголовок переведён автоматически`,
@@ -1548,6 +1658,11 @@
         'clock.basis': `Bulletin baseline: {base} s | News-driven shift: {shift} s`,
         'clock.quality': `{sig} significant items of {total} in the calculation · model confidence: {conf}%`,
         'clock.updatedAt': `Updated: {time}`,
+        'history.title': `READING HISTORY`,
+        'history.empty': `No snapshots yet — history will appear after the clock is calculated.`,
+        'history.hint': `Each point is a saved clock reading in this browser; history is not synced across devices.`,
+        'history.meta': `Snapshots: {n} · last change: {time}`,
+        'history.aria': `Clock reading history chart`,
         'telemetry.title': `5 THREAT VECTORS TELEMETRY`,
         'defcon.5': `STABLE`,
         'defcon.4': `ELEVATED TENSION`,
@@ -1597,6 +1712,7 @@
         'feed.fileProtoToast': `Opened from a file: online news is unavailable. Open the site over the internet.`,
         'feed.offlineToast': `Offline — showing already loaded news`,
         'news.today': `Today`,
+        'news.unknownDate': `Date unknown`,
         'news.unknownSource': `News agency`,
         'news.translatedBadge': `🌐 translated`,
         'news.translatedTitle': `Headline translated automatically`,
@@ -1701,6 +1817,11 @@
         'clock.basis': `Bulletin 基准：{base} 秒 ｜ 新闻影响偏移：{shift} 秒`,
         'clock.quality': `参与计算的重要新闻：{total} 条中 {sig} 条 · 模型置信度：{conf}%`,
         'clock.updatedAt': `更新于 {time}`,
+        'history.title': `读数历史`,
+        'history.empty': `暂无快照——计算时钟后将显示历史。`,
+        'history.hint': `每个点代表此浏览器中保存的一次时钟读数；历史不会在设备间同步。`,
+        'history.meta': `快照：{n} · 最近变化：{time}`,
+        'history.aria': `时钟读数历史图表`,
         'telemetry.title': `五大威胁领域遥测`,
         'defcon.5': `稳定`,
         'defcon.4': `紧张加剧`,
@@ -1750,6 +1871,7 @@
         'feed.fileProtoToast': `从文件打开：无法获取在线新闻，请通过互联网访问网站。`,
         'feed.offlineToast': `离线中——显示已加载的新闻`,
         'news.today': `今天`,
+        'news.unknownDate': `日期未知`,
         'news.unknownSource': `通讯社`,
         'news.translatedBadge': `🌐 已翻译`,
         'news.translatedTitle': `标题已自动翻译`,
@@ -1937,6 +2059,9 @@
       document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
         el.placeholder = t(el.getAttribute('data-i18n-placeholder'));
       });
+      document.querySelectorAll('[data-i18n-aria]').forEach(el => {
+        el.setAttribute('aria-label', t(el.getAttribute('data-i18n-aria')));
+      });
       renderFeedStatus();
       renderLangPicker();
       refreshScenarioLabels();
@@ -1967,7 +2092,7 @@
       baseSeconds: BASE_SECONDS,
       currentSeconds: 90,
       calculatedShift: 0,
-      newsList: [...INITIAL_NEWS],
+      newsList: normalizeEvents(INITIAL_NEWS),
       currentFilter: 'all',
       showAll: false,
       audioEnabled: false,
@@ -1979,6 +2104,15 @@
       significantCount: 0,
       totalCount: 0,
       confidence: 0,
+      // Момент расчёта и время последнего обновления показаний.
+      // Системные часы читаются только на границе (recomputeClock), сам расчёт
+      // получает asOf параметром и не зависит от текущего времени.
+      asOf: null,
+      updatedAt: null,
+      // История показаний (последние снимки) и признак активного сценария:
+      // вымышленные сценарии не должны попадать в реальную историю.
+      history: loadHistory(),
+      activeScenario: null,
       // ИИ-слой: включён по умолчанию, но пока посредник не настроен —
       // считается выключенным (см. aiConfigured).
       aiEnabled: loadAiEnabled(),
@@ -2278,47 +2412,6 @@
       return false;
     }
 
-    /* ===== Маркеры направления =====
-     * Словарь ключевых слов сам по себе не знает НАПРАВЛЕНИЯ: «прекращение
-     * обстрелов» и «прекращение договора» выглядят одинаково. Эти два списка
-     * дают модели понятие «что происходит с угрозой»:
-     *
-     *   STOP  — угрозу гасят (окончание, отвод, прекращение, снижение…);
-     *   BREAK — договорённость ломают (разрыв, нарушение, выход, срыв…).
-     *
-     * Правила (см. analyzeArticle):
-     *   1) STOP + слова-угрозы  → угроза гасится: это разрядка, а не эскалация
-     *      («Отвод войск с фронта», «Прекращение ядерных испытаний»);
-     *   2) BREAK + слово-договор → договор ломается: это эскалация, а не разрядка
-     *      («Разрыв перемирия», «Выход из договора о нераспространении»).
-     * «отказ» стоит в обоих списках: «отказ от испытаний» — разрядка,
-     * «отказ от переговоров» — срыв переговоров (разбирается по слову-договору).
-     */
-    const STOP_MARKERS = [
-      "прекращени", "прекращен", "окончани", "окончан", "завершени", "завершен",
-      "остановк", "остановл", "остановлен", "отвод", "отход", "вывод", "сняти",
-      "деэскалаци", "разрядк", "снижени", "замирени", "прекращени огня", "отказ",
-      "запрет", "запрещени", "моратори",
-      // «cease» здесь НЕТ намеренно: оно совпало бы с «ceasefire» (перемирие —
-      // это слово-договор, а не маркер остановки) и переворачивало бы смысл.
-      "end", "ends", "ended", "ending", "stop", "stops", "stopped", "halt",
-      "halts", "halted", "withdraw", "pullout", "lift", "reduce", "reduces",
-      "reduced", "de-escalat", "deescalat"
-    ];
-    const BREAK_MARKERS = [
-      "разрыв", "разорв", "нарушени", "нарушен", "срыв", "сорван", "провал",
-      "провален", "возобновл", "возобновлен", "вышл", "выход", "отказ",
-      "приостанов", "заморозк", "прерван",
-      // «break» заменено на точные формы: «break» совпало бы с «breakthrough»
-      // («прорыв в переговорах» — это хорошо, а не срыв).
-      "breakdown", "broke", "breaks", "violat", "collaps", "resum", "suspend",
-      "exit", "fail", "scrap", "abandon"
-    ];
-
-    // Отрицания: «war does NOT stop» — это не остановка войны, а её продолжение.
-    // Маркер, перед которым стоит отрицание, сработавшим не считается.
-    const NEGATION_WORDS = ["not", "no", "never", "without", "не", "ни", "без"];
-
     // Совпадение маркера с учётом отрицания (одиночные и фразовые ключи).
     function markerMatch(words, keyword) {
       const parts = keywordParts(keyword);
@@ -2415,12 +2508,425 @@
         keywords: detectedKeywords.slice(0, 4)
       };
     }
-    // Возраст новости в днях (null — если дата не распознана: сценарии и ручные записи).
-    function newsAgeDays(item) {
-      if (!item.date) return null;
-      const time = Date.parse(item.date);
-      if (isNaN(time)) return null;
-      return Math.max(0, (Date.now() - time) / 86400000);
+    // Приводит asOf к канонической ISO-строке. Если момент не передан —
+    // системные часы читаются один раз на границе расчёта.
+    function normalizeAsOf(asOf) {
+      if (asOf instanceof Date && !isNaN(asOf.getTime())) return asOf.toISOString();
+      if (typeof asOf === 'number' && Number.isFinite(asOf)) return new Date(asOf).toISOString();
+      if (typeof asOf === 'string') {
+        const parsed = Date.parse(asOf);
+        if (!isNaN(parsed)) return new Date(parsed).toISOString();
+      }
+      return new Date().toISOString();
+    }
+
+    // Возраст новости в днях на момент asOf (null — если дата не распознана:
+    // сценарии и ручные записи). Без asOf используется текущий момент.
+    function newsAgeDays(item, asOf) {
+      if (!item) return null;
+      let time = item.date ? Date.parse(item.date) : NaN;
+      if (!Number.isFinite(time) && item.publishedAt) time = Date.parse(item.publishedAt);
+      if (!Number.isFinite(time)) return null;
+      const nowMs = typeof asOf === 'number' ? asOf : Date.parse(normalizeAsOf(asOf));
+      if (!Number.isFinite(nowMs)) return null;
+      return Math.max(0, (nowMs - time) / 86400000);
+    }
+
+    // Канонический URL для дедупликации: без схемы, www., якоря,
+    // хвостового слэша, дублей слэшей, трекинговых параметров и с
+    // отсортированными оставшимися query-параметрами.
+    function canonicalNewsUrl(rawUrl) {
+      const value = String(rawUrl || '').trim();
+      if (!value) return '';
+      try {
+        const u = new URL(value);
+        const drop = [];
+        u.searchParams.forEach((_, key) => {
+          if (/^(utm_.*|fbclid|gclid|yclid|mc_cid|mc_eid|igshid)$/i.test(key)) drop.push(key);
+        });
+        drop.forEach((key) => u.searchParams.delete(key));
+        u.hash = '';
+        let pathname = (u.pathname || '/').replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+        if (!pathname) pathname = '/';
+        const host = u.hostname.replace(/^www\./i, '') + (u.port ? ':' + u.port : '');
+        const pairs = [];
+        u.searchParams.forEach((paramValue, key) => pairs.push([key, paramValue]));
+        pairs.sort((a, b) => {
+          if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
+          if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
+          return 0;
+        });
+        const search = pairs.length
+          ? '?' + pairs.map(([key, paramValue]) =>
+            encodeURIComponent(key) + '=' + encodeURIComponent(paramValue)).join('&')
+          : '';
+        return host + pathname + search;
+      } catch (e) {
+        return value.replace(/#.*$/, '').replace(/\?.*$/, '').replace(/\/+$/, '').toLowerCase();
+      }
+    }
+
+    // Ключ заголовка для дедупликации: регистр, пробелы и пунктуация не важны.
+    function normalizeTitleKey(title) {
+      return normalizeText(title).replace(/[^\p{L}\p{N}]+/gu, '');
+    }
+
+    // Все идентификаторы новости: id, кластер, канонический URL, заголовок.
+    // Любое совпадение означает, что это та же новость (дубль).
+    function newsIdentityKeys(item) {
+      if (!item || typeof item !== 'object') return [];
+      const keys = [];
+      const id = item.id !== undefined && item.id !== null ? String(item.id).trim() : '';
+      if (id) keys.push('id:' + id);
+      const cluster = item.clusterId !== undefined && item.clusterId !== null
+        ? String(item.clusterId).trim() : '';
+      if (cluster) keys.push('cluster:' + cluster);
+      const url = canonicalNewsUrl(item.link || item.url);
+      if (url) keys.push('url:' + url);
+      const title = normalizeTitleKey(item.title);
+      // Очень короткие заголовки («Война», «Обзор») слишком легко совпадают
+      // у разных событий — по названию склеиваем только достаточно длинные.
+      if (title.length >= TITLE_DEDUP_MIN_LENGTH) keys.push('title:' + title);
+      return keys;
+    }
+
+    // Ключи для кластеризации: явный clusterId авторитетен и не смешивается
+    // с другими clusterId через общий заголовок/URL. Без clusterId — обычные
+    // ключи идентичности.
+    function newsClusterKeys(item) {
+      if (!item || typeof item !== 'object') return [];
+      const cluster = item.clusterId !== undefined && item.clusterId !== null
+        ? String(item.clusterId).trim() : '';
+      if (cluster) return ['cluster:' + cluster];
+      return newsIdentityKeys(item).filter((key) => key.indexOf('cluster:') !== 0);
+    }
+
+    // Чистое слияние ленты: существующий список не мутируется, дубли по
+    // id/clusterId/URL/длинному заголовку отсекаются, ключи дублей тоже
+    // запоминаются (цепочка повторов не просочится). Новые элементы идут
+    // перед существующими в порядке ленты.
+    function mergeNewsItems(existingList, fetchedItems) {
+      const existing = Array.isArray(existingList) ? existingList : [];
+      const existingKeys = new Set();
+      existing.forEach((item) => {
+        newsIdentityKeys(item).forEach((key) => existingKeys.add(key));
+      });
+      const addedItems = [];
+      (Array.isArray(fetchedItems) ? fetchedItems : []).forEach((item) => {
+        if (!item || typeof item !== 'object') return;
+        const keys = newsIdentityKeys(item);
+        const isDuplicate = keys.some((key) => existingKeys.has(key));
+        if (!isDuplicate) addedItems.push(item);
+        keys.forEach((key) => existingKeys.add(key));
+      });
+      return {
+        addedItems: addedItems,
+        newsList: addedItems.concat(existing)
+      };
+    }
+
+    /* ===== Схема события v1 =====
+     * Слой «новости → события»: чистая нормализация без потери старых полей
+     * (id/title/summary/date/source/sourceKey/link остаются как были).
+     *
+     * Время — это данные:
+     *   occurredAt  — когда событие случилось (если известно);
+     *   publishedAt — когда источник опубликовал (из pubDate/date);
+     *   availableAt — когда мы узнали (момент получения ленты, не публикации);
+     *   precision   — exact (полный timestamp) | date (только дата) | unknown.
+     */
+    function normalizeEventTime(value) {
+      if (value === null || value === undefined || value === '') {
+        return { value: null, precision: 'unknown' };
+      }
+      const tag = Object.prototype.toString.call(value);
+      if (tag === '[object Date]') {
+        const ms = value.getTime();
+        return Number.isFinite(ms)
+          ? { value: new Date(ms).toISOString(), precision: 'exact' }
+          : { value: null, precision: 'unknown' };
+      }
+      if (typeof value === 'number') {
+        return Number.isFinite(value)
+          ? { value: new Date(value).toISOString(), precision: 'exact' }
+          : { value: null, precision: 'unknown' };
+      }
+      const raw = String(value).trim();
+      if (!raw) return { value: null, precision: 'unknown' };
+
+      // Дата без времени: YYYY-MM-DD (с проверкой, что день существует).
+      if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+        const ms = Date.parse(raw + 'T00:00:00Z');
+        if (!Number.isFinite(ms)) return { value: null, precision: 'unknown' };
+        const iso = new Date(ms).toISOString();
+        if (iso.slice(0, 10) !== raw) return { value: null, precision: 'unknown' };
+        return { value: raw, precision: 'date' };
+      }
+
+      // Формат rss2json: «YYYY-MM-DD HH:MM:SS» (считаем UTC).
+      const feedMatch = raw.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$/);
+      if (feedMatch) {
+        const timePart = feedMatch[2].length === 5 ? feedMatch[2] + ':00' : feedMatch[2];
+        const ms = Date.parse(feedMatch[1] + 'T' + timePart + 'Z');
+        if (Number.isFinite(ms)) {
+          return { value: new Date(ms).toISOString(), precision: 'exact' };
+        }
+        return { value: null, precision: 'unknown' };
+      }
+
+      const ms = Date.parse(raw);
+      if (Number.isFinite(ms)) {
+        return { value: new Date(ms).toISOString(), precision: 'exact' };
+      }
+      return { value: null, precision: 'unknown' };
+    }
+
+    function normalizeEvent(item, options) {
+      if (!item || typeof item !== 'object') return null;
+      const opts = options || {};
+      const hasOwn = (key) => Object.prototype.hasOwnProperty.call(item, key);
+
+      const publishedSource = hasOwn('publishedAt') &&
+        item.publishedAt !== null && item.publishedAt !== undefined && item.publishedAt !== ''
+        ? item.publishedAt : item.date;
+      const pub = normalizeEventTime(publishedSource);
+      const occ = normalizeEventTime(item.occurredAt);
+
+      const availableSource = hasOwn('availableAt') &&
+        item.availableAt !== null && item.availableAt !== undefined && item.availableAt !== ''
+        ? item.availableAt : opts.availableAt;
+      const avail = normalizeEventTime(availableSource);
+
+      const precision = EVENT_PRECISIONS.indexOf(item.precision) >= 0
+        ? item.precision
+        : (pub.precision !== 'unknown' ? pub.precision : occ.precision);
+
+      const contrib = itemContribution(item);
+      const computedDirection = contrib.delta > 0 ? 1 : (contrib.delta < 0 ? -1 : 0);
+      const direction = item.direction === -1 || item.direction === 0 || item.direction === 1
+        ? item.direction : computedDirection;
+      let severity;
+      if (typeof item.severity === 'number' && Number.isFinite(item.severity) && item.severity >= 0) {
+        severity = Math.min(1, item.severity);
+      } else {
+        severity = Math.abs(contrib.delta) / ITEM_DELTA_CAP;
+        if (!Number.isFinite(severity) || severity < 0) severity = 0;
+        severity = Math.min(1, severity);
+      }
+      severity = Math.round(severity * 1000) / 1000;
+
+      const status = item.status === 'resolved' || item.resolved === true
+        ? 'resolved' : 'active';
+
+      let confidence = null;
+      if (typeof item.confidence === 'number' && Number.isFinite(item.confidence)) {
+        confidence = Math.max(0, Math.min(1, item.confidence));
+      }
+
+      const halfLifeDays = typeof item.halfLifeDays === 'number' &&
+        Number.isFinite(item.halfLifeDays) && item.halfLifeDays > 0
+        ? item.halfLifeDays : NEWS_HALF_LIFE_DAYS;
+
+      const clusterRaw = item.clusterId !== undefined && item.clusterId !== null
+        ? String(item.clusterId).trim() : '';
+      const clusterId = clusterRaw || null;
+
+      const versionRaw = Number(item.version);
+      const version = Number.isInteger(versionRaw) && versionRaw > 0
+        ? versionRaw : EVENT_SCHEMA_VERSION;
+
+      const url = typeof item.url === 'string' && item.url.trim()
+        ? item.url.trim()
+        : (typeof item.link === 'string' ? item.link.trim() : '');
+      const source = item.source !== undefined && item.source !== null
+        ? item.source : (item.sourceKey || '');
+      const quote = typeof item.quote === 'string' ? item.quote : '';
+
+      let legacyDate = item.date;
+      if (legacyDate === undefined || legacyDate === null || legacyDate === '') {
+        legacyDate = pub.value ? String(pub.value).slice(0, 10) : null;
+      }
+
+      return Object.assign({}, item, {
+        schemaVersion: EVENT_SCHEMA_VERSION,
+        occurredAt: occ.value,
+        publishedAt: pub.value,
+        availableAt: avail.value,
+        precision: precision,
+        source: source,
+        url: url,
+        link: item.link !== undefined ? item.link : (url || ''),
+        quote: quote,
+        category: item.category || contrib.category || null,
+        severity: severity,
+        direction: direction,
+        confidence: confidence,
+        halfLifeDays: halfLifeDays,
+        clusterId: clusterId,
+        version: version,
+        status: status,
+        date: legacyDate
+      });
+    }
+
+    function normalizeEvents(items, options) {
+      if (!Array.isArray(items)) return [];
+      return items.map((item) => normalizeEvent(item, options)).filter(Boolean);
+    }
+
+    /* ===== Слой состояний кризисов =====
+     * События (v1) → состояния кризисов. Правила:
+     *   - повтор того же факта в том же кластере/версии не удваивает вклад;
+     *   - новая версия заменяет старую (кризис живёт, пока не завершён/заменён);
+     *   - absence of news не закрывает кризис: после staleDays (7) статус stale,
+     *     но не resolved;
+     *   - явный status='resolved' у последней версии закрывает кризис;
+     *   - конфликт одинаковой последней версии (разные направления или
+     *     active+resolved) — статус conflict без вклада (direction/severity null).
+     */
+    function eventCrisisKey(event) {
+      if (event.clusterId) return 'cluster:' + event.clusterId;
+      const keys = newsIdentityKeys(event);
+      return keys.length ? keys[0] : 'event:' + (event.id || event.url || event.title || 'unknown');
+    }
+
+    function eventTimestampMs(event) {
+      const candidates = [event.availableAt, event.publishedAt, event.occurredAt];
+      for (let i = 0; i < candidates.length; i++) {
+        const parsed = normalizeEventTime(candidates[i]);
+        if (parsed.value) {
+          const ms = Date.parse(parsed.value);
+          if (Number.isFinite(ms)) return ms;
+        }
+      }
+      return null;
+    }
+
+    function buildCrisisStates(events, asOf, options) {
+      const opts = options || {};
+      const asOfIso = normalizeAsOf(asOf);
+      const asOfMs = Date.parse(asOfIso);
+      const staleAfterDays = typeof opts.staleDays === 'number' &&
+        Number.isFinite(opts.staleDays) && opts.staleDays > 0
+        ? opts.staleDays : 7;
+
+      const entries = [];
+      (Array.isArray(events) ? events : []).forEach((raw, index) => {
+        if (!raw || typeof raw !== 'object') return;
+        const ev = normalizeEvent(raw);
+        if (!ev) return;
+        entries.push({ ev: ev, index: index, keys: newsClusterKeys(ev) });
+      });
+
+      // Кластеры по всем ключам идентичности (id, clusterId, URL, длинный
+      // заголовок), транзитивно — так же, как в computeClock.
+      const parent = entries.map((_, i) => i);
+      const findRoot = (i) => {
+        let root = i;
+        while (parent[root] !== root) root = parent[root];
+        while (parent[i] !== root) {
+          const next = parent[i];
+          parent[i] = root;
+          i = next;
+        }
+        return root;
+      };
+      const unionRoots = (a, b) => {
+        const ra = findRoot(a);
+        const rb = findRoot(b);
+        if (ra !== rb) parent[rb] = ra;
+      };
+      const keyOwner = new Map();
+      entries.forEach((entry, idx) => {
+        entry.keys.forEach((key) => {
+          if (keyOwner.has(key)) unionRoots(idx, keyOwner.get(key));
+          else keyOwner.set(key, idx);
+        });
+      });
+      const groups = new Map();
+      entries.forEach((entry, idx) => {
+        const root = findRoot(idx);
+        if (!groups.has(root)) groups.set(root, []);
+        groups.get(root).push(entry);
+      });
+
+      const states = [];
+      groups.forEach((groupEntries) => {
+        const evs = groupEntries.map((e) => e.ev);
+        const indices = groupEntries.map((e) => e.index).sort((a, b) => a - b);
+        const allKeys = [];
+        groupEntries.forEach((entry) => entry.keys.forEach((key) => {
+          if (allKeys.indexOf(key) === -1) allKeys.push(key);
+        }));
+        const clusterKeys = allKeys.filter((key) => key.indexOf('cluster:') === 0).sort();
+        const otherKeys = allKeys.filter((key) => key.indexOf('cluster:') !== 0).sort();
+        const id = clusterKeys.length ? clusterKeys[0]
+          : (otherKeys.length ? otherKeys[0]
+            : 'event:' + (evs[0].id || evs[0].url || evs[0].title || 'unknown'));
+
+        const maxVersion = Math.max.apply(null, evs.map((e) => e.version || 1));
+        const latestEntries = groupEntries.filter((e) => (e.ev.version || 1) === maxVersion);
+        const latest = latestEntries.map((e) => e.ev);
+        const latestEventIndices = latestEntries.map((e) => e.index).sort((a, b) => a - b);
+        const times = evs.map((e) => eventTimestampMs(e)).filter((ms) => ms !== null);
+        const firstMs = times.length ? Math.min.apply(null, times) : null;
+        const lastMs = times.length ? Math.max.apply(null, times) : null;
+        const ageDays = lastMs !== null ? Math.max(0, (asOfMs - lastMs) / 86400000) : null;
+
+        const statuses = new Set(latest.map((e) => e.status || 'active'));
+        const directions = new Set(latest.map((e) => e.direction));
+        let status;
+        let direction = null;
+        let severity = null;
+
+        if (statuses.has('resolved') && statuses.has('active')) {
+          status = 'conflict';
+        } else if (statuses.has('resolved')) {
+          status = 'resolved';
+          direction = 0;
+          severity = 0;
+        } else if (directions.size > 1) {
+          status = 'conflict';
+        } else {
+          direction = latest[0].direction;
+          severity = Math.max.apply(null, latest.map((e) =>
+            typeof e.severity === 'number' ? e.severity : 0));
+          status = (ageDays !== null && ageDays >= staleAfterDays) ? 'stale' : 'active';
+        }
+
+        states.push({
+          id: id,
+          status: status,
+          resolved: status === 'resolved',
+          stale: status === 'stale',
+          version: maxVersion,
+          direction: direction,
+          severity: severity,
+          firstSeen: firstMs === null ? null : new Date(firstMs).toISOString(),
+          lastSeen: lastMs === null ? null : new Date(lastMs).toISOString(),
+          asOf: asOfIso,
+          ageDays: ageDays === null ? null : Math.round(ageDays * 1000) / 1000,
+          staleAfterDays: staleAfterDays,
+          eventCount: evs.length,
+          eventIds: evs.map((e) => e.id).filter((id) => id !== undefined && id !== null),
+          eventIndices: indices,
+          latestEventIndices: latestEventIndices
+        });
+      });
+
+      states.sort((a, b) => (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)));
+      return states;
+    }
+
+    // Подпись даты для карточки/окна: пустая дата честно показывается как
+    // «Дата не указана», а не как «Сегодня».
+    function newsDateLabel(item) {
+      if (!item) return t('news.unknownDate');
+      const raw = item.date || item.publishedAt || null;
+      if (!raw) return t('news.unknownDate');
+      const text = String(raw);
+      if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+      return text;
     }
 
     // Вес источника по ключу (см. SOURCE_WEIGHTS).
@@ -2645,13 +3151,21 @@
     }
 
     /* Чистый расчёт часов: считает вклад новостей и положение стрелки,
-     * не трогая state. Нужен ещё и для того, чтобы заранее посчитать
-     * сценарии (правдивые цифры на кнопках), не сбивая текущие показания.
+     * не трогая state и не изменяя переданные объекты. Нужен ещё и для того,
+     * чтобы заранее посчитать сценарии (правдивые цифры на кнопках), не сбивая
+     * текущие показания.
+     *
+     * asOf — момент расчёта (ISO-строка, timestamp или Date). Если не передан,
+     * системные часы читаются один раз здесь, на границе расчёта.
      *
      * Возвращает: shift (секунды), seconds (время до полуночи),
-     * vectorTotals (суммы по 5 векторам), significantCount, confidence.
+     * vectorTotals (суммы по 5 векторам), significantCount, totalCount,
+     * confidence, asOf и items (разобранные копии без ссылок на вход).
      */
-    function computeClock(items, baseSeconds) {
+    function computeClock(items, baseSeconds, asOf) {
+      const asOfIso = normalizeAsOf(asOf);
+      const asOfMs = Date.parse(asOfIso);
+
       const vectorTotals = {
         nuclear: { sumDelta: 0, count: 0 },
         conflict: { sumDelta: 0, count: 0 },
@@ -2661,47 +3175,136 @@
       };
 
       // 1. Оцениваем каждую новость (ИИ, если доступен, иначе словарь),
-      //    применяем вес источника, запоминаем возраст.
-      const analyzed = (items || []).map((item) => {
+      //    применяем вес источника, запоминаем возраст. Входные объекты не
+      //    меняем; в результат кладём только индекс исходного элемента.
+      const analyzed = [];
+      (items || []).forEach((item, index) => {
+        if (!item || typeof item !== 'object') return;
+
+        const keys = newsIdentityKeys(item);
+        const itemWeight = sourceWeight(item);
         const contrib = itemContribution(item);
-        const delta = contrib.delta * sourceWeight(item);
-        item.computedCategory = item.category || contrib.category || null;
-        item.computedDelta = Math.round(delta * 10) / 10;
-        item.detectedKeywords = contrib.keywords;
-        item.deltaSource = contrib.source;
-        return { item: item, delta: item.computedDelta, ageDays: newsAgeDays(item) };
+        const rawDelta = contrib.delta;
+        const delta = Math.round(rawDelta * itemWeight * 10) / 10;
+        const ageDays = newsAgeDays(item, asOfMs);
+
+        analyzed.push({
+          index: index,
+          duplicate: false,
+          excluded: false,
+          crisisStatus: null,
+          category: item.category || contrib.category || null,
+          rawDelta: rawDelta,
+          delta: delta,
+          deltaSource: contrib.source,
+          keywords: contrib.keywords || [],
+          ageDays: ageDays,
+          sourceWeightValue: itemWeight,
+          keys: keys,
+          significant: false,
+          weight: 0,
+          weightedDelta: 0
+        });
       });
 
-      // 2. Вес свежести: самая свежая датированная новость весит 1,
+      // 1b. Слой состояний кризисов: кластеры по id/clusterId/URL/длинному
+      //     заголовку, версии, resolved/conflict, stale. Представитель
+      //     активного/устаревшего кластера выбирается детерминированно среди
+      //     последней версии (не зависит от порядка ленты): значимая важнее
+      //     нейтральной, затем вес источника, |вклад|, свежесть, стабильный ключ.
+      const crisisStates = buildCrisisStates(items, asOfIso);
+      const analyzedByIndex = new Map();
+      analyzed.forEach((a) => analyzedByIndex.set(a.index, a));
+
+      const betterRepresentative = (a, b) => {
+        const aSig = Math.abs(a.delta) >= SIGNIFICANT_DELTA;
+        const bSig = Math.abs(b.delta) >= SIGNIFICANT_DELTA;
+        if (aSig !== bSig) return aSig;
+        if (a.sourceWeightValue !== b.sourceWeightValue) {
+          return a.sourceWeightValue > b.sourceWeightValue;
+        }
+        const aAbs = Math.abs(a.delta);
+        const bAbs = Math.abs(b.delta);
+        if (aAbs !== bAbs) return aAbs > bAbs;
+        if (a.delta !== b.delta) return a.delta > b.delta;
+        const aAge = a.ageDays === null ? Infinity : a.ageDays;
+        const bAge = b.ageDays === null ? Infinity : b.ageDays;
+        if (aAge !== bAge) return aAge < bAge;
+        const aKey = a.keys.join('|');
+        const bKey = b.keys.join('|');
+        if (aKey !== bKey) return aKey < bKey;
+        const aFingerprint = [a.category, a.deltaSource, a.rawDelta, (a.keywords || []).join(',')].join('|');
+        const bFingerprint = [b.category, b.deltaSource, b.rawDelta, (b.keywords || []).join(',')].join('|');
+        if (aFingerprint !== bFingerprint) return aFingerprint < bFingerprint;
+        // Только полностью идентичные по разбору элементы — порядок не важен.
+        return a.index < b.index;
+      };
+
+      crisisStates.forEach((state) => {
+        const crisisIndices = state.eventIndices || [];
+        crisisIndices.forEach((idx) => {
+          const entry = analyzedByIndex.get(idx);
+          if (entry) entry.crisisStatus = state.status;
+        });
+        if (state.status === 'resolved' || state.status === 'conflict') {
+          crisisIndices.forEach((idx) => {
+            const entry = analyzedByIndex.get(idx);
+            if (entry) entry.excluded = true;
+          });
+          return;
+        }
+        const latest = (state.latestEventIndices || crisisIndices)
+          .map((idx) => analyzedByIndex.get(idx)).filter(Boolean);
+        if (latest.length === 0) return;
+        let best = latest[0];
+        for (let i = 1; i < latest.length; i++) {
+          if (betterRepresentative(latest[i], best)) best = latest[i];
+        }
+        crisisIndices.forEach((idx) => {
+          const entry = analyzedByIndex.get(idx);
+          if (entry) entry.duplicate = entry !== best;
+        });
+      });
+
+      analyzed.forEach((a) => {
+        delete a.keys;
+        delete a.sourceWeightValue;
+      });
+
+      // 2. Вес свежести: самая свежая ДАТИРОВАННАЯ ЗНАЧИМАЯ новость весит 1,
       //    остальные затухают с периодом полураспада NEWS_HALF_LIFE_DAYS.
-      const datedAges = analyzed
+      //    Нейтральные новости не должны сдвигать точку отсчёта свежести:
+      //    иначе добавление безобидного свежего заголовка меняло бы часы.
+      const significantItems = analyzed.filter(
+        (a) => !a.duplicate && !a.excluded && Math.abs(a.delta) >= SIGNIFICANT_DELTA
+      );
+      const datedAges = significantItems
         .filter((a) => a.ageDays !== null)
         .map((a) => a.ageDays);
       const newestAge = datedAges.length ? Math.min.apply(null, datedAges) : 0;
 
-      // 3. Средневзвешенный вклад — ТОЛЬКО по значимым новостям.
-      //    Нейтральная новость это не «спокойствие», а просто отсутствие
-      //    ключевых слов: если её учитывать, показания часов начинают зависеть
-      //    от того, сколько безобидных заголовков вернула лента.
+      // 3. Средневзвешенный вклад — ТОЛЬКО по значимым уникальным новостям.
       let weightedSum = 0;
       let significantWeight = 0;
       let significantCount = 0;
 
-      analyzed.forEach((a) => {
-        if (Math.abs(a.delta) < SIGNIFICANT_DELTA) return;
-
+      significantItems.forEach((a) => {
         const weight = a.ageDays === null
           ? 1
           : Math.pow(0.5, (a.ageDays - newestAge) / NEWS_HALF_LIFE_DAYS);
         const weightedDelta = a.delta * weight;
 
+        a.significant = true;
+        a.weight = weight;
+        a.weightedDelta = weightedDelta;
+
         weightedSum += weightedDelta;
         significantWeight += weight;
         significantCount++;
 
-        if (vectorTotals[a.item.computedCategory]) {
-          vectorTotals[a.item.computedCategory].sumDelta += weightedDelta;
-          vectorTotals[a.item.computedCategory].count++;
+        if (vectorTotals[a.category]) {
+          vectorTotals[a.category].sumDelta += weightedDelta;
+          vectorTotals[a.category].count++;
         }
       });
 
@@ -2724,19 +3327,164 @@
         seconds: seconds,
         vectorTotals: vectorTotals,
         significantCount: significantCount,
-        totalCount: analyzed.length,
-        confidence: confidence
+        totalCount: analyzed.filter((a) => !a.duplicate && !a.excluded).length,
+        duplicateCount: analyzed.filter((a) => a.duplicate).length,
+        excludedCount: analyzed.filter((a) => a.excluded).length,
+        confidence: confidence,
+        asOf: asOfIso,
+        crisisStates: crisisStates,
+        items: analyzed
       };
     }
 
-    function recomputeClock() {
-      const result = computeClock(state.newsList, state.baseSeconds);
+    // Переносит результаты чистого расчёта на объекты списка для интерфейса.
+    // Единственное место, где computeClock-результат превращается в поля item.
+    function applyClockAnnotations(result, items) {
+      (result.items || []).forEach((a) => {
+        const item = items && items[a.index];
+        if (!item || typeof item !== 'object') return;
+        item.computedCategory = a.category;
+        item.computedDelta = a.delta;
+        item.detectedKeywords = a.keywords;
+        item.deltaSource = a.deltaSource;
+        item.computedDuplicate = a.duplicate;
+        item.computedExcluded = a.excluded;
+        item.computedCrisisStatus = a.crisisStatus;
+      });
+    }
 
+    /* ===== История показаний =====
+     * Чистые функции снимков и localStorage-обёртки. Снимок привязан к asOf
+     * расчёта; вымышленные сценарии в историю не пишутся.
+     */
+
+    function normalizeSnapshotEntry(entry) {
+      if (!entry || typeof entry !== 'object') return null;
+      const time = Date.parse(entry.asOf);
+      if (!Number.isFinite(time)) return null;
+      if (entry.seconds === null || entry.seconds === undefined || entry.seconds === '') return null;
+      const seconds = Number(entry.seconds);
+      if (!Number.isFinite(seconds)) return null;
+      const shift = Number(entry.shift);
+      const confidence = Number(entry.confidence);
+      const base = Number(entry.baseSeconds);
+      const significantCount = Number(entry.significantCount);
+      const totalCount = Number(entry.totalCount);
+      return {
+        asOf: new Date(time).toISOString(),
+        seconds: Math.round(seconds),
+        shift: Number.isFinite(shift) ? Math.round(shift * 10) / 10 : 0,
+        confidence: Number.isFinite(confidence) ? Math.round(confidence * 1000) / 1000 : 0,
+        baseSeconds: Number.isFinite(base) ? base : BASE_SECONDS,
+        significantCount: Number.isFinite(significantCount) ? Math.round(significantCount) : 0,
+        totalCount: Number.isFinite(totalCount) ? Math.round(totalCount) : 0
+      };
+    }
+
+    function sanitizeHistory(value, limit = HISTORY_LIMIT) {
+      let raw = value;
+      if (typeof raw === 'string') {
+        try { raw = JSON.parse(raw); } catch (e) { return []; }
+      }
+      if (!Array.isArray(raw)) return [];
+      const max = Number.isFinite(Number(limit)) && Number(limit) >= 1
+        ? Math.floor(Number(limit)) : HISTORY_LIMIT;
+      const byAsOf = new Map();
+      raw.forEach((entry) => {
+        const norm = normalizeSnapshotEntry(entry);
+        if (norm) byAsOf.set(norm.asOf, norm);
+      });
+      const list = Array.from(byAsOf.values())
+        .sort((a, b) => Date.parse(a.asOf) - Date.parse(b.asOf));
+      return list.length > max ? list.slice(list.length - max) : list;
+    }
+
+    function snapshotsShareReading(a, b) {
+      if (!a || !b) return false;
+      return a.seconds === b.seconds
+        && a.shift === b.shift
+        && a.baseSeconds === b.baseSeconds
+        && a.confidence === b.confidence;
+    }
+
+    function snapshotFromClockResult(result, baseSeconds) {
+      if (!result || typeof result !== 'object') return null;
+      return normalizeSnapshotEntry({
+        asOf: result.asOf,
+        seconds: result.seconds,
+        shift: result.shift,
+        confidence: result.confidence,
+        baseSeconds: baseSeconds === undefined ? BASE_SECONDS : baseSeconds,
+        significantCount: result.significantCount,
+        totalCount: result.totalCount
+      });
+    }
+
+    function appendHistorySnapshot(history, snapshot, limit = HISTORY_LIMIT) {
+      const max = Number.isFinite(Number(limit)) && Number(limit) >= 1
+        ? Math.floor(Number(limit)) : HISTORY_LIMIT;
+      const list = sanitizeHistory(history, max);
+      const entry = normalizeSnapshotEntry(snapshot);
+      if (!entry) return list;
+
+      const sameIndex = list.findIndex((s) => s.asOf === entry.asOf);
+      if (sameIndex >= 0) {
+        if (snapshotsShareReading(list[sameIndex], entry)) return list;
+        const replaced = list.slice();
+        replaced[sameIndex] = entry;
+        replaced.sort((a, b) => Date.parse(a.asOf) - Date.parse(b.asOf));
+        return replaced.length > max ? replaced.slice(replaced.length - max) : replaced;
+      }
+
+      const last = list[list.length - 1];
+      if (last && snapshotsShareReading(last, entry)) return list;
+      const next = list.concat([entry]);
+      next.sort((a, b) => Date.parse(a.asOf) - Date.parse(b.asOf));
+      return next.length > max ? next.slice(next.length - max) : next;
+    }
+
+    function loadHistory() {
+      try {
+        return sanitizeHistory(localStorage.getItem(HISTORY_KEY), HISTORY_LIMIT);
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function saveHistory(history) {
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(sanitizeHistory(history, HISTORY_LIMIT)));
+      } catch (e) {}
+    }
+
+    // Подхватывает историю, которую обновила другая вкладка того же браузера
+    // (событие storage приходит только в остальные вкладки).
+    function syncHistoryFromStorage() {
+      const next = loadHistory();
+      const changed = JSON.stringify(next) !== JSON.stringify(state.history || []);
+      state.history = next;
+      if (changed) renderHistoryChart();
+    }
+
+    function recomputeClock() {
+      const asOf = new Date().toISOString();
+      const result = computeClock(state.newsList, state.baseSeconds, asOf);
+
+      applyClockAnnotations(result, state.newsList);
       state.calculatedShift = result.shift;
       state.currentSeconds = result.seconds;
       state.significantCount = result.significantCount;
       state.totalCount = result.totalCount;
       state.confidence = result.confidence;
+      state.asOf = result.asOf;
+      state.updatedAt = result.asOf;
+
+      if (!state.activeScenario) {
+        const snapshot = snapshotFromClockResult(result, state.baseSeconds);
+        const nextHistory = appendHistorySnapshot(state.history || [], snapshot, HISTORY_LIMIT);
+        state.history = nextHistory;
+        saveHistory(nextHistory);
+      }
 
       updateUI(result.vectorTotals);
     }
@@ -2851,6 +3599,120 @@
       ctx.fill();
     }
 
+    function formatSnapshotTime(asOf) {
+      const time = Date.parse(asOf);
+      if (isNaN(time)) return '—';
+      const locale = state.lang === 'en' ? 'en-US' : (state.lang === 'zh' ? 'zh-CN' : 'ru-RU');
+      try {
+        return new Date(time).toLocaleString(locale, {
+          day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'
+        });
+      } catch (e) {
+        return new Date(time).toLocaleString();
+      }
+    }
+
+    // Мини-график истории: точки — сохранённые показания в секундах до полуночи.
+    function renderHistoryChart() {
+      const canvas = document.getElementById('historyCanvas');
+      const metaEl = document.getElementById('historyMeta');
+      const emptyEl = document.getElementById('historyEmpty');
+      const all = sanitizeHistory(state.history || [], HISTORY_LIMIT);
+      const list = all.slice(-HISTORY_CHART_POINTS);
+
+      if (metaEl) {
+        metaEl.textContent = t('history.meta', {
+          n: all.length,
+          time: list.length ? formatSnapshotTime(list[list.length - 1].asOf) : '—'
+        });
+      }
+      if (emptyEl) emptyEl.style.display = list.length ? 'none' : 'flex';
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const cssW = canvas.clientWidth || 1000;
+      const cssH = 180;
+      const dpr = window.devicePixelRatio || 1;
+      const pixelW = Math.round(cssW * dpr);
+      const pixelH = Math.round(cssH * dpr);
+      if (canvas.width !== pixelW || canvas.height !== pixelH) {
+        canvas.width = pixelW;
+        canvas.height = pixelH;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssW, cssH);
+      if (list.length === 0) return;
+
+      const padL = 48;
+      const padR = 14;
+      const padT = 14;
+      const padB = 16;
+      const plotW = cssW - padL - padR;
+      const plotH = cssH - padT - padB;
+
+      const values = list.map((s) => s.seconds);
+      let minVal = Math.min.apply(null, values);
+      let maxVal = Math.max.apply(null, values);
+      if (minVal === maxVal) {
+        minVal = Math.max(0, minVal - 15);
+        maxVal = maxVal + 15;
+      } else {
+        const pad = Math.max(2, (maxVal - minVal) * 0.12);
+        minVal = Math.max(0, minVal - pad);
+        maxVal = maxVal + pad;
+      }
+
+      const yOf = (value) => padT + (1 - (value - minVal) / (maxVal - minVal)) * plotH;
+      const t0 = Date.parse(list[0].asOf);
+      const t1 = Date.parse(list[list.length - 1].asOf);
+      const points = list.map((snap, idx) => {
+        const time = Date.parse(snap.asOf);
+        let x;
+        if (list.length === 1) x = padL + plotW / 2;
+        else if (t1 > t0) x = padL + ((time - t0) / (t1 - t0)) * plotW;
+        else x = padL + (idx / (list.length - 1)) * plotW;
+        return { x: x, y: yOf(snap.seconds) };
+      });
+
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.fillStyle = '#7a8ba5';
+      ctx.font = '11px monospace';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      const ticks = 4;
+      for (let i = 0; i <= ticks; i++) {
+        const value = minVal + ((maxVal - minVal) * i) / ticks;
+        const y = yOf(value);
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(cssW - padR, y);
+        ctx.stroke();
+        ctx.fillText(String(Math.round(value)), padL - 8, y);
+      }
+
+      if (points.length > 1) {
+        ctx.beginPath();
+        points.forEach((p, idx) => {
+          if (idx === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.strokeStyle = '#00d2ff';
+        ctx.lineWidth = 2;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+      }
+
+      points.forEach((p, idx) => {
+        const isLast = idx === points.length - 1;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, isLast ? 4 : 2.5, 0, Math.PI * 2);
+        ctx.fillStyle = isLast ? '#ff334b' : '#00d2ff';
+        ctx.fill();
+      });
+    }
+
     function formatClockTime(secondsRemaining) {
       const midnightSec = 24 * 3600;
       const cur = midnightSec - secondsRemaining;
@@ -2935,7 +3797,7 @@
       const updatedEl = document.getElementById('vectorLastUpdate');
       if (updatedEl) {
         updatedEl.textContent = t('clock.updatedAt', {
-          time: new Date().toLocaleTimeString()
+          time: new Date(state.updatedAt || Date.now()).toLocaleTimeString()
         });
       }
 
@@ -2971,6 +3833,7 @@
       }
 
       renderNewsList();
+      renderHistoryChart();
       drawClockCanvas(state.currentSeconds);
     }
 
@@ -2997,9 +3860,12 @@
 
       // Отбор по значимости: по умолчанию — только новости, влияющие на часы
       // (|вклад| > 0). Нейтральный шум показывается по кнопке «Показать нейтральные».
+      // Дубликаты (id/URL/clusterId/заголовок) в список не попадают: в расчёте
+      // они уже помечены computedDuplicate и считаются один раз.
+      const uniqueList = state.newsList.filter(n => !n.computedDuplicate && !n.computedExcluded);
       const significant = state.showAll
-        ? state.newsList
-        : state.newsList.filter(n => Math.abs(n.computedDelta || 0) >= SIGNIFICANT_DELTA);
+        ? uniqueList
+        : uniqueList.filter(n => Math.abs(n.computedDelta || 0) >= SIGNIFICANT_DELTA);
 
       let countAll = 0;
       const catCounts = { nuclear: 0, conflict: 0, climate: 0, technology: 0, biology: 0 };
@@ -3063,7 +3929,7 @@
             <div class="news-card-title">${escapeHtml(newsDisplayTitle(item))}</div>
             <div class="news-card-meta">
               <span class="category-badge cat-${item.computedCategory}">${cat.icon} ${categoryName(item.computedCategory)}</span>
-              <span>📅 ${item.date || t('news.today')}</span>
+              <span>📅 ${escapeHtml(newsDateLabel(item))}</span>
               <span>📡 ${escapeHtml(newsDisplaySource(item))}</span>
               ${isTranslated ? `<span class="lang-badge" title="${escapeHtml(t('news.translatedTitle'))}">${t('news.translatedBadge')}</span>` : ''}
               ${aiScoreBadge(item)}${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
@@ -3117,7 +3983,7 @@
 
       document.getElementById('newsModalMeta').innerHTML = `
         <span class="category-badge cat-${item.computedCategory}">${cat.icon} ${categoryName(item.computedCategory)}</span>
-        <span>📅 ${item.date || t('news.today')}</span>
+        <span>📅 ${escapeHtml(newsDateLabel(item))}</span>
         <span>📡 ${escapeHtml(newsDisplaySource(item))}</span>
         ${isTranslated ? `<span class="lang-badge" title="${escapeHtml(t('news.translatedTitle'))}">${t('news.translatedBadge')}</span>` : ''}
         ${aiScoreBadge(item, true)}${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
@@ -3197,17 +4063,22 @@
           if (!resp.ok) continue;
           const data = await resp.json();
           if (data.status === 'ok' && data.items && data.items.length > 0) {
+            const availableAt = new Date().toISOString();
+            const fetchedMs = Date.now();
             data.items.forEach((item, idx) => {
               if (!item.title) return;
-              fetchedItems.push({
-                id: "rss-" + Date.now() + "-" + feedLabel + "-" + idx,
+              const raw = {
+                id: "rss-" + fetchedMs + "-" + feedLabel + "-" + idx,
                 title: item.title.trim(),
                 summary: (item.description || "").replace(/<[^>]*>?/gm, '').slice(0, 400),
                 sourceKey: feed.labelKey,
                 source: (data.feed && data.feed.title) || feedLabel,
-                date: (item.pubDate || "").split(' ')[0] || new Date().toISOString().split('T')[0],
+                // Если pubDate нет — publishedAt останется null (не подменяем сегодняшним днём).
+                publishedAt: item.pubDate || null,
+                availableAt: availableAt,
                 link: item.link || ""
-              });
+              };
+              fetchedItems.push(normalizeEvent(raw, { availableAt: availableAt }));
             });
             usedSourceKeys.push(feed.labelKey);
           }
@@ -3226,18 +4097,23 @@
             if (wrapper.contents) {
               const data = JSON.parse(wrapper.contents);
               if (data && data.data && data.data.children) {
+                const availableAt = new Date().toISOString();
                 data.data.children.forEach(c => {
                   const p = c.data;
                   if (!p.stickied && p.title) {
-                    fetchedItems.push({
+                    const createdMs = Number(p.created_utc) * 1000;
+                    const raw = {
                       id: "reddit-" + p.id,
                       title: p.title.trim(),
                       summary: p.selftext || "",
                       sourceKey: 'feed.label.reddit',
                       source: "Reddit r/worldnews",
-                      date: new Date(p.created_utc * 1000).toISOString().split('T')[0],
+                      publishedAt: Number.isFinite(createdMs)
+                        ? new Date(createdMs).toISOString() : null,
+                      availableAt: availableAt,
                       link: p.url || (p.permalink ? "https://www.reddit.com" + p.permalink : "")
-                    });
+                    };
+                    fetchedItems.push(normalizeEvent(raw, { availableAt: availableAt }));
                   }
                 });
                 usedSourceKeys.length = 0;
@@ -3257,18 +4133,23 @@
           if (resp.ok) {
             const data = await resp.json();
             if (data && data.data && data.data.children) {
+              const availableAt = new Date().toISOString();
               data.data.children.forEach(c => {
                 const p = c.data;
                 if (!p.stickied && p.title) {
-                  fetchedItems.push({
+                  const createdMs = Number(p.created_utc) * 1000;
+                  const raw = {
                     id: "reddit-dir-" + p.id,
                     title: p.title.trim(),
                     summary: p.selftext || "",
                     sourceKey: 'feed.label.reddit',
                     source: "Reddit r/worldnews",
-                    date: new Date(p.created_utc * 1000).toISOString().split('T')[0],
+                    publishedAt: Number.isFinite(createdMs)
+                      ? new Date(createdMs).toISOString() : null,
+                    availableAt: availableAt,
                     link: p.url || (p.permalink ? "https://www.reddit.com" + p.permalink : "")
-                  });
+                  };
+                  fetchedItems.push(normalizeEvent(raw, { availableAt: availableAt }));
                 }
               });
               usedSourceKeys.length = 0;
@@ -3280,22 +4161,12 @@
         }
       }
 
-      // ЕДИНАЯ СТРОГАЯ ДЕДУПЛИКАЦИЯ
-      const normalizeTitle = (t) => t.toLowerCase().replace(/[^a-zа-яё0-9]/gi, '');
-      const existingTitles = new Set(state.newsList.map(n => normalizeTitle(n.title)));
-
+      // ЕДИНАЯ СТРОГАЯ ДЕДУПЛИКАЦИЯ по id, clusterId, каноническому URL и длинному заголовку.
       if (fetchedItems.length > 0) {
-        let addedCount = 0;
-        const addedItems = [];
-        fetchedItems.forEach(item => {
-          const norm = normalizeTitle(item.title);
-          if (!existingTitles.has(norm)) {
-            state.newsList.unshift(item);
-            existingTitles.add(norm);
-            addedItems.push(item);
-            addedCount++;
-          }
-        });
+        const merged = mergeNewsItems(state.newsList, fetchedItems);
+        const addedItems = merged.addedItems;
+        const addedCount = addedItems.length;
+        if (addedCount > 0) state.newsList = merged.newsList;
 
         // Иноязычные заголовки переводим на язык интерфейса в фоне.
         queueNewsTranslation(addedItems);
@@ -3338,15 +4209,16 @@
     // Новости сценария (копии) или стартовый набор для «сброса».
     function scenarioItems(type) {
       const scenario = SCENARIOS[type];
-      if (!scenario || !scenario.items) return [...INITIAL_NEWS];
-      return scenario.items.map((item) => Object.assign({}, item, { date: t('scenario.date') }));
+      if (!scenario || !scenario.items) return normalizeEvents(INITIAL_NEWS);
+      return scenario.items.map((item) =>
+        normalizeEvent(Object.assign({}, item, { date: t('scenario.date') })));
     }
 
     // Сколько секунд покажет сценарий — считаем «на сухую», не трогая state.
-    function scenarioSeconds(type) {
+    function scenarioSeconds(type, asOf) {
       const scenario = SCENARIOS[type];
       if (!scenario) return null;
-      return computeClock(scenarioItems(type), scenario.base).seconds;
+      return computeClock(scenarioItems(type), scenario.base, asOf).seconds;
     }
 
     // Проставляем настоящие цифры на кнопках сценариев.
@@ -3365,6 +4237,8 @@
 
       state.newsList = scenarioItems(scenarioType);
       state.baseSeconds = scenario.base;
+      // Сценарии вымышленные — в реальную историю показаний их не пишем.
+      state.activeScenario = scenarioType === 'reset' ? null : scenarioType;
 
       showToast(t('scenario.toast.' + scenarioType));
       playAlertSound();
@@ -3507,32 +4381,36 @@
      * и собирать статистику днями.
      */
     function buildDiagnostics() {
-      // Чистый расчёт — он же заполняет computedDelta и totals по векторам.
-      const result = computeClock(state.newsList, state.baseSeconds);
+      // Чистый расчёт на момент последнего показания (или на текущий момент).
+      const asOf = state.asOf || new Date().toISOString();
+      const result = computeClock(state.newsList, state.baseSeconds, asOf);
 
-      const items = (state.newsList || []).map((item) => {
-        const contrib = itemContribution(item);
-        const ageDays = newsAgeDays(item);
+      const items = result.items.map((a) => {
+        const item = (state.newsList && state.newsList[a.index]) || {};
         return {
           title: (item.title || '').slice(0, 80),
           source: item.sourceKey || item.source || '',
-          category: item.computedCategory || contrib.category,
-          score: Math.round(contrib.delta * 100) / 100,
-          itemDelta: Math.round(contrib.delta * 100) / 100,
+          category: a.category,
+          score: Math.round(a.rawDelta * 100) / 100,
+          itemDelta: Math.round(a.rawDelta * 100) / 100,
           sourceWeight: sourceWeight(item),
-          delta: item.computedDelta,
-          ageDays: ageDays === null ? null : Math.round(ageDays * 100) / 100,
-          significant: Math.abs(item.computedDelta || 0) >= SIGNIFICANT_DELTA,
+          delta: a.delta,
+          ageDays: a.ageDays === null ? null : Math.round(a.ageDays * 100) / 100,
+          significant: a.significant,
+          duplicate: a.duplicate,
+          excluded: a.excluded,
+          crisisStatus: a.crisisStatus,
           // Чем оценена новость: языковой моделью (ai) или словарём (dict).
-          by: contrib.source,
+          by: a.deltaSource,
           aiScore: typeof item.aiScore === 'number' ? item.aiScore : null,
           aiReason: item.aiReason || '',
-          keywords: (item.detectedKeywords || []).join(', ')
+          keywords: (a.keywords || []).join(', ')
         };
       });
 
       return {
-        generatedAt: new Date().toISOString(),
+        generatedAt: result.asOf,
+        asOf: result.asOf,
         lang: state.lang,
         base: state.baseSeconds,
         ai: {
@@ -3553,10 +4431,14 @@
           SOURCE_WEIGHTS: SOURCE_WEIGHTS
         },
         result: {
+          asOf: result.asOf,
           shift: result.shift,
           seconds: result.seconds,
           significantCount: result.significantCount,
           totalCount: result.totalCount,
+          duplicateCount: result.duplicateCount,
+          excludedCount: result.excludedCount,
+          crisisStates: result.crisisStates,
           confidence: Math.round(result.confidence * 1000) / 1000
         },
         vectors: result.vectorTotals,
@@ -3771,6 +4653,20 @@
       setInterval(() => {
         drawClockCanvas(state.currentSeconds);
       }, 1000);
+
+      // При изменении ширины окна перерисовываем мини-график истории,
+      // чтобы canvas не растягивался из старого растрового размера.
+      window.addEventListener('resize', () => {
+        renderHistoryChart();
+      });
+
+      // История в localStorage общая для вкладок этого браузера: если другая
+      // вкладка её обновила или очистила, подхватываем без перезагрузки.
+      window.addEventListener('storage', (event) => {
+        if (!event || event.key === null || event.key === HISTORY_KEY) {
+          syncHistoryFromStorage();
+        }
+      });
 
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('./sw.js').then((reg) => {
