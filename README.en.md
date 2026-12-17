@@ -44,8 +44,8 @@ calculation still work.
 - **Threat level** — from `DEFCON 1` (collapse) to `DEFCON 5` (stable).
 - **Five threat vectors** — bars per category; each one shows how many seconds it
   moved the hand.
-- **Reading history** — a mini-chart: each point is a saved reading, the latest one
-  is highlighted in red. The history is stored only in this browser (each device
+- **Reading history** — a mini-chart of the threat index: each point is a saved
+  index value, the latest one is highlighted in red. The history is stored only in this browser (each device
   has its own), is not synced across devices and is cleared with site data.
   Fictional scenarios are not added to the history.
 - **News list** — the events currently taken into account.

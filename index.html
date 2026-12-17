@@ -940,7 +940,7 @@
         <canvas id="historyCanvas" class="history-canvas" width="1000" height="180" role="img" aria-label="График истории показаний часов" data-i18n-aria="history.aria"></canvas>
         <div class="history-empty" id="historyEmpty" data-i18n="history.empty">Снимков пока нет — история появится после расчёта часов.</div>
       </div>
-      <div class="history-hint" data-i18n="history.hint">Каждая точка — сохранённое показание часов в этом браузере; история не синхронизируется между устройствами.</div>
+      <div class="history-hint" data-i18n="history.hint">Каждая точка — сохранённый индекс угрозы в этом браузере; история не синхронизируется между устройствами.</div>
     </div>
 
     <div class="card">
@@ -1538,6 +1538,7 @@
         'assessment.trendUp': `растёт`,
         'assessment.trendDown': `снижается`,
         'assessment.trendFlat': `без выраженного направления`,
+        'assessment.trendNew': `истории пока мало для тренда`,
         'assessment.noData': `Нет данных для оценки угрозы`,
         'assessment.insufficient': `Недостаточно значимых данных для оценки угрозы — это не «спокойно»`,
         'assessment.hint': `Собственный индекс модели по текущим новостям: 50 — нейтральный центр, выше — эскалация, ниже — разрядка. Это не вероятность и не официальные Часы.`,
@@ -1547,7 +1548,7 @@
         'clock.updatedHint': `Время последнего пересчёта часов по текущему списку новостей.`,
         'history.title': `ИСТОРИЯ ПОКАЗАНИЙ`,
         'history.empty': `Снимков пока нет — история появится после расчёта часов.`,
-        'history.hint': `Каждая точка — сохранённое показание часов в этом браузере; история не синхронизируется между устройствами.`,
+        'history.hint': `Каждая точка — сохранённый индекс угрозы в этом браузере; история не синхронизируется между устройствами.`,
         'history.meta': `Снимков: {n} · последнее изменение: {time}`,
         'history.aria': `График истории показаний часов`,
         'telemetry.title': `ТЕЛЕМЕТРИЯ 5 ВЕКТОРОВ УГРОЗ`,
@@ -1709,6 +1710,7 @@
         'assessment.trendUp': `rising`,
         'assessment.trendDown': `falling`,
         'assessment.trendFlat': `no clear direction`,
+        'assessment.trendNew': `not enough history for a trend yet`,
         'assessment.noData': `No data to estimate threat`,
         'assessment.insufficient': `Not enough significant data to estimate threat — this is not "calm"`,
         'assessment.hint': `The model's own index from current news: 50 is neutral, above is escalation, below is de-escalation. Not a probability and not the official Clock.`,
@@ -1718,7 +1720,7 @@
         'clock.updatedHint': `Time of the latest recalculation of the clock from the current news list.`,
         'history.title': `READING HISTORY`,
         'history.empty': `No snapshots yet — history will appear after the clock is calculated.`,
-        'history.hint': `Each point is a saved clock reading in this browser; history is not synced across devices.`,
+        'history.hint': `Each point is a saved threat index in this browser; history is not synced across devices.`,
         'history.meta': `Snapshots: {n} · last change: {time}`,
         'history.aria': `Clock reading history chart`,
         'telemetry.title': `5 THREAT VECTORS TELEMETRY`,
@@ -1880,6 +1882,7 @@
         'assessment.trendUp': `上升`,
         'assessment.trendDown': `下降`,
         'assessment.trendFlat': `无明显方向`,
+        'assessment.trendNew': `历史数据不足，暂无趋势`,
         'assessment.noData': `没有用于评估威胁的数据`,
         'assessment.insufficient': `重要数据不足，无法评估威胁——这不等于“平静”`,
         'assessment.hint': `模型根据当前新闻计算的独立指数：50 为中性，越高越升级，越低越缓和。这不是概率，也不是官方时钟。`,
@@ -1889,7 +1892,7 @@
         'clock.updatedHint': `根据当前新闻列表最后一次重新计算时钟的时间。`,
         'history.title': `读数历史`,
         'history.empty': `暂无快照——计算时钟后将显示历史。`,
-        'history.hint': `每个点代表此浏览器中保存的一次时钟读数；历史不会在设备间同步。`,
+        'history.hint': `每个点代表此浏览器中保存的一次威胁指数；历史不会在设备间同步。`,
         'history.meta': `快照：{n} · 最近变化：{time}`,
         'history.aria': `时钟读数历史图表`,
         'telemetry.title': `五大威胁领域遥测`,
@@ -3511,6 +3514,15 @@
       const base = Number(entry.baseSeconds);
       const significantCount = Number(entry.significantCount);
       const totalCount = Number(entry.totalCount);
+      const rawIndex = entry.index;
+      const index = rawIndex !== null && rawIndex !== undefined && rawIndex !== '' &&
+        Number.isFinite(Number(rawIndex))
+        ? Math.round(Number(rawIndex) * 10) / 10 : null;
+      const direction = entry.direction === -1 || entry.direction === 0 || entry.direction === 1
+        ? entry.direction : 0;
+      const status = entry.status === 'ok' || entry.status === 'insufficient_data' ||
+        entry.status === 'no_data'
+        ? entry.status : (index === null ? 'no_data' : 'ok');
       return {
         asOf: new Date(time).toISOString(),
         seconds: Math.round(seconds),
@@ -3518,7 +3530,10 @@
         confidence: Number.isFinite(confidence) ? Math.round(confidence * 1000) / 1000 : 0,
         baseSeconds: Number.isFinite(base) ? base : BASE_SECONDS,
         significantCount: Number.isFinite(significantCount) ? Math.round(significantCount) : 0,
-        totalCount: Number.isFinite(totalCount) ? Math.round(totalCount) : 0
+        totalCount: Number.isFinite(totalCount) ? Math.round(totalCount) : 0,
+        index: index,
+        direction: direction,
+        status: status
       };
     }
 
@@ -3545,11 +3560,15 @@
       return a.seconds === b.seconds
         && a.shift === b.shift
         && a.baseSeconds === b.baseSeconds
-        && a.confidence === b.confidence;
+        && a.confidence === b.confidence
+        && a.index === b.index
+        && a.direction === b.direction
+        && a.status === b.status;
     }
 
     function snapshotFromClockResult(result, baseSeconds) {
       if (!result || typeof result !== 'object') return null;
+      const assessment = assessmentFromClockResult(result);
       return normalizeSnapshotEntry({
         asOf: result.asOf,
         seconds: result.seconds,
@@ -3557,8 +3576,48 @@
         confidence: result.confidence,
         baseSeconds: baseSeconds === undefined ? BASE_SECONDS : baseSeconds,
         significantCount: result.significantCount,
-        totalCount: result.totalCount
+        totalCount: result.totalCount,
+        index: assessment ? assessment.index : null,
+        direction: assessment ? assessment.direction : 0,
+        status: assessment ? assessment.status : 'no_data'
       });
+    }
+
+    // Тренд по истории индекса угрозы: последний снимок против самого раннего в
+    // окне (по умолчанию 7 дней); меньше двух точек — истории недостаточно.
+    function computeThreatTrend(history, options) {
+      const opts = options || {};
+      const windowDays = typeof opts.windowDays === 'number' &&
+        Number.isFinite(opts.windowDays) && opts.windowDays > 0 ? opts.windowDays : 7;
+      const minDelta = typeof opts.minDelta === 'number' &&
+        Number.isFinite(opts.minDelta) && opts.minDelta >= 0 ? opts.minDelta : 1;
+      const list = sanitizeHistory(history || [], HISTORY_LIMIT)
+        .filter((s) => typeof s.index === 'number' && Number.isFinite(s.index));
+      if (list.length === 0) {
+        return {
+          status: 'no_data', direction: 0, delta: 0,
+          fromIndex: null, toIndex: null, sampleCount: 0,
+          windowDays: windowDays, asOf: null
+        };
+      }
+      const latest = list[list.length - 1];
+      const cutoff = Date.parse(latest.asOf) - windowDays * 86400000;
+      const inWindow = list.filter((s) => Date.parse(s.asOf) >= cutoff);
+      if (inWindow.length < 2) {
+        return {
+          status: 'insufficient_history', direction: 0, delta: 0,
+          fromIndex: latest.index, toIndex: latest.index, sampleCount: 1,
+          windowDays: windowDays, asOf: latest.asOf
+        };
+      }
+      const base = inWindow[0];
+      const delta = Math.round((latest.index - base.index) * 10) / 10;
+      const direction = delta >= minDelta ? 1 : (delta <= -minDelta ? -1 : 0);
+      return {
+        status: 'ok', direction: direction, delta: delta,
+        fromIndex: base.index, toIndex: latest.index, sampleCount: inWindow.length,
+        windowDays: windowDays, asOf: latest.asOf
+      };
     }
 
     function appendHistorySnapshot(history, snapshot, limit = HISTORY_LIMIT) {
@@ -3793,28 +3852,30 @@
       const plotW = cssW - padL - padR;
       const plotH = cssH - padT - padB;
 
-      const values = list.map((s) => s.seconds);
+      const indexPoints = list.filter((s) => typeof s.index === 'number' && Number.isFinite(s.index));
+      if (indexPoints.length === 0) return;
+      const values = indexPoints.map((s) => s.index);
       let minVal = Math.min.apply(null, values);
       let maxVal = Math.max.apply(null, values);
       if (minVal === maxVal) {
         minVal = Math.max(0, minVal - 15);
-        maxVal = maxVal + 15;
+        maxVal = Math.min(100, maxVal + 15);
       } else {
         const pad = Math.max(2, (maxVal - minVal) * 0.12);
         minVal = Math.max(0, minVal - pad);
-        maxVal = maxVal + pad;
+        maxVal = Math.min(100, maxVal + pad);
       }
 
       const yOf = (value) => padT + (1 - (value - minVal) / (maxVal - minVal)) * plotH;
       const t0 = Date.parse(list[0].asOf);
       const t1 = Date.parse(list[list.length - 1].asOf);
-      const points = list.map((snap, idx) => {
+      const points = indexPoints.map((snap, idx) => {
         const time = Date.parse(snap.asOf);
         let x;
-        if (list.length === 1) x = padL + plotW / 2;
+        if (indexPoints.length === 1) x = padL + plotW / 2;
         else if (t1 > t0) x = padL + ((time - t0) / (t1 - t0)) * plotW;
-        else x = padL + (idx / (list.length - 1)) * plotW;
-        return { x: x, y: yOf(snap.seconds) };
+        else x = padL + (idx / (indexPoints.length - 1)) * plotW;
+        return { x: x, y: yOf(snap.index) };
       });
 
       ctx.lineWidth = 1;
@@ -3909,8 +3970,10 @@
       if (assessEl && state.assessment) {
         const a = state.assessment;
         if (a.status === 'ok' && a.index !== null) {
-          const trendKey = a.direction > 0 ? 'assessment.trendUp'
-            : (a.direction < 0 ? 'assessment.trendDown' : 'assessment.trendFlat');
+          const trend = computeThreatTrend(state.history || []);
+          const trendKey = trend.status !== 'ok' ? 'assessment.trendNew'
+            : (trend.direction > 0 ? 'assessment.trendUp'
+              : (trend.direction < 0 ? 'assessment.trendDown' : 'assessment.trendFlat'));
           assessEl.textContent = t('assessment.label', {
             index: a.index.toFixed(1),
             trend: t(trendKey)

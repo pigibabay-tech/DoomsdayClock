@@ -77,6 +77,7 @@ function loadModel() {
     defconLevelForSeconds: sandbox.defconLevelForSeconds,
     computeThreatAssessment: sandbox.computeThreatAssessment,
     assessmentFromClockResult: sandbox.assessmentFromClockResult,
+    computeThreatTrend: sandbox.computeThreatTrend,
     constants: evaluate(`({
       BASE_SECONDS, ITEM_DELTA_CAP, ITEM_DELTA_SOFT, NEWS_HALF_LIFE_DAYS,
       CLOCK_SOFTNESS, RANGE_TOWARD, RANGE_AWAY, CONFIDENCE_ITEMS,
@@ -123,6 +124,9 @@ function historySnapshot(asOf, seconds, overrides = {}) {
     baseSeconds: 85,
     significantCount: 1,
     totalCount: 1,
+    index: 50,
+    direction: 0,
+    status: 'ok',
     ...overrides
   };
 }
@@ -969,8 +973,9 @@ test('normalizeEvents и стартовый набор/сценарии полу
   assert.equal(scenarioItem.precision, 'unknown');
 });
 
-test('snapshotFromClockResult: снимок берёт значения из расчёта и asOf', () => {
+test('snapshotFromClockResult: снимок берёт значения из расчёта, asOf и индекс угрозы', () => {
   const result = model.computeClock([escalationItem()], 85, AS_OF);
+  const assessment = model.assessmentFromClockResult(result);
   const snap = model.snapshotFromClockResult(result, 85);
 
   assert.equal(snap.asOf, result.asOf);
@@ -980,6 +985,52 @@ test('snapshotFromClockResult: снимок берёт значения из р�
   assert.equal(snap.confidence, Math.round(result.confidence * 1000) / 1000);
   assert.equal(snap.significantCount, result.significantCount);
   assert.equal(snap.totalCount, result.totalCount);
+  assert.equal(snap.index, assessment.index);
+  assert.equal(snap.direction, assessment.direction);
+  assert.equal(snap.status, assessment.status);
+});
+
+test('computeThreatTrend: растёт/снижается по истории индекса, уважает окно и нехватку данных', () => {
+  const noData = model.computeThreatTrend([]);
+  assert.equal(noData.status, 'no_data');
+  assert.equal(noData.direction, 0);
+
+  const one = model.computeThreatTrend([historySnapshot('2026-12-20T10:00:00.000Z', 79, { index: 55 })]);
+  assert.equal(one.status, 'insufficient_history');
+  assert.equal(one.direction, 0);
+
+  const up = model.computeThreatTrend([
+    historySnapshot('2026-12-18T10:00:00.000Z', 80, { index: 50 }),
+    historySnapshot('2026-12-19T10:00:00.000Z', 78, { index: 56 }),
+    historySnapshot('2026-12-20T10:00:00.000Z', 76, { index: 63 })
+  ]);
+  assert.equal(up.status, 'ok');
+  assert.equal(up.direction, 1);
+  assert.ok(up.delta > 0);
+  assert.equal(up.fromIndex, 50);
+  assert.equal(up.toIndex, 63);
+
+  const down = model.computeThreatTrend([
+    historySnapshot('2026-12-18T10:00:00.000Z', 76, { index: 63 }),
+    historySnapshot('2026-12-20T10:00:00.000Z', 80, { index: 53 })
+  ]);
+  assert.equal(down.direction, -1);
+
+  const flat = model.computeThreatTrend([
+    historySnapshot('2026-12-19T10:00:00.000Z', 79, { index: 55 }),
+    historySnapshot('2026-12-20T10:00:00.000Z', 79.5, { index: 55.4 })
+  ]);
+  assert.equal(flat.direction, 0);
+
+  // Старый снимок за пределами окна (7 дней) не задаёт тренд.
+  const windowed = model.computeThreatTrend([
+    historySnapshot('2026-12-01T10:00:00.000Z', 70, { index: 10 }),
+    historySnapshot('2026-12-19T10:00:00.000Z', 80, { index: 50 }),
+    historySnapshot('2026-12-20T10:00:00.000Z', 78, { index: 55 })
+  ]);
+  assert.equal(windowed.fromIndex, 50);
+  assert.equal(windowed.toIndex, 55);
+  assert.equal(windowed.direction, 1);
 });
 
 test('appendHistorySnapshot: не мутирует вход, сортирует по времени и не плодит дубли', () => {
@@ -1245,7 +1296,8 @@ test('честность UI: дисклеймер, скрытые сценари
     'clock.disclaimer', 'clock.qualityHint', 'clock.updatedHint',
     'method.confidence', 'method.updated',
     'assessment.label', 'assessment.trendUp', 'assessment.trendDown',
-    'assessment.trendFlat', 'assessment.noData', 'assessment.insufficient'
+    'assessment.trendFlat', 'assessment.trendNew', 'assessment.noData',
+    'assessment.insufficient'
   ]) {
     assert.ok(ru.includes(key), `RU: нет ключа ${key}`);
     assert.ok(en.includes(key), `EN: нет ключа ${key}`);

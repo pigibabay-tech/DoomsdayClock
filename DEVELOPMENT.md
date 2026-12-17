@@ -243,7 +243,8 @@ delta = 2.2 × tanh(score / 4) × вес_источника
 
 - Снимок показания создаётся из результата `computeClock` и привязан к его `asOf`:
   `asOf`, `seconds`, `shift`, `confidence`, `baseSeconds`, `significantCount`,
-  `totalCount`.
+  `totalCount`, `index` (индекс угрозы 0…100 или `null`), `direction`, `status`.
+  Старые снимки без `index` санируются с `index = null` и не участвуют в тренде.
 - Чистые функции: `normalizeSnapshotEntry`, `snapshotFromClockResult`,
   `appendHistorySnapshot`, `sanitizeHistory`, `snapshotsShareReading`.
   `appendHistorySnapshot` не мутирует вход, сортирует по времени, заменяет
@@ -257,8 +258,13 @@ delta = 2.2 × tanh(score / 4) × вес_источника
 - `recomputeClock` записывает снимок только для реальной ленты: при активном
   вымышленном сценарии (`state.activeScenario`) история не пополняется.
 - Мини-график рисуется в `renderHistoryChart` (canvas, последние
-  `HISTORY_CHART_POINTS` = 60 точек, ось Y — секунды до полуночи, последняя
+  `HISTORY_CHART_POINTS` = 60 точек с индексом угрозы, ось Y — 0…100, последняя
   точка выделена). Подписи и заголовок локализованы в RU/EN/ZH.
+- `computeThreatTrend(history, options)` — чистый тренд по истории индекса:
+  последний снимок против самого раннего в окне (по умолчанию 7 дней),
+  `minDelta` = 1 пункт индекса; статусы `ok` / `insufficient_history` /
+  `no_data`. UI показывает «тренд: растёт/снижается/без направления/истории
+  пока мало». `snapshotsShareReading` учитывает и `index/direction/status`.
 
 ## Честность интерфейса
 
@@ -316,10 +322,12 @@ node --test model.test.mjs
   resolved-кластер не глушит другие активные события;
 - `scenarioSeconds` совпадает с независимым пересчётом формулы и не меняет
   `state`;
-- функции истории: снимок берёт значения из расчёта и `asOf`, добавление не
-  мутирует вход и соблюдает сортировку/лимит, битый JSON чистится, сохранение и
-  чтение через `localStorage` работают, `syncHistoryFromStorage` подхватывает
-  историю другой вкладки; наборы ключей `I18N` во всех языках совпадают.
+- функции истории: снимок берёт значения из расчёта, `asOf` и индекс угрозы,
+  добавление не мутирует вход и соблюдает сортировку/лимит, битый JSON чистится,
+  сохранение и чтение через `localStorage` работают, `syncHistoryFromStorage`
+  подхватывает историю другой вкладки; `computeThreatTrend` различает рост,
+  спад, плоскость, нехватку истории и окно 7 дней; наборы ключей `I18N` во всех
+  языках совпадают.
 
 ## Диагностика модели
 
