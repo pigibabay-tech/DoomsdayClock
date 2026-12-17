@@ -66,9 +66,44 @@ export function parseRedditPayload(data, availableAt) {
   return out;
 }
 
+export const SERVER_FETCH_TIMEOUT_MS = 15000;
+
+// Один GET с таймаутом: зависший внешний источник прерывается, чтобы плановая
+// функция не висела до системного лимита Netlify.
+async function httpGetJson(fetchImpl, url, timeoutMs) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const resp = await fetchImpl(url, { signal: ctrl.signal });
+    if (!resp || !resp.ok) return null;
+    return await resp.json();
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// Reddit как резервный источник: сначала CORS-шлюз AllOrigins, затем прямое
+// обращение. Возвращает события и ключ источника либо пустой результат.
+async function fetchRedditEvents(fetchImpl, availableAt, timeoutMs, redditProxyUrl, redditDirectUrl) {
+  try {
+    const wrapper = await httpGetJson(fetchImpl, redditProxyUrl, timeoutMs);
+    if (wrapper && wrapper.contents) {
+      const events = parseRedditPayload(JSON.parse(wrapper.contents), availableAt);
+      if (events.length > 0) return { items: events, key: 'feed.proxy' };
+    }
+  } catch (e) {}
+  try {
+    const data = await httpGetJson(fetchImpl, redditDirectUrl, timeoutMs);
+    const events = parseRedditPayload(data, availableAt);
+    if (events.length > 0) return { items: events, key: 'feed.direct' };
+  } catch (e) {}
+  return { items: [], key: null };
+}
+
 export async function fetchServerFeedEvents({
   fetchImpl = fetch,
   now = () => new Date().toISOString(),
+  timeoutMs = SERVER_FETCH_TIMEOUT_MS,
   rssEndpoints = SERVER_RSS_ENDPOINTS,
   redditDirectUrl = SERVER_REDDIT_DIRECT_URL,
   redditProxyUrl = SERVER_REDDIT_PROXY_URL
@@ -78,52 +113,34 @@ export async function fetchServerFeedEvents({
   const items = [];
   const sourceKeys = [];
 
+  // Сколько RSS-источников не дали покрытия (упал или пустой ответ).
+  let rssMisses = 0;
   for (const feed of rssEndpoints) {
     try {
-      const resp = await fetchImpl(feed.url);
-      if (!resp || !resp.ok) continue;
-      const data = await resp.json();
+      const data = await httpGetJson(fetchImpl, feed.url, timeoutMs);
       const events = parseRss2JsonPayload(data, feed, availableAt);
       if (events.length > 0) {
         items.push(...events);
         sourceKeys.push(feed.labelKey);
+      } else {
+        rssMisses++;
       }
     } catch (e) {
       // один упавший источник не должен ломать остальные
+      rssMisses++;
     }
   }
 
-  if (items.length === 0) {
-    try {
-      const resp = await fetchImpl(redditProxyUrl);
-      if (resp && resp.ok) {
-        const wrapper = await resp.json();
-        if (wrapper && wrapper.contents) {
-          const data = JSON.parse(wrapper.contents);
-          const events = parseRedditPayload(data, availableAt);
-          if (events.length > 0) {
-            items.push(...events);
-            sourceKeys.length = 0;
-            sourceKeys.push('feed.proxy');
-          }
-        }
-      }
-    } catch (e) {}
-  }
-
-  if (items.length === 0) {
-    try {
-      const resp = await fetchImpl(redditDirectUrl);
-      if (resp && resp.ok) {
-        const data = await resp.json();
-        const events = parseRedditPayload(data, availableAt);
-        if (events.length > 0) {
-          items.push(...events);
-          sourceKeys.length = 0;
-          sourceKeys.push('feed.direct');
-        }
-      }
-    } catch (e) {}
+  // Reddit добирает покрытие не только когда RSS пусты целиком, но и при
+  // частичном отказе: если хотя бы одна лента упала/вернула пусто.
+  if (rssMisses > 0) {
+    const reddit = await fetchRedditEvents(
+      fetchImpl, availableAt, timeoutMs, redditProxyUrl, redditDirectUrl
+    );
+    if (reddit.items.length > 0) {
+      items.push(...reddit.items);
+      sourceKeys.push(reddit.key);
+    }
   }
 
   return { items, sourceKeys, availableAt };

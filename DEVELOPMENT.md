@@ -403,7 +403,10 @@ node calibration.mjs --json    # то же в JSON
 
 - `server-feeds.mjs`: `parseRss2JsonPayload`, `parseRedditPayload` (события
   нормализуются `normalizeEvent`, `availableAt` — момент сбора), `fetchServerFeedEvents`
-  с fallback RSS → AllOrigins → прямой Reddit; упавший источник не ломает остальные.
+  с таймаутом каждого запроса (`httpGetJson`, `SERVER_FETCH_TIMEOUT_MS`) и
+  резервным Reddit (AllOrigins → прямой), который добирает покрытие при
+  падении/пустом ответе хотя бы одной RSS-ленты; упавший источник не ломает
+  остальные.
 - `shared-history-netlify.mjs`: `createBlobsHistoryAdapter(store)` (get/set,
   JSON-payload `{schemaVersion, modelVersion, updatedAt, snapshots}`),
   `createBlobsRegistryAdapter(store)` (ключ `doomsday-crisis-registry-v1`),
@@ -445,7 +448,7 @@ node calibration.mjs
 `model-harness.mjs` сначала исполняет `model.js`, затем inline-скрипт
 `index.html` в том же vm-контексте. `require('./model.js')` из Node возвращает
 чистые функции/константы без браузера и DOM. `sw.js` кэширует `model.js`
-(`CACHE_NAME = doomsday-clock-v10`).
+(`CACHE_NAME = doomsday-clock-v11`).
 
 Харнес вытаскивает inline-скрипт из `index.html` в изолированный `vm`-контекст
 с минимальными заглушками браузера и проверяет инварианты:
@@ -491,7 +494,7 @@ node calibration.mjs
   direction/severity/category, confidence null при неизвестности;
 - `event-layer.mjs`: хранимые записи событий, источники, обновления, отсутствие
   новостей не закрывает событие; будущее исключается по всем штампам, resolved
-  обнуляет direction (итого тесты 85/85);
+  обнуляет direction (итого тесты 87/87);
 - P2 `crisis-registry.mjs`: персистентный реестр кризисов, `resolves`/переоткрытие,
   `registryToClockItems`, сохранение в Netlify Blobs (`doomsday-crisis-registry-v1`)
   и питание снимка общей истории из реестра;
@@ -505,10 +508,12 @@ node calibration.mjs
   в `normalizeEvent`; при `aiScore` направление берётся из его знака, `resolves`
   только у разрядки, TTL кэша 7 дней, null/id-less ответы пропускаются;
 - безопасность клиента: удаление новости без inline-onclick, экранирование
-  ключевых слов, внешние ссылки только `http(s)`;
-- мутационное тестирование: `mutation-test.mjs` — 25 мутантов по 6 модулям
+  ключевых слов, внешние ссылки только `http(s)`; сетевые каналы клиента
+  (общая история, RSS/AllOrigins/Reddit, переводчики) с таймаутом
+  (`fetchWithTimeout`);
+- мутационное тестирование: `mutation-test.mjs` — 26 мутантов по 6 модулям
   (`model.js`, `shared-history-service`, `score.js`, `event-layer`,
-  `server-feeds`, `crisis-registry`), 25/25 убито;
+  `server-feeds`, `crisis-registry`), 26/26 убито;
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
   20/20 синтетика и 30/30 исторические направления, сторона индекса 50/50,
   нейтральные не дают индекса, вложенные слова угрозы внутри фразы разрядки

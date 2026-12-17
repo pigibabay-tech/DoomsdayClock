@@ -377,6 +377,57 @@ test('server-feeds: парсеры rss2json/Reddit и серверный сбо�
   assert.deepEqual(offline.sourceKeys, []);
 });
 
+test('server-feeds: частичный добор Reddit и таймаут зависшего источника', async () => {
+  const rssData = {
+    status: 'ok', feed: { title: 'UN News' },
+    items: [{ title: 'Испытание ядерной ракеты', description: '', pubDate: '2026-12-15 12:00:00', link: 'https://example.test/z', guid: 'g3' }]
+  };
+  const redditData = { data: { children: [
+    { data: { id: 'p1', title: 'Отвод войск с фронта', selftext: '', created_utc: 1765360800, url: 'https://example.test/p1', stickied: false } }
+  ] } };
+
+  // Одна RSS-лента даёт событие, вторая пуста → резервный Reddit добирает покрытие.
+  const partial = await fetchServerFeedEvents({
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.includes('news.un.org')) return { ok: true, json: async () => rssData };
+      if (u.includes('bbci.co.uk')) return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
+      if (u.includes('allorigins')) return { ok: true, json: async () => ({ contents: JSON.stringify(redditData) }) };
+      return { ok: false, json: async () => ({}) };
+    },
+    now: () => '2026-12-20T12:00:00.000Z'
+  });
+  assert.equal(partial.items.length, 2);
+  assert.deepEqual(partial.sourceKeys, ['feed.label.un', 'feed.proxy']);
+
+  // Полное покрытие RSS → резервный Reddit не запрашивается вовсе.
+  let redditAsked = false;
+  const full = await fetchServerFeedEvents({
+    fetchImpl: async (url) => {
+      if (String(url).includes('rss2json')) return { ok: true, json: async () => rssData };
+      redditAsked = true;
+      return { ok: false, json: async () => ({}) };
+    },
+    now: () => '2026-12-20T12:00:00.000Z'
+  });
+  assert.equal(full.items.length, 2);
+  assert.equal(redditAsked, false);
+
+  // Зависший источник прерывается по таймауту и не вешает плановый сбор.
+  const started = Date.now();
+  const hung = await fetchServerFeedEvents({
+    timeoutMs: 20,
+    fetchImpl: (url, opts) => new Promise((resolve, reject) => {
+      const signal = opts && opts.signal;
+      if (signal) signal.addEventListener('abort', () => reject(new Error('aborted')));
+    }),
+    now: () => '2026-12-20T12:00:00.000Z'
+  });
+  assert.equal(hung.items.length, 0);
+  assert.deepEqual(hung.sourceKeys, []);
+  assert.ok(Date.now() - started < 3000, 'сбор завершается по таймауту, а не висит');
+});
+
 test('shared-history-netlify: адаптер Blobs и плановый прогон снимка', async () => {
   const storeMap = new Map();
   const store = {
@@ -452,6 +503,25 @@ test('client shared history: чтение общей истории и fallback 
   assert.equal(out.localOnlyLen, 1);
 });
 
+test('client: fetchWithTimeout возвращает ответ и прерывает зависший запрос', async () => {
+  const fresh = loadModel();
+  const out = await fresh.evaluate(`(async () => {
+    fetch = async () => ({ ok: true, json: async () => ({ value: 1 }) });
+    const okResp = await fetchWithTimeout('https://example.test/ok', null, 1000);
+    const okBody = await okResp.json();
+    fetch = (url, opts) => new Promise((resolve, reject) => {
+      const signal = opts && opts.signal;
+      if (signal) signal.addEventListener('abort', () => reject(new Error('aborted')));
+    });
+    let failed = null;
+    try { await fetchWithTimeout('https://example.test/hang', null, 20); }
+    catch (e) { failed = e && e.name; }
+    return { okBody, failed };
+  })()`);
+  assert.equal(out.okBody.value, 1);
+  assert.equal(out.failed, 'Error');
+});
+
 test('benchmark: словарная модель против наивных баз на одних метках', () => {
   const result = runBenchmark();
   assert.equal(result.modelVersion, 2);
@@ -509,7 +579,7 @@ test('деплой: netlify.toml, обёртка score и URL общей ист�
   assert.equal(manifest.version, '1.5.0');
   assert.equal(pkg.version, '1.5.0');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v10'"));
+  assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v11'"));
   assert.ok(fs.existsSync(path.join(ROOT, 'RELEASE-NOTES.md')));
 });
 

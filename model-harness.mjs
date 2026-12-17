@@ -37,6 +37,8 @@ export function loadModel() {
     URLSearchParams,
     setTimeout,
     clearTimeout,
+    AbortController,
+    AbortSignal,
     Blob: globalThis.Blob,
     localStorage: storage,
     navigator: { language: 'ru', languages: ['ru'] },

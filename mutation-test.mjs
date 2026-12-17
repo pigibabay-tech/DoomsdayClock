@@ -161,6 +161,12 @@ export const MUTANTS = [
     description: 'resolved-кризис из реестра снова идёт в расчёт часов',
     find: 'if (rec.status === \'resolved\' || rec.status === \'conflict\') return;',
     replace: 'if (false && (rec.status === \'resolved\' || rec.status === \'conflict\')) return;'
+  },
+  {
+    id: 'M26', critical: true, file: 'server-feeds.mjs',
+    description: 'частичный отказ RSS больше не добирается резервным Reddit',
+    find: 'if (rssMisses > 0) {',
+    replace: 'if (false && rssMisses > 0) {'
   }
 ];
 

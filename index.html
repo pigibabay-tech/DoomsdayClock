@@ -1131,6 +1131,12 @@
     const AI_TIMEOUT_MS = 25000;     // через сколько считать посредник недоступным
     const AI_CATEGORIES = ['nuclear', 'conflict', 'climate', 'technology', 'biology'];
 
+    // Таймауты остальных сетевых каналов: зависший запрос не должен надолго
+    // блокировать обновление ленты, чтение общей истории или перевод.
+    const FEED_TIMEOUT_MS = 20000;            // одна RSS-лента/шлюз/Reddit
+    const SHARED_HISTORY_TIMEOUT_MS = 12000;  // read-only общая история
+    const TRANSLATE_TIMEOUT_MS = 12000;       // публичный переводчик
+
     // Общая история (S1+): публичный read-only endpoint на существующем
     // Netlify-сайте. Если функция ещё не задеплоена/недоступна, клиент молча
     // остаётся на локальной истории (fallback).
@@ -2102,7 +2108,7 @@
       try {
         const url = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl='
           + encodeURIComponent(target) + '&dt=t&q=' + encodeURIComponent(source.slice(0, 1500));
-        const resp = await fetch(url);
+        const resp = await fetchWithTimeout(url, null, TRANSLATE_TIMEOUT_MS);
         if (resp.ok) {
           const data = await resp.json();
           const parts = (data && data[0]) || [];
@@ -2122,7 +2128,7 @@
         const sourceCode = sourceLang === 'zh' ? 'zh-CN' : sourceLang;
         const url = 'https://api.mymemory.translated.net/get?q='
           + encodeURIComponent(source.slice(0, 450)) + '&langpair=' + sourceCode + '|' + target;
-        const resp = await fetch(url);
+        const resp = await fetchWithTimeout(url, null, TRANSLATE_TIMEOUT_MS);
         if (resp.ok) {
           const data = await resp.json();
           const translated = data && data.responseData && data.responseData.translatedText;
@@ -2526,6 +2532,19 @@
       return scored;
     }
 
+    // Универсальный fetch с таймаутом: зависший запрос прерывается через ms.
+    // Используется для лент, общей истории и переводчиков; клиент при ошибке
+    // молча деградирует (см. вызывающие места).
+    async function fetchWithTimeout(url, options, ms) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), ms);
+      try {
+        return await fetch(url, Object.assign({}, options || {}, { signal: ctrl.signal }));
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
     // Один запрос к посреднику с таймаутом.
     async function aiRequestBatch(payload) {
       const ctrl = new AbortController();
@@ -2700,7 +2719,7 @@
       const target = url === undefined ? SHARED_HISTORY_URL : url;
       if (!target) return null;
       try {
-        const resp = await fetch(target, { cache: 'no-store' });
+        const resp = await fetchWithTimeout(target, { cache: 'no-store' }, SHARED_HISTORY_TIMEOUT_MS);
         if (!resp || !resp.ok) return null;
         const data = await resp.json();
         const raw = data && Array.isArray(data.snapshots) ? data.snapshots : data;
@@ -3360,7 +3379,7 @@
       for (const feed of rssEndpoints) {
         const feedLabel = t(feed.labelKey);
         try {
-          const resp = await fetch(feed.url);
+          const resp = await fetchWithTimeout(feed.url, null, FEED_TIMEOUT_MS);
           if (!resp.ok) continue;
           const data = await resp.json();
           if (data.status === 'ok' && data.items && data.items.length > 0) {
@@ -3392,7 +3411,7 @@
       if (fetchedItems.length === 0) {
         try {
           const proxyUrl = "https://api.allorigins.win/get?url=" + encodeURIComponent("https://www.reddit.com/r/worldnews/hot.json?limit=25");
-          const resp = await fetch(proxyUrl);
+          const resp = await fetchWithTimeout(proxyUrl, null, FEED_TIMEOUT_MS);
           if (resp.ok) {
             const wrapper = await resp.json();
             if (wrapper.contents) {
@@ -3430,7 +3449,7 @@
       // Канал 3: Прямой Reddit (при доступе/VPN)
       if (fetchedItems.length === 0) {
         try {
-          const resp = await fetch("https://www.reddit.com/r/worldnews/hot.json?limit=25");
+          const resp = await fetchWithTimeout("https://www.reddit.com/r/worldnews/hot.json?limit=25", null, FEED_TIMEOUT_MS);
           if (resp.ok) {
             const data = await resp.json();
             if (data && data.data && data.data.children) {
