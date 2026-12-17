@@ -11,6 +11,8 @@ import {
   appendSharedSnapshot
 } from './shared-history.mjs';
 import { refreshSharedHistory, buildSharedHistoryPayload } from './shared-history-service.mjs';
+import { parseRss2JsonPayload, parseRedditPayload, fetchServerFeedEvents } from './server-feeds.mjs';
+import { createBlobsHistoryAdapter, runScheduledSharedHistory, SHARED_BLOBS_KEY } from './shared-history-netlify.mjs';
 
 const requireFromHere = createRequire(import.meta.url);
 
@@ -274,6 +276,85 @@ test('shared-history-service: цикл load→fetch→build→save и payload д
     () => refreshSharedHistory({ ...service, fetchItems: null }),
     /fetchItems required/
   );
+});
+
+test('server-feeds: парсеры rss2json/Reddit и серверный сбор с fallback', async () => {
+  const rssData = {
+    status: 'ok',
+    feed: { title: 'UN News' },
+    items: [{ title: 'Испытание ядерной ракеты', description: '<b>текст</b>', pubDate: '2026-12-15 12:00:00', link: 'https://example.test/x', guid: 'g1' }]
+  };
+  const rssEvents = parseRss2JsonPayload(rssData, { labelKey: 'feed.label.un', label: 'UN' }, '2026-12-20T12:00:00.000Z');
+  assert.equal(rssEvents.length, 1);
+  assert.equal(rssEvents[0].schemaVersion, 1);
+  assert.equal(rssEvents[0].sourceKey, 'feed.label.un');
+  assert.equal(rssEvents[0].availableAt, '2026-12-20T12:00:00.000Z');
+  assert.equal(rssEvents[0].summary, 'текст');
+
+  const redditData = { data: { children: [
+    { data: { id: 'r1', title: 'Отвод войск с фронта', selftext: '', created_utc: 1765360800, url: 'https://example.test/r1', stickied: false } },
+    { data: { id: 'st', title: 'Закреплённое', stickied: true } }
+  ] } };
+  const redditEvents = parseRedditPayload(redditData, '2026-12-20T12:00:00.000Z');
+  assert.equal(redditEvents.length, 1);
+  assert.equal(redditEvents[0].sourceKey, 'feed.label.reddit');
+  assert.equal(redditEvents[0].url, 'https://example.test/r1');
+
+  const fetchImpl = async (url) => {
+    if (String(url).includes('rss2json')) {
+      if (String(url).includes('news.un.org')) return { ok: true, json: async () => rssData };
+      return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
+    }
+    return { ok: false, json: async () => ({}) };
+  };
+  const collected = await fetchServerFeedEvents({ fetchImpl, now: () => '2026-12-20T12:00:00.000Z' });
+  assert.equal(collected.items.length, 1);
+  assert.deepEqual(collected.sourceKeys, ['feed.label.un']);
+
+  const offline = await fetchServerFeedEvents({
+    fetchImpl: async () => { throw new Error('offline'); },
+    now: () => '2026-12-20T12:00:00.000Z'
+  });
+  assert.equal(offline.items.length, 0);
+  assert.deepEqual(offline.sourceKeys, []);
+});
+
+test('shared-history-netlify: адаптер Blobs и плановый прогон снимка', async () => {
+  const storeMap = new Map();
+  const store = {
+    get: async (key) => storeMap.get(key) ?? null,
+    set: async (key, value) => { storeMap.set(key, value); }
+  };
+  const adapter = createBlobsHistoryAdapter(store);
+  assert.equal((await adapter.load()).length, 0);
+  await adapter.save([historySnapshot('2026-12-20T10:00:00.000Z', 80, { index: 55 })]);
+  assert.equal((await adapter.load()).length, 1);
+  assert.throws(() => createBlobsHistoryAdapter(null), /store/);
+
+  const rssData = {
+    status: 'ok', feed: { title: 'UN News' },
+    items: [{ title: 'Испытание ядерной ракеты', description: '', pubDate: '2026-12-15 12:00:00', link: 'https://example.test/y', guid: 'g2' }]
+  };
+  const fetchImpl = async (url) => {
+    if (String(url).includes('rss2json') && String(url).includes('news.un.org')) {
+      return { ok: true, json: async () => rssData };
+    }
+    if (String(url).includes('rss2json')) return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
+    return { ok: false, json: async () => ({}) };
+  };
+  const freshStore = { get: async (k) => storeMap.get('fresh-' + k) ?? null, set: async (k, v) => { storeMap.set('fresh-' + k, v); } };
+  const result = await runScheduledSharedHistory({
+    store: freshStore,
+    fetchImpl,
+    now: () => '2026-12-20T12:00:00.000Z'
+  });
+  assert.equal(result.count, 1);
+  assert.equal(result.snapshot.status, 'ok');
+  const payload = JSON.parse(storeMap.get('fresh-' + SHARED_BLOBS_KEY));
+  assert.equal(payload.schemaVersion, 1);
+  assert.equal(payload.modelVersion, 2);
+  assert.equal(payload.snapshots.length, 1);
+  assert.ok(payload.snapshots[0].index > 50);
 });
 
 test('calibration/bulletin-reference.json: 28 справочных точек, структура и последняя 85с', () => {

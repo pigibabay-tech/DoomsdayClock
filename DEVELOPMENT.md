@@ -337,9 +337,16 @@ node calibration.mjs --json    # то же в JSON
   - `buildSharedHistoryPayload(history)` — публичный read-only JSON для клиента
     (`schemaVersion`, `modelVersion`, `updatedAt`, `snapshots`).
 
-Осталось для S1+: Netlify Scheduled Function + Blobs адаптер, серверная загрузка
-лент через общий парсер, клиентское чтение общей истории с локальным fallback и
-деплой (по отдельному «да»).
+- `server-feeds.mjs`: `parseRss2JsonPayload`, `parseRedditPayload` (события
+  нормализуются `normalizeEvent`, `availableAt` — момент сбора), `fetchServerFeedEvents`
+  с fallback RSS → AllOrigins → прямой Reddit; упавший источник не ломает остальные.
+- `shared-history-netlify.mjs`: `createBlobsHistoryAdapter(store)` (get/set,
+  JSON-payload `{schemaVersion, modelVersion, updatedAt, snapshots}`),
+  `runScheduledSharedHistory({ store, fetchImpl, now })` — плановый снимок в Blobs.
+
+Осталось для S1+: тонкая Netlify Scheduled Function обёртка (импорт
+`@netlify/blobs`), клиентское чтение общей истории с локальным fallback,
+`SHARED_HISTORY_URL` и деплой (по отдельному «да»).
 
 ## Проверка модели
 
@@ -391,6 +398,8 @@ node calibration.mjs
 - `shared-history`/`shared-history-service`: снимок для всех (schema/modelVersion,
   index/status/crisisCounts), слияние локальной и общей истории, цикл
   load→fetch→build→save с инъекцией зависимостей;
+- `server-feeds` + `shared-history-netlify`: парсеры RSS/Reddit, fallback
+  источников, Blobs-адаптер и плановый прогон снимка (тесты 58/58);
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
   20/20 синтетика и 30/30 исторические направления, нейтральные не дают индекса,
   вложенные слова угрозы внутри фразы разрядки поглощаются;
@@ -431,6 +440,8 @@ shared-history.mjs контракт общей истории: buildSharedSnapsh
                 mergeSharedHistory, appendSharedSnapshot
 shared-history-service.mjs оркестрация снимка: refreshSharedHistory (с инъекцией
                 load/save/fetchItems) и buildSharedHistoryPayload
+server-feeds.mjs серверные парсеры лент (rss2json/Reddit) и fetchServerFeedEvents
+shared-history-netlify.mjs адаптер Netlify Blobs (get/set) и runScheduledSharedHistory
 model-harness.mjs Node-харнес: загружает model.js и inline-скрипт в vm-контекст
 model.test.mjs  Node-тесты расчётной модели (без браузера и сети)
 calibration.mjs прогон калибровки направлений v0

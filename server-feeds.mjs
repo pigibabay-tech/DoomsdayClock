@@ -1,0 +1,135 @@
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+
+// Серверный сбор лент для общей истории (S1+): чистые парсеры RSS-ответов
+// rss2json и Reddit + оркестрация fetch с инъекцией для тестов. События
+// нормализуются через model.normalizeEvent (схема v1, precision/availableAt).
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const requireFromHere = createRequire(import.meta.url);
+const model = requireFromHere(path.join(ROOT, 'model.js'));
+
+export const SERVER_RSS_ENDPOINTS = [
+  {
+    labelKey: 'feed.label.un',
+    label: 'UN News',
+    url: 'https://api.rss2json.com/v1/api.json?rss_url=https%3A%2F%2Fnews.un.org%2Ffeed%2Fsubscribe%2Fru%2Fnews%2Fall%2Frss.xml'
+  },
+  {
+    labelKey: 'feed.label.bbc',
+    label: 'BBC World',
+    url: 'https://api.rss2json.com/v1/api.json?rss_url=https%3A%2F%2Ffeeds.bbci.co.uk%2Fnews%2Fworld%2Frss.xml'
+  }
+];
+
+export const SERVER_REDDIT_DIRECT_URL = 'https://www.reddit.com/r/worldnews/hot.json?limit=25';
+export const SERVER_REDDIT_PROXY_URL = 'https://api.allorigins.win/get?url=' +
+  encodeURIComponent(SERVER_REDDIT_DIRECT_URL);
+
+export function parseRss2JsonPayload(data, feed, availableAt) {
+  if (!data || data.status !== 'ok' || !Array.isArray(data.items)) return [];
+  const out = [];
+  data.items.forEach((item) => {
+    if (!item || !item.title) return;
+    const raw = {
+      id: 'rss:' + String(item.guid || item.link || item.title).slice(0, 300),
+      title: String(item.title).trim(),
+      summary: String(item.description || '').replace(/<[^>]*>?/gm, '').slice(0, 400),
+      sourceKey: feed.labelKey,
+      source: (data.feed && data.feed.title) || feed.label || feed.labelKey,
+      publishedAt: item.pubDate || null,
+      availableAt,
+      link: item.link || ''
+    };
+    const ev = model.normalizeEvent(raw, { availableAt });
+    if (ev) out.push(ev);
+  });
+  return out;
+}
+
+export function parseRedditPayload(data, availableAt) {
+  if (!data || !data.data || !Array.isArray(data.data.children)) return [];
+  const out = [];
+  data.data.children.forEach((child) => {
+    const p = child && child.data;
+    if (!p || p.stickied || !p.title) return;
+    const createdMs = Number(p.created_utc) * 1000;
+    const raw = {
+      id: 'reddit:' + String(p.id || p.name || ''),
+      title: String(p.title).trim(),
+      summary: p.selftext || '',
+      sourceKey: 'feed.label.reddit',
+      source: 'Reddit r/worldnews',
+      publishedAt: Number.isFinite(createdMs) ? new Date(createdMs).toISOString() : null,
+      availableAt,
+      link: p.url || (p.permalink ? 'https://www.reddit.com' + p.permalink : '')
+    };
+    const ev = model.normalizeEvent(raw, { availableAt });
+    if (ev) out.push(ev);
+  });
+  return out;
+}
+
+export async function fetchServerFeedEvents({
+  fetchImpl = fetch,
+  now = () => new Date().toISOString(),
+  rssEndpoints = SERVER_RSS_ENDPOINTS,
+  redditDirectUrl = SERVER_REDDIT_DIRECT_URL,
+  redditProxyUrl = SERVER_REDDIT_PROXY_URL
+} = {}) {
+  if (typeof fetchImpl !== 'function') throw new Error('fetchImpl required');
+  const availableAt = now();
+  const items = [];
+  const sourceKeys = [];
+
+  for (const feed of rssEndpoints) {
+    try {
+      const resp = await fetchImpl(feed.url);
+      if (!resp || !resp.ok) continue;
+      const data = await resp.json();
+      const events = parseRss2JsonPayload(data, feed, availableAt);
+      if (events.length > 0) {
+        items.push(...events);
+        sourceKeys.push(feed.labelKey);
+      }
+    } catch (e) {
+      // один упавший источник не должен ломать остальные
+    }
+  }
+
+  if (items.length === 0) {
+    try {
+      const resp = await fetchImpl(redditProxyUrl);
+      if (resp && resp.ok) {
+        const wrapper = await resp.json();
+        if (wrapper && wrapper.contents) {
+          const data = JSON.parse(wrapper.contents);
+          const events = parseRedditPayload(data, availableAt);
+          if (events.length > 0) {
+            items.push(...events);
+            sourceKeys.length = 0;
+            sourceKeys.push('feed.proxy');
+          }
+        }
+      }
+    } catch (e) {}
+  }
+
+  if (items.length === 0) {
+    try {
+      const resp = await fetchImpl(redditDirectUrl);
+      if (resp && resp.ok) {
+        const data = await resp.json();
+        const events = parseRedditPayload(data, availableAt);
+        if (events.length > 0) {
+          items.push(...events);
+          sourceKeys.length = 0;
+          sourceKeys.push('feed.direct');
+        }
+      }
+    } catch (e) {}
+  }
+
+  return { items, sourceKeys, availableAt };
+}
