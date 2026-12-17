@@ -581,6 +581,50 @@ export function applyEventsToRegistry(registry, items, asOf, options) {
   };
 }
 
+// Преобразование активных/устаревших кризисов реестра в синтетические
+// новости для computeClock: реестр становится источником состояния, а не
+// верхушка ленты. Resolved/conflict исключаются.
+export function registryToClockItems(registry) {
+  const clean = sanitizeRegistry(registry);
+  const items = [];
+  clean.crises.forEach((rec) => {
+    if (rec.status === 'resolved' || rec.status === 'conflict') return;
+    const updates = rec.updates || [];
+    const latest = updates.length ? updates[updates.length - 1] : null;
+    const direction = rec.direction === -1 || rec.direction === 1 ? rec.direction : 0;
+    const magnitude = Math.max(0, Math.min(0.999, rec.currentMagnitude || 0));
+    let aiScore = 0;
+    if (direction !== 0 && magnitude > 0) {
+      aiScore = direction * Math.atanh(magnitude) * model.ITEM_DELTA_SOFT;
+    }
+    aiScore = Math.max(-5, Math.min(5, Math.round(aiScore * 1000) / 1000));
+    const at = rec.lastSeen || (latest && latest.at) || null;
+    const source = rec.sources && rec.sources.length ? rec.sources[0] : null;
+    const title = (latest && latest.title) || rec.title || rec.id;
+    items.push({
+      id: 'registry:' + rec.id,
+      title: title,
+      summary: '',
+      date: at,
+      publishedAt: at,
+      availableAt: at,
+      clusterId: rec.id,
+      eventKey: rec.eventKeys && rec.eventKeys.length ? rec.eventKeys[0] : null,
+      sourceKey: (latest && latest.sourceKey) || (source && source.key) || null,
+      source: (latest && latest.source) || (source && source.name) || '',
+      category: rec.category || null,
+      direction: direction,
+      severity: magnitude,
+      confidence: rec.reliability,
+      aiScore: aiScore,
+      aiCategory: rec.category || null,
+      status: 'active',
+      link: (latest && latest.url) || ''
+    });
+  });
+  return items;
+}
+
 export function registryCrisisStates(registry, asOf, options) {
   const opts = options || {};
   const staleDays = typeof opts.staleDays === 'number' && Number.isFinite(opts.staleDays) &&

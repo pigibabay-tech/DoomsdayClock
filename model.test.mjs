@@ -12,7 +12,13 @@ import {
 } from './shared-history.mjs';
 import { refreshSharedHistory, buildSharedHistoryPayload } from './shared-history-service.mjs';
 import { parseRss2JsonPayload, parseRedditPayload, fetchServerFeedEvents } from './server-feeds.mjs';
-import { createBlobsHistoryAdapter, runScheduledSharedHistory, SHARED_BLOBS_KEY } from './shared-history-netlify.mjs';
+import {
+  createBlobsHistoryAdapter,
+  createBlobsRegistryAdapter,
+  runScheduledSharedHistory,
+  SHARED_BLOBS_KEY,
+  SHARED_REGISTRY_BLOBS_KEY
+} from './shared-history-netlify.mjs';
 import {
   EVENT_RECORD_SCHEMA_VERSION,
   normalizeEventRecord,
@@ -26,7 +32,8 @@ import {
   applyEventsToRegistry,
   sanitizeRegistry,
   registryCrisisStates,
-  registrySummary
+  registrySummary,
+  registryToClockItems
 } from './crisis-registry.mjs';
 
 const requireFromHere = createRequire(import.meta.url);
@@ -406,6 +413,14 @@ test('shared-history-netlify: адаптер Blobs и плановый прог�
   assert.equal(payload.modelVersion, 2);
   assert.equal(payload.snapshots.length, 1);
   assert.ok(payload.snapshots[0].index > 50);
+  const registryPayload = JSON.parse(storeMap.get('fresh-' + SHARED_REGISTRY_BLOBS_KEY));
+  assert.equal(registryPayload.schemaVersion, 1);
+  assert.equal(registryPayload.crises.length, 1);
+  assert.equal(result.registryCounts.active, 1);
+  const regAdapter = createBlobsRegistryAdapter(store);
+  assert.equal((await regAdapter.load()).crises.length, 0);
+  await regAdapter.save({ crises: registryPayload.crises });
+  assert.equal((await regAdapter.load()).crises.length, 1);
 });
 
 test('client shared history: чтение общей истории и fallback на локальную', async () => {
@@ -648,6 +663,94 @@ test('computeClock: дубль по id/url/clusterId/title не считаетс
   );
   assert.equal(byUrlVariants.seconds, single.seconds);
   assert.equal(byUrlVariants.significantCount, single.significantCount);
+});
+
+test('shared-history-service: реестр сохраняется между запусками и питает снимок', async () => {
+  let storedHistory = [];
+  let storedRegistry = { schemaVersion: 1, updatedAt: null, crises: [] };
+  const evA = {
+    id: 'reg-svc-1', title: 'Испытание ядерной ракеты', summary: '', clusterId: 'svc-crisis-1',
+    date: '2026-12-15', availableAt: '2026-12-15T12:00:00Z', sourceKey: 'feed.label.un',
+    severity: 0.8, aiScore: 4, aiCategory: 'conflict'
+  };
+  const evNeutral = {
+    id: 'reg-svc-2', title: 'В музее открылась выставка живописи', summary: '', clusterId: 'svc-neutral',
+    date: '2026-12-16', availableAt: '2026-12-16T12:00:00Z', sourceKey: 'feed.label.bbc',
+    severity: 0, aiScore: 0, aiCategory: null
+  };
+  const baseService = {
+    load: async () => storedHistory,
+    save: async (h) => { storedHistory = h; },
+    loadRegistry: async () => storedRegistry,
+    saveRegistry: async (r) => { storedRegistry = r; }
+  };
+  const first = await refreshSharedHistory({
+    ...baseService,
+    fetchItems: async () => [evA],
+    now: () => '2026-12-16T12:00:00.000Z'
+  });
+  assert.equal(first.skipped, false);
+  assert.ok(first.snapshot.index > 50);
+  assert.equal(first.registryCounts.active, 1);
+  assert.equal(first.count, 1);
+
+  const second = await refreshSharedHistory({
+    ...baseService,
+    fetchItems: async () => [evNeutral],
+    now: () => '2026-12-17T12:00:00.000Z'
+  });
+  assert.equal(second.registryCounts.total, 2, 'старый кризис остался в реестре');
+  assert.ok(second.snapshot.index > 50, 'выпавший из ленты кризис продолжает влиять');
+  assert.equal(second.count, 2);
+
+  const beforeRegistry = JSON.stringify(storedRegistry);
+  const empty = await refreshSharedHistory({
+    ...baseService,
+    fetchItems: async () => [],
+    now: () => '2026-12-18T12:00:00.000Z'
+  });
+  assert.equal(empty.skipped, true);
+  assert.equal(JSON.stringify(storedRegistry), beforeRegistry);
+  assert.equal(empty.count, 2);
+});
+
+test('crisis-registry: registryToClockItems даёт вклад активных и пропускает resolved', () => {
+  const registry = plain(sanitizeRegistry({
+    crises: [
+      {
+        id: 'cluster:clk-1', title: 'Испытание ядерной ракеты', status: 'active',
+        direction: 1, peakMagnitude: 0.8, currentMagnitude: 0.8, reliability: 0.6,
+        category: 'conflict', lastSeen: '2026-12-19T12:00:00.000Z',
+        eventKeys: ['clk-ek-1'], sources: [{ key: 'feed.label.un', name: 'UN News' }],
+        updates: [{
+          at: '2026-12-19T12:00:00.000Z', eventId: 'clk-ev-1', eventKey: 'clk-ek-1',
+          version: 1, direction: 1, magnitude: 0.8, reliability: 0.6, status: 'active',
+          category: 'conflict', sourceKey: 'feed.label.un', source: 'UN News',
+          title: 'Испытание ядерной ракеты', url: 'https://example.test/clk1', resolves: []
+        }]
+      },
+      {
+        id: 'cluster:clk-2', title: 'Закрытый кризис', status: 'resolved',
+        direction: 0, peakMagnitude: 0.7, currentMagnitude: 0, reliability: null,
+        category: 'conflict', lastSeen: '2026-12-19T12:00:00.000Z', aliases: [], eventKeys: [], sources: [],
+        updates: [{
+          at: '2026-12-19T12:00:00.000Z', eventId: 'clk-ev-2', eventKey: null,
+          version: 1, direction: 0, magnitude: 0, reliability: null, status: 'resolved',
+          category: 'conflict', sourceKey: 'feed.label.un', source: 'UN News',
+          title: 'Закрытый кризис', url: '', resolves: []
+        }],
+        resolvedBy: 'resolver-1', resolvedAt: '2026-12-19T12:00:00.000Z'
+      }
+    ]
+  }));
+  const items = plain(registryToClockItems(registry));
+  assert.equal(items.length, 1, 'resolved-кризис не идёт в расчёт');
+  assert.equal(items[0].clusterId, 'cluster:clk-1');
+  assert.equal(items[0].direction, 1);
+  assert.ok(items[0].aiScore > 1);
+  const clock = model.computeClock(items, 85, '2026-12-20T12:00:00Z');
+  assert.ok(clock.significantCount >= 1);
+  assert.ok(clock.seconds < 85);
 });
 
 test('crisis-registry: запись создаётся событиями, дубли не добавляются, порядок не влияет', () => {

@@ -20,6 +20,7 @@ export default async function handler() {
     count: result.count,
     skipped: !!result.skipped,
     reason: result.reason || null,
+    registryCounts: result.registryCounts || null,
     snapshot: result.snapshot
   }), {
     headers: {

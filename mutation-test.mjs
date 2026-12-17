@@ -149,6 +149,18 @@ export const MUTANTS = [
     description: 'resolved-запись сохраняет положительный direction',
     find: 'direction: status === \'resolved\' ? 0 : (latest ? latest.direction : 0),',
     replace: 'direction: latest ? latest.direction : 0,'
+  },
+  {
+    id: 'M24', critical: true, file: 'crisis-registry.mjs',
+    description: 'старая разрядка закрывает в реестре более новый кризис',
+    find: 'if (resolverMs !== null && targetLastMs !== null && resolverMs < targetLastMs) return;',
+    replace: 'if (false && resolverMs !== null && targetLastMs !== null && resolverMs < targetLastMs) return;'
+  },
+  {
+    id: 'M25', critical: true, file: 'crisis-registry.mjs',
+    description: 'resolved-кризис из реестра снова идёт в расчёт часов',
+    find: 'if (rec.status === \'resolved\' || rec.status === \'conflict\') return;',
+    replace: 'if (false && (rec.status === \'resolved\' || rec.status === \'conflict\')) return;'
   }
 ];
 
