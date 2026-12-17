@@ -403,10 +403,11 @@ node calibration.mjs --json    # то же в JSON
 
 - `server-feeds.mjs`: `parseRss2JsonPayload`, `parseRedditPayload` (события
   нормализуются `normalizeEvent`, `availableAt` — момент сбора), `fetchServerFeedEvents`
-  с таймаутом каждого запроса (`httpGetJson`, `SERVER_FETCH_TIMEOUT_MS`) и
-  резервным Reddit (AllOrigins → прямой), который добирает покрытие при
-  падении/пустом ответе хотя бы одной RSS-ленты; упавший источник не ломает
-  остальные.
+  с таймаутом каждого запроса (`httpGetJson`, `SERVER_FETCH_TIMEOUT_MS = 8с`),
+  параллельным опросом RSS-лент (`Promise.all` — чтобы уложиться в 30-секундный
+  лимит планировщика Netlify) и резервным Reddit (AllOrigins → прямой) только
+  при полном провале RSS; частичный добор сознательно отключён (стабильность
+  индекса); упавший источник не ломает остальные.
 - `shared-history-netlify.mjs`: `createBlobsHistoryAdapter(store)` (get/set,
   JSON-payload `{schemaVersion, modelVersion, updatedAt, snapshots}`),
   `createBlobsRegistryAdapter(store)` (ключ `doomsday-crisis-registry-v1`),

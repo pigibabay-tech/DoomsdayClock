@@ -66,10 +66,12 @@ export function parseRedditPayload(data, availableAt) {
   return out;
 }
 
-export const SERVER_FETCH_TIMEOUT_MS = 15000;
+export const SERVER_FETCH_TIMEOUT_MS = 8000;
 
-// Один GET с таймаутом: зависший внешний источник прерывается, чтобы плановая
-// функция не висела до системного лимита Netlify.
+// Один GET с таймаутом: зависший внешний источник прерывается. Планировщик
+// Netlify убивает функцию через 30 с, поэтому RSS опрашиваются параллельно, а
+// таймаут подобран так, чтобы даже худший путь (RSS + AllOrigins + прямой
+// Reddit) укладывался в бюджет.
 async function httpGetJson(fetchImpl, url, timeoutMs) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
@@ -113,27 +115,33 @@ export async function fetchServerFeedEvents({
   const items = [];
   const sourceKeys = [];
 
-  // Сколько RSS-источников не дали покрытия (упал или пустой ответ).
-  let rssMisses = 0;
-  for (const feed of rssEndpoints) {
+  // Все RSS-ленты опрашиваются параллельно: у планировщика Netlify жёсткий
+  // лимит 30 с, а последовательные запросы с индивидуальным таймаутом могли бы
+  // его превысить. Порядок сохраняем по исходному списку лент.
+  const rssResults = await Promise.all(rssEndpoints.map(async (feed) => {
     try {
       const data = await httpGetJson(fetchImpl, feed.url, timeoutMs);
-      const events = parseRss2JsonPayload(data, feed, availableAt);
-      if (events.length > 0) {
-        items.push(...events);
-        sourceKeys.push(feed.labelKey);
-      } else {
-        rssMisses++;
-      }
+      return { feed, events: parseRss2JsonPayload(data, feed, availableAt) };
     } catch (e) {
       // один упавший источник не должен ломать остальные
-      rssMisses++;
+      return { feed, events: [] };
+    }
+  }));
+
+  let covered = 0;
+  for (const { feed, events } of rssResults) {
+    if (events.length > 0) {
+      items.push(...events);
+      sourceKeys.push(feed.labelKey);
+      covered++;
     }
   }
 
-  // Reddit добирает покрытие не только когда RSS пусты целиком, но и при
-  // частичном отказе: если хотя бы одна лента упала/вернула пусто.
-  if (rssMisses > 0) {
+  // Reddit — резерв, причём только при полном провале RSS. Частичный добор
+  // намеренно НЕ делается: добавление пачки Reddit из-за сбоя одной ленты
+  // скакало бы индекс часов и делало общую историю нестабильной (см.
+  // ограничения в QA-REPORT.md).
+  if (covered === 0) {
     const reddit = await fetchRedditEvents(
       fetchImpl, availableAt, timeoutMs, redditProxyUrl, redditDirectUrl
     );

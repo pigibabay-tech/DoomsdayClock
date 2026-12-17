@@ -1133,7 +1133,7 @@
 
     // Таймауты остальных сетевых каналов: зависший запрос не должен надолго
     // блокировать обновление ленты, чтение общей истории или перевод.
-    const FEED_TIMEOUT_MS = 20000;            // одна RSS-лента/шлюз/Reddit
+    const FEED_TIMEOUT_MS = 15000;            // одна RSS-лента/шлюз/Reddit
     const SHARED_HISTORY_TIMEOUT_MS = 12000;  // read-only общая история
     const TRANSLATE_TIMEOUT_MS = 12000;       // публичный переводчик
 
@@ -2545,27 +2545,20 @@
       }
     }
 
-    // Один запрос к посреднику с таймаутом.
+    // Один запрос к посреднику с таймаутом (тот же helper, что и у лент).
     async function aiRequestBatch(payload) {
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), AI_TIMEOUT_MS);
-      try {
-        const resp = await fetch(AI_PROXY_URL, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ items: payload }),
-          signal: ctrl.signal
-        });
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
-        const data = await resp.json();
-        const out = {};
-        (data && data.results ? data.results : []).forEach((r) => {
-          if (r && r.id !== undefined) out[r.id] = r;
-        });
-        return out;
-      } finally {
-        clearTimeout(timer);
-      }
+      const resp = await fetchWithTimeout(AI_PROXY_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: payload })
+      }, AI_TIMEOUT_MS);
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const data = await resp.json();
+      const out = {};
+      (data && data.results ? data.results : []).forEach((r) => {
+        if (r && r.id !== undefined) out[r.id] = r;
+      });
+      return out;
     }
 
     /* Пересчёт всех новостей через ИИ и обновление часов. Вызывается после

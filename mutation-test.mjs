@@ -164,9 +164,9 @@ export const MUTANTS = [
   },
   {
     id: 'M26', critical: true, file: 'server-feeds.mjs',
-    description: 'частичный отказ RSS больше не добирается резервным Reddit',
-    find: 'if (rssMisses > 0) {',
-    replace: 'if (false && rssMisses > 0) {'
+    description: 'полный провал RSS больше не добирается резервным Reddit',
+    find: 'if (covered === 0) {',
+    replace: 'if (false && covered === 0) {'
   }
 ];
 

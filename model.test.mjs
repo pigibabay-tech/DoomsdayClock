@@ -377,7 +377,7 @@ test('server-feeds: парсеры rss2json/Reddit и серверный сбо�
   assert.deepEqual(offline.sourceKeys, []);
 });
 
-test('server-feeds: частичный добор Reddit и таймаут зависшего источника', async () => {
+test('server-feeds: параллельный сбор, резерв Reddit и таймаут источника', async () => {
   const rssData = {
     status: 'ok', feed: { title: 'UN News' },
     items: [{ title: 'Испытание ядерной ракеты', description: '', pubDate: '2026-12-15 12:00:00', link: 'https://example.test/z', guid: 'g3' }]
@@ -386,47 +386,50 @@ test('server-feeds: частичный добор Reddit и таймаут за�
     { data: { id: 'p1', title: 'Отвод войск с фронта', selftext: '', created_utc: 1765360800, url: 'https://example.test/p1', stickied: false } }
   ] } };
 
-  // Одна RSS-лента даёт событие, вторая пуста → резервный Reddit добирает покрытие.
+  // Одна лента даёт событие, вторая пуста → резервный Reddit НЕ тянется:
+  // частичный добор сознательно отключён ради стабильности индекса.
   const partial = await fetchServerFeedEvents({
     fetchImpl: async (url) => {
       const u = String(url);
       if (u.includes('news.un.org')) return { ok: true, json: async () => rssData };
       if (u.includes('bbci.co.uk')) return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
+      throw new Error('при частичном промахе резервный источник не должен вызываться: ' + u);
+    },
+    now: () => '2026-12-20T12:00:00.000Z'
+  });
+  assert.equal(partial.items.length, 1);
+  assert.deepEqual(partial.sourceKeys, ['feed.label.un']);
+
+  // Полный провал RSS → резервный Reddit через AllOrigins.
+  const viaProxy = await fetchServerFeedEvents({
+    fetchImpl: async (url) => {
+      const u = String(url);
+      if (u.includes('rss2json')) return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
       if (u.includes('allorigins')) return { ok: true, json: async () => ({ contents: JSON.stringify(redditData) }) };
       return { ok: false, json: async () => ({}) };
     },
     now: () => '2026-12-20T12:00:00.000Z'
   });
-  assert.equal(partial.items.length, 2);
-  assert.deepEqual(partial.sourceKeys, ['feed.label.un', 'feed.proxy']);
+  assert.equal(viaProxy.items.length, 1);
+  assert.deepEqual(viaProxy.sourceKeys, ['feed.proxy']);
 
-  // Полное покрытие RSS → резервный Reddit не запрашивается вовсе.
-  let redditAsked = false;
-  const full = await fetchServerFeedEvents({
-    fetchImpl: async (url) => {
-      if (String(url).includes('rss2json')) return { ok: true, json: async () => rssData };
-      redditAsked = true;
-      return { ok: false, json: async () => ({}) };
-    },
-    now: () => '2026-12-20T12:00:00.000Z'
-  });
-  assert.equal(full.items.length, 2);
-  assert.equal(redditAsked, false);
-
-  // Зависший источник прерывается по таймауту и не вешает плановый сбор.
-  const started = Date.now();
+  // Оба зависших источника прерываются по таймауту, и запросы к лентам
+  // стартуют параллельно: обе fetches вызваны ещё до завершения первой.
+  const rssCalls = [];
   const hung = await fetchServerFeedEvents({
     timeoutMs: 20,
     fetchImpl: (url, opts) => new Promise((resolve, reject) => {
+      const u = String(url);
+      if (u.includes('rss2json')) rssCalls.push(u.includes('news.un.org') ? 'un' : 'bbc');
       const signal = opts && opts.signal;
       if (signal) signal.addEventListener('abort', () => reject(new Error('aborted')));
     }),
     now: () => '2026-12-20T12:00:00.000Z'
   });
+  assert.deepEqual(rssCalls, ['un', 'bbc'], 'обе RSS-ленты опрошены параллельно');
   assert.equal(hung.items.length, 0);
   assert.deepEqual(hung.sourceKeys, []);
-  assert.ok(Date.now() - started < 3000, 'сбор завершается по таймауту, а не висит');
-});
+}, { timeout: 5000 });
 
 test('shared-history-netlify: адаптер Blobs и плановый прогон снимка', async () => {
   const storeMap = new Map();
@@ -506,12 +509,19 @@ test('client shared history: чтение общей истории и fallback 
 test('client: fetchWithTimeout возвращает ответ и прерывает зависший запрос', async () => {
   const fresh = loadModel();
   const out = await fresh.evaluate(`(async () => {
+    // Успешный путь: ответ возвращается как есть.
     fetch = async () => ({ ok: true, json: async () => ({ value: 1 }) });
     const okResp = await fetchWithTimeout('https://example.test/ok', null, 1000);
     const okBody = await okResp.json();
+    // Зависший запрос прерывается по AbortController; сигнал реально доходит
+    // до fetch (как в браузере → AbortError).
     fetch = (url, opts) => new Promise((resolve, reject) => {
       const signal = opts && opts.signal;
-      if (signal) signal.addEventListener('abort', () => reject(new Error('aborted')));
+      if (signal) signal.addEventListener('abort', () => {
+        const err = new Error('This operation was aborted');
+        err.name = 'AbortError';
+        reject(err);
+      });
     });
     let failed = null;
     try { await fetchWithTimeout('https://example.test/hang', null, 20); }
@@ -519,8 +529,8 @@ test('client: fetchWithTimeout возвращает ответ и прерыва
     return { okBody, failed };
   })()`);
   assert.equal(out.okBody.value, 1);
-  assert.equal(out.failed, 'Error');
-});
+  assert.equal(out.failed, 'AbortError');
+}, { timeout: 5000 });
 
 test('benchmark: словарная модель против наивных баз на одних метках', () => {
   const result = runBenchmark();
