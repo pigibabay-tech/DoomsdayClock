@@ -18,6 +18,8 @@ export default async function handler() {
     schemaVersion: result.schemaVersion,
     modelVersion: result.modelVersion,
     count: result.count,
+    skipped: !!result.skipped,
+    reason: result.reason || null,
     snapshot: result.snapshot
   }), {
     headers: {

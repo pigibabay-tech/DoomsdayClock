@@ -57,13 +57,13 @@ export const MUTANTS = [
   {
     id: 'M08', critical: true, file: 'model.js',
     description: 'будущие события попадают в кризисы',
-    find: 'if (evTimeMs !== null && evTimeMs > asOfMs) return;',
-    replace: 'if (false && evTimeMs !== null && evTimeMs > asOfMs) return;'
+    find: 'if (eventIsFuture(ev, asOfMs)) return;',
+    replace: 'if (false && eventIsFuture(ev, asOfMs)) return;'
   },
   {
     id: 'M09', critical: true, file: 'model.js',
     description: 'будущие события не исключаются из расчёта часов',
-    find: 'const future = newsTimeMs !== null && newsTimeMs > asOfMs;',
+    find: 'const future = eventIsFuture(item, asOfMs);',
     replace: 'const future = false;'
   },
   {
@@ -119,6 +119,36 @@ export const MUTANTS = [
     description: 'тренд смешивает снимки старой версии модели',
     find: '.filter((s) => s.modelVersion === MODEL_VERSION &&',
     replace: '.filter((s) => true &&'
+  },
+  {
+    id: 'M19', critical: true, file: 'shared-history-service.mjs',
+    description: 'пустой сбор снова перезаписывает общую историю',
+    find: 'if (fetched.length === 0) {',
+    replace: 'if (false && fetched.length === 0) {'
+  },
+  {
+    id: 'M20', critical: true, file: 'ai-proxy/netlify/functions/score.js',
+    description: 'нулевой score ИИ превращается в +1',
+    find: 'if (direction === 0) score = 0;',
+    replace: 'if (direction === 0) score = 1;'
+  },
+  {
+    id: 'M21', critical: true, file: 'event-layer.mjs',
+    description: 'event-layer пропускает будущие события в записи',
+    find: '.filter((ev) => !Number.isFinite(cutoff) || !model.eventIsFuture(ev, cutoff))',
+    replace: '.filter(() => true)'
+  },
+  {
+    id: 'M22', critical: true, file: 'server-feeds.mjs',
+    description: 'серверный fallback AllOrigins отключён',
+    find: 'if (wrapper && wrapper.contents) {',
+    replace: 'if (false && wrapper && wrapper.contents) {'
+  },
+  {
+    id: 'M23', critical: true, file: 'event-layer.mjs',
+    description: 'resolved-запись сохраняет положительный direction',
+    find: 'direction: status === \'resolved\' ? 0 : (latest ? latest.direction : 0),',
+    replace: 'direction: latest ? latest.direction : 0,'
   }
 ];
 
@@ -172,27 +202,21 @@ export function runMutationSuite() {
         summary: { total: MUTANTS.length, killed: 0, survived: 0, timeout: 0, invalid: 0 }
       };
     }
-    const modelSrc = fs.readFileSync(path.join(ROOT, 'model.js'), 'utf8');
     MUTANTS.forEach((m) => {
-      const occurrences = modelSrc.split(m.find).length - 1;
+      const fileRel = m.file || 'model.js';
+      const fileSrc = fs.readFileSync(path.join(ROOT, fileRel), 'utf8');
+      const occurrences = fileSrc.split(m.find).length - 1;
       if (occurrences !== 1) {
         results.push({
           id: m.id, description: m.description, critical: m.critical,
-          outcome: 'invalid', detail: `find встречается ${occurrences} раз`, ms: 0
-        });
-        return;
-      }
-      if (m.file !== 'model.js') {
-        results.push({
-          id: m.id, description: m.description, critical: m.critical,
-          outcome: 'invalid', detail: 'поддерживается только model.js', ms: 0
+          outcome: 'invalid', detail: `find в ${fileRel} встречается ${occurrences} раз`, ms: 0
         });
         return;
       }
       const dir = path.join(tempRoot, m.id);
       fs.cpSync(baseDir, dir, { recursive: true });
-      const mutated = modelSrc.replace(m.find, m.replace);
-      fs.writeFileSync(path.join(dir, 'model.js'), mutated, 'utf8');
+      const mutated = fileSrc.replace(m.find, m.replace);
+      fs.writeFileSync(path.join(dir, fileRel), mutated, 'utf8');
       const run = runTests(dir);
       const outcome = run.status === 0
         ? 'survived'
@@ -220,7 +244,7 @@ export function runMutationSuite() {
 
 export function formatMutationReport(report) {
   const lines = [];
-  lines.push('Мутационное тестирование model.js');
+  lines.push('Мутационное тестирование модулей проекта');
   lines.push(`Базовый прогон: ${report.baseline.status === 0 ? 'OK' : 'FAIL'} (${report.baseline.ms} мс)`);
   report.results.forEach((r) => {
     lines.push(`${r.outcome === 'killed' ? 'KILLED  ' : (r.outcome === 'survived' ? 'SURVIVED' : r.outcome.toUpperCase().padEnd(8))} ${r.id} ${r.description}${r.detail ? ' — ' + r.detail : ''}`);

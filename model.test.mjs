@@ -64,6 +64,7 @@ function historySnapshot(asOf, seconds, overrides = {}) {
     index: 50,
     direction: 0,
     status: 'ok',
+    modelVersion: 2,
     ...overrides
   };
 }
@@ -331,6 +332,29 @@ test('server-feeds: парсеры rss2json/Reddit и серверный сбо�
   assert.equal(collected.items.length, 1);
   assert.deepEqual(collected.sourceKeys, ['feed.label.un']);
 
+  const fallbackFetch = (mode) => async (url) => {
+    const u = String(url);
+    if (u.includes('rss2json')) return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
+    if (mode === 'proxy' && u.includes('allorigins')) {
+      return { ok: true, json: async () => ({ contents: JSON.stringify(redditData) }) };
+    }
+    if (mode === 'direct' && u.includes('reddit.com')) {
+      return { ok: true, json: async () => redditData };
+    }
+    if (u.includes('allorigins')) return { ok: false, json: async () => ({}) };
+    return { ok: false, json: async () => ({}) };
+  };
+  const viaProxy = await fetchServerFeedEvents({
+    fetchImpl: fallbackFetch('proxy'), now: () => '2026-12-20T12:00:00.000Z'
+  });
+  assert.equal(viaProxy.items.length, 1);
+  assert.deepEqual(viaProxy.sourceKeys, ['feed.proxy']);
+  const viaDirect = await fetchServerFeedEvents({
+    fetchImpl: fallbackFetch('direct'), now: () => '2026-12-20T12:00:00.000Z'
+  });
+  assert.equal(viaDirect.items.length, 1);
+  assert.deepEqual(viaDirect.sourceKeys, ['feed.direct']);
+
   const offline = await fetchServerFeedEvents({
     fetchImpl: async () => { throw new Error('offline'); },
     now: () => '2026-12-20T12:00:00.000Z'
@@ -418,15 +442,34 @@ test('benchmark: словарная модель против наивных б�
 });
 
 test('mutation-test: мутанты уникальны и каждый находит цель ровно один раз', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'model.js'), 'utf8');
   const ids = new Set();
+  const files = new Set();
   MUTANTS.forEach((m) => {
     assert.ok(!ids.has(m.id), 'уникальный id ' + m.id);
     ids.add(m.id);
+    files.add(m.file || 'model.js');
+    const src = fs.readFileSync(path.join(ROOT, m.file || 'model.js'), 'utf8');
     const occurrences = src.split(m.find).length - 1;
     assert.equal(occurrences, 1, `${m.id}: ${m.find} встречается ${occurrences} раз`);
   });
-  assert.ok(MUTANTS.length >= 15);
+  assert.ok(MUTANTS.length >= 20);
+  assert.ok(files.size >= 4, 'мутации покрывают не только model.js');
+});
+
+test('клиент: безопасные внешние ссылки и экранирование ключевых слов', async () => {
+  const fresh = loadModel();
+  const out = plain(await fresh.evaluate(`({
+    https: isSafeExternalUrl('https://example.test/news'),
+    http: isSafeExternalUrl('http://example.test/news'),
+    javascript: isSafeExternalUrl('javascript:alert(1)'),
+    relative: isSafeExternalUrl('/relative'),
+    escaped: escapeHtml("<b>'&\\"")
+  })`));
+  assert.equal(out.https, true);
+  assert.equal(out.http, true);
+  assert.equal(out.javascript, false);
+  assert.equal(out.relative, false);
+  assert.equal(out.escaped, '&lt;b&gt;&#39;&amp;&quot;');
 });
 
 test('деплой: netlify.toml, обёртка score и URL общей истории согласованы', () => {
@@ -600,6 +643,85 @@ test('computeClock: дубль по id/url/clusterId/title не считаетс
   assert.equal(byUrlVariants.significantCount, single.significantCount);
 });
 
+test('время события: будущие availableAt/date/occurredAt исключаются из часов и кризисов', () => {
+  const base = { id: 'f-1', title: 'Испытание ядерной ракеты', summary: '', sourceKey: 'feed.label.un' };
+  const cases = [
+    { ...base, id: 'f-avail', date: '2026-12-17', availableAt: '2026-12-25T12:00:00Z' },
+    { ...base, id: 'f-date', date: '2026-12-25', availableAt: '2026-12-17T12:00:00Z' },
+    { ...base, id: 'f-occ', date: '2026-12-17', publishedAt: '2026-12-17T12:00:00Z', occurredAt: '2026-12-25T12:00:00Z' }
+  ];
+  cases.forEach((item) => {
+    const result = model.computeClock([item], 85, AS_OF);
+    assert.equal(result.items[0].future, true, item.id);
+    assert.equal(result.items[0].excluded, true, item.id);
+    assert.equal(result.significantCount, 0, item.id);
+    assert.equal(result.seconds, 85, item.id);
+    assert.equal(result.crisisStates.length, 0, item.id);
+  });
+});
+
+test('событие без даты использует availableAt для затухания и stale', () => {
+  const item = {
+    id: 'undated-1', title: 'Испытание ядерной ракеты', summary: '', sourceKey: 'feed.label.un',
+    availableAt: '2025-12-20T12:00:00Z'
+  };
+  const result = model.computeClock([item], 85, AS_OF);
+  assert.equal(result.significantCount, 1);
+  assert.ok(result.items[0].weight < 0.001, `weight=${result.items[0].weight}`);
+  assert.ok(result.seconds > 84.5, 'старое событие без даты не должно быть свежим');
+  const states = model.buildCrisisStates([item], AS_OF);
+  assert.equal(states[0].status, 'stale');
+});
+
+test('дедупликация: свежий источник важнее старого более весомого', () => {
+  const title = 'Испытание ядерной ракеты на полигоне';
+  const oldUn = escalationItem({
+    id: 'rep-old', title, summary: '', date: '2026-11-02',
+    sourceKey: 'feed.label.un', link: 'https://example.test/rep-old'
+  });
+  const freshBbc = escalationItem({
+    id: 'rep-fresh', title, summary: '', date: '2026-12-19',
+    sourceKey: 'feed.label.bbc', link: 'https://example.test/rep-fresh'
+  });
+  const both = model.computeClock([oldUn, freshBbc], 85, AS_OF);
+  const freshOnly = model.computeClock([freshBbc], 85, AS_OF);
+  assert.equal(both.seconds, freshOnly.seconds);
+  const freshEntry = both.items.find((x) => x.index === 1);
+  assert.equal(freshEntry.duplicate, false, 'свежий элемент — представитель');
+  const oldEntry = both.items.find((x) => x.index === 0);
+  assert.equal(oldEntry.duplicate, true, 'старый элемент — дубль');
+});
+
+test('seconds: разрядка может быть больше 85, но не выше base+60', () => {
+  const one = model.computeClock([{
+    id: 'de-1', title: 'Подписание мирного соглашения и отвод войск', summary: '',
+    date: '2026-12-19', sourceKey: 'feed.label.un'
+  }], 85, AS_OF);
+  assert.ok(one.seconds > 85 && one.seconds <= 145, `one=${one.seconds}`);
+  const many = [];
+  for (let i = 0; i < 12; i++) {
+    many.push({
+      id: 'de-many-' + i, title: 'Подписание мирного соглашения и отвод войск ' + i,
+      summary: '', date: '2026-12-19', sourceKey: 'feed.label.un',
+      link: 'https://example.test/de-many/' + i
+    });
+  }
+  const twelve = model.computeClock(many, 85, AS_OF);
+  assert.ok(twelve.seconds >= 85 && twelve.seconds <= 145, `twelve=${twelve.seconds}`);
+});
+
+test('снимок без modelVersion считается legacy v1 и не попадает в тренд', () => {
+  const legacy = historySnapshot('2026-12-18T10:00:00.000Z', 84, { index: 70 });
+  delete legacy.modelVersion;
+  const norm = plain(model.sanitizeHistory([legacy]))[0];
+  assert.equal(norm.modelVersion, 1);
+  const current = historySnapshot('2026-12-19T10:00:00.000Z', 82, { index: 50, modelVersion: 2 });
+  const trend = model.computeThreatTrend([legacy, current]);
+  assert.equal(trend.status, 'insufficient_history');
+  assert.equal(trend.sampleCount, 1);
+  assert.equal(trend.fromIndex, 50);
+});
+
 test('analyzeArticle: договоры о нераспространении/ограничении и ядерная сделка — разрядка, аннексия/ввод войск — эскалация', () => {
   const deesc = [
     'Подписание договора о нераспространении ядерного оружия',
@@ -636,12 +758,21 @@ test('ИИ-контракт: aiScore/aiCategory задают direction/severity/
   });
   assert.equal(fallback.confidence, 0.7);
   assert.equal(fallback.eventKey, 'ai-evt');
-  assert.deepEqual(plain(fallback.resolves), ['cluster:old']);
+  assert.equal(fallback.direction, 1);
+  assert.deepEqual(plain(fallback.resolves), [], 'эскалация не закрывает кризис');
+  const deesc = model.normalizeEvent({
+    id: 'ai-conf-de', title: 'Нейтральный заголовок', summary: '', date: '2026-12-15',
+    aiScore: -4, aiConfidence: 0.7, resolves: 'cluster:old'
+  });
+  assert.equal(deesc.direction, -1);
+  assert.deepEqual(plain(deesc.resolves), ['cluster:old']);
 });
 
 test('ИИ-прокси: контракт direction/magnitude/confidence/eventKey/resolves', () => {
   const proxy = requireFromHere(path.join(ROOT, 'ai-proxy', 'netlify', 'functions', 'score.js'));
   const res = proxy._normalizeAiResults([
+    null,
+    { score: 1, category: 'conflict' },
     { id: 'a', score: -4, category: 'conflict', reason: 'сделка', direction: -1,
       magnitude: 0.8, confidence: 0.7, eventKey: ' Peace Deal 2026 ', resolves: 'cluster:crisis-1' },
     { id: 'b', score: 4, category: 'nuclear', direction: -1, eventKey: null, confidence: 'bad' },
@@ -670,6 +801,24 @@ test('ИИ-прокси: контракт direction/magnitude/confidence/eventKe
   const d = res[3];
   assert.equal(d.c, null);
   assert.equal(d.mag, 0);
+});
+
+test('ИИ-контракт: противоречивый aiScore/direction не закрывает кризис', () => {
+  const target = crisisEvent({
+    id: 'ai-target', clusterId: 'ai-crisis', direction: 1, severity: 0.7,
+    aiScore: 4, aiCategory: 'conflict', date: '2026-12-15', availableAt: '2026-12-15T12:00:00Z'
+  });
+  const bad = crisisEvent({
+    id: 'ai-bad', clusterId: 'ai-bad-cluster', aiScore: 5, direction: -1, severity: 0.5,
+    resolves: 'ai-crisis', date: '2026-12-16', availableAt: '2026-12-16T12:00:00Z'
+  });
+  const norm = model.normalizeEvent(bad);
+  assert.equal(norm.direction, 1);
+  assert.deepEqual(plain(norm.resolves), []);
+  const states = model.buildCrisisStates([target, bad], AS_OF);
+  const targetState = states.find((s) => s.id === 'cluster:ai-crisis');
+  assert.equal(targetState.status, 'active');
+  assert.equal(targetState.resolvedBy, null);
 });
 
 test('клиент: ответ ИИ применяет direction/severity/confidence/eventKey/resolves', async () => {
@@ -783,9 +932,30 @@ test('event-layer: группировка источников, порядок �
   const target = closed.find((r) => r.id === 'cluster:layer-crisis-42');
   const act = closed.find((r) => r.id === 'cluster:el-resolver');
   assert.equal(target.status, 'resolved');
+  assert.equal(target.direction, 0);
   assert.equal(target.resolvedBy, 'el-resolver');
   assert.equal(act.status, 'active');
   assert.equal(act.direction, -1);
+});
+
+test('event-layer: будущее не переносится в прошлое, resolved обнуляет direction, clusterId изолирует', () => {
+  const future = buildEventRecords([
+    { id: 'el-future', title: 'Испытание ядерной ракеты', publishedAt: '2026-12-20T12:00:00Z', date: '2026-12-20' }
+  ], '2026-12-10T12:00:00Z');
+  assert.equal(future.length, 0);
+
+  const resolved = normalizeEventRecord({
+    id: 'el-resolved', title: 'Испытание ядерной ракеты', date: '2026-12-10',
+    status: 'resolved', direction: 1, severity: 0.8
+  });
+  assert.equal(resolved.status, 'resolved');
+  assert.equal(resolved.direction, 0);
+
+  const twoClusters = buildEventRecords([
+    { id: 'ca', clusterId: 'layer-a', title: 'Одинаковый длинный заголовок события', date: '2026-12-10', availableAt: '2026-12-10T12:00:00Z' },
+    { id: 'cb', clusterId: 'layer-b', title: 'Одинаковый длинный заголовок события', date: '2026-12-10', availableAt: '2026-12-10T12:00:00Z' }
+  ], '2026-12-11T12:00:00Z');
+  assert.equal(twoClusters.length, 2, 'разные clusterId не склеиваются по заголовку');
 });
 
 test('resolves: разрядка явно закрывает указанный кризис, а не только вычитается из среднего', () => {

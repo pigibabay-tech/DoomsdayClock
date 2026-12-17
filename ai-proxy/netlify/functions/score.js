@@ -140,11 +140,18 @@ function normalizeAiResults(raw) {
     const key = String(value).trim().toLowerCase().replace(/\s+/g, '-').slice(0, max);
     return key || null;
   };
-  return (Array.isArray(raw) ? raw : []).map((r) => {
-    let score = parseInt(r && r.score, 10);
-    if (isNaN(score)) score = 0;
-    score = Math.max(-5, Math.min(5, score));
-    let direction = parseInt(r && r.direction, 10);
+  const out = [];
+  const seenIds = new Set();
+  (Array.isArray(raw) ? raw : []).forEach((r) => {
+    if (!r || typeof r !== 'object') return;
+    if (r.id === null || r.id === undefined || r.id === '') return;
+    const id = String(r.id);
+    if (seenIds.has(id)) return;
+    seenIds.add(id);
+
+    const scoreNum = Number(r.score);
+    let score = Number.isFinite(scoreNum) ? Math.max(-5, Math.min(5, Math.round(scoreNum))) : 0;
+    let direction = parseInt(r.direction, 10);
     if (direction !== -1 && direction !== 0 && direction !== 1) {
       direction = score > 0 ? 1 : (score < 0 ? -1 : 0);
     }
@@ -153,27 +160,29 @@ function normalizeAiResults(raw) {
     if (direction < 0 && score >= 0) score = -Math.max(1, Math.abs(score));
     if (direction === 0) score = 0;
 
-    let magnitude = Number(r && r.magnitude);
-    if (!Number.isFinite(magnitude)) magnitude = Math.abs(score) / 5;
+    const magNum = Number(r.magnitude);
+    let magnitude = r.magnitude === null || r.magnitude === undefined || r.magnitude === '' || !Number.isFinite(magNum)
+      ? Math.abs(score) / 5 : magNum;
     magnitude = Math.round(Math.max(0, Math.min(1, magnitude)) * 100) / 100;
 
-    const confRaw = r && r.confidence;
+    const confRaw = r.confidence;
     const confNum = confRaw === null || confRaw === undefined || confRaw === '' ? NaN : Number(confRaw);
     const confidence = Number.isFinite(confNum)
       ? Math.round(Math.max(0, Math.min(1, confNum)) * 100) / 100 : null;
 
-    return {
-      id: String(r && r.id),
+    out.push({
+      id: id,
       s: score,
-      c: allowedCats.indexOf(r && r.category) >= 0 ? r.category : null,
-      r: String((r && r.reason) || '').slice(0, 200),
+      c: allowedCats.indexOf(r.category) >= 0 ? r.category : null,
+      r: String(r.reason || '').slice(0, 200),
       dir: direction,
       mag: magnitude,
       conf: confidence,
-      ek: keyOf(r && r.eventKey, 80),
-      res: keyOf(r && r.resolves, 80)
-    };
-  }).filter((r) => r.id && r.id !== 'undefined');
+      ek: keyOf(r.eventKey, 80),
+      res: keyOf(r.resolves, 80)
+    });
+  });
+  return out;
 }
 exports._normalizeAiResults = normalizeAiResults;
 

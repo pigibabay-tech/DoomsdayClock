@@ -155,11 +155,10 @@ export function normalizeEventRecord(input, options) {
   const firstSeen = isoOrNull(input.firstSeen) || (times.length ? times[0] : null);
   const lastSeen = isoOrNull(input.lastSeen) || (times.length ? times[times.length - 1] : null);
   const latest = updates.length ? updates[updates.length - 1] : null;
-  const magnitudes = updates.map((u) => u.magnitude).filter((m) => Number.isFinite(m));
   const magnRaw = Number(input.magnitude);
   const magnitude = Number.isFinite(magnRaw)
     ? Math.max(0, Math.min(1, magnRaw))
-    : (magnitudes.length ? Math.max.apply(null, magnitudes) : 0);
+    : (latest ? latest.magnitude : 0);
   const reliabilityRaw = input.reliability === undefined || input.reliability === null
     ? (latest ? latest.reliability : null)
     : input.reliability;
@@ -177,7 +176,7 @@ export function normalizeEventRecord(input, options) {
     magnitude: magnitude,
     reliability: reliability,
     status: status,
-    direction: latest ? latest.direction : 0,
+    direction: status === 'resolved' ? 0 : (latest ? latest.direction : 0),
     category: (latest && latest.category) || input.category || null,
     updates: updates,
     resolvedBy: input.resolvedBy || null,
@@ -196,7 +195,7 @@ export function applyEventRecord(record, item, options) {
     base.updates = sanitizeUpdates(base.updates.concat([update]));
     const latest = base.updates[base.updates.length - 1];
     base.direction = latest.direction;
-    base.magnitude = Math.max(base.magnitude, latest.magnitude);
+    base.magnitude = latest.magnitude;
     if (latest.reliability !== null) base.reliability = latest.reliability;
     base.status = deriveStatus(base.updates);
     if (latest.category) base.category = latest.category;
@@ -216,22 +215,19 @@ function canonicalSortKey(ev, keys) {
 }
 
 export function buildEventRecords(items, asOf) {
-  const opts = asOf ? { availableAt: asOf } : undefined;
+  const cutoff = asOf ? Date.parse(asOf) : NaN;
   const normalized = (Array.isArray(items) ? items : [])
-    .map((item) => model.normalizeEvent(item, opts))
+    .map((item) => model.normalizeEvent(item))
     .filter(Boolean)
-    .filter((ev) => {
-      if (!asOf) return true;
-      const cutoff = Date.parse(asOf);
-      const stamp = model.normalizeEventTime(
-        ev.availableAt || ev.publishedAt || ev.occurredAt
-      ).value;
-      return !stamp || Date.parse(stamp) <= cutoff;
-    })
-    .map((ev) => ({ ev: ev, keys: model.newsIdentityKeys(ev) }))
+    .filter((ev) => !Number.isFinite(cutoff) || !model.eventIsFuture(ev, cutoff))
+    .map((ev) => ({
+      ev: ev,
+      keys: model.newsClusterKeys(ev),
+      identityKeys: model.newsIdentityKeys(ev)
+    }))
     .sort((a, b) => {
-      const ka = canonicalSortKey(a.ev, a.keys);
-      const kb = canonicalSortKey(b.ev, b.keys);
+      const ka = canonicalSortKey(a.ev, a.identityKeys);
+      const kb = canonicalSortKey(b.ev, b.identityKeys);
       return ka < kb ? -1 : (ka > kb ? 1 : 0);
     });
 
@@ -267,7 +263,7 @@ export function buildEventRecords(items, asOf) {
   const aliasToIndex = new Map();
   groups.forEach((group) => {
     const allKeys = [];
-    group.forEach((entry) => entry.keys.forEach((key) => {
+    group.forEach((entry) => entry.identityKeys.forEach((key) => {
       if (allKeys.indexOf(key) === -1) allKeys.push(key);
     }));
     allKeys.sort();
@@ -305,6 +301,7 @@ export function buildEventRecords(items, asOf) {
         const targetRec = records[targetIdx];
         if (u.at && targetRec.lastSeen && u.at < targetRec.lastSeen) return;
         targetRec.status = 'resolved';
+        targetRec.direction = 0;
         targetRec.resolvedBy = u.eventId || u.eventKey || record.id;
         targetRec.resolvedAt = u.at;
       });

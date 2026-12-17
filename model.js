@@ -369,11 +369,44 @@
       }
       return new Date().toISOString();
     }
+    function timestampValueMs(value) {
+      if (value === null || value === undefined || value === '') return null;
+      if (typeof value === 'number' && Number.isFinite(value)) return value;
+      if (Object.prototype.toString.call(value) === '[object Date]') {
+        const ms = value.getTime();
+        return Number.isFinite(ms) ? ms : null;
+      }
+      const raw = String(value).trim();
+      if (!raw) return null;
+      let ms = Date.parse(raw);
+      if (!Number.isFinite(ms) && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+        ms = Date.parse(raw + 'T00:00:00Z');
+      }
+      return Number.isFinite(ms) ? ms : null;
+    }
+    function allEventTimestampsMs(item) {
+      if (!item || typeof item !== 'object') return [];
+      const out = [];
+      [item.date, item.publishedAt, item.availableAt, item.occurredAt].forEach((value) => {
+        const ms = timestampValueMs(value);
+        if (ms !== null) out.push(ms);
+      });
+      return out;
+    }
+    // Событие будущего: любой известный штамп (дата, публикация, доступность,
+    // момент происшествия) позже asOf. Единое правило для часов и кризисов.
+    function eventIsFuture(item, asOfMs) {
+      if (!Number.isFinite(asOfMs)) return false;
+      return allEventTimestampsMs(item).some((ms) => ms > asOfMs);
+    }
     function newsTimestampMs(item) {
       if (!item) return null;
-      let time = item.date ? Date.parse(item.date) : NaN;
-      if (!Number.isFinite(time) && item.publishedAt) time = Date.parse(item.publishedAt);
-      return Number.isFinite(time) ? time : null;
+      const order = [item.date, item.publishedAt, item.occurredAt, item.availableAt];
+      for (let i = 0; i < order.length; i++) {
+        const ms = timestampValueMs(order[i]);
+        if (ms !== null) return ms;
+      }
+      return null;
     }
     function newsAgeDays(item, asOf) {
       const time = newsTimestampMs(item);
@@ -535,8 +568,16 @@
 
       const contrib = itemContribution(item);
       const computedDirection = contrib.delta > 0 ? 1 : (contrib.delta < 0 ? -1 : 0);
-      const direction = item.direction === -1 || item.direction === 0 || item.direction === 1
-        ? item.direction : computedDirection;
+      const hasAiScore = typeof item.aiScore === 'number' && Number.isFinite(item.aiScore);
+      const aiDirection = hasAiScore
+        ? (item.aiScore > 0 ? 1 : (item.aiScore < 0 ? -1 : 0)) : null;
+      // Если есть aiScore, знак направления берётся из него: противоречивый
+      // direction из кэша/подмены не может одновременно ухудшать часы и
+      // закрывать кризис.
+      const direction = hasAiScore
+        ? aiDirection
+        : (item.direction === -1 || item.direction === 0 || item.direction === 1
+          ? item.direction : computedDirection);
       let severity;
       if (typeof item.severity === 'number' && Number.isFinite(item.severity) && item.severity >= 0) {
         severity = Math.min(1, item.severity);
@@ -573,6 +614,9 @@
         const target = String(value).trim();
         if (target && resolves.indexOf(target) === -1) resolves.push(target);
       });
+      // Закрывать кризис может только разрядка (direction < 0) или явный
+      // status='resolved'; эскалация с resolves цель не закрывает.
+      if (!(direction < 0 || status === 'resolved')) resolves.length = 0;
 
       const versionRaw = Number(item.version);
       const version = Number.isInteger(versionRaw) && versionRaw > 0
@@ -623,15 +667,8 @@
       return keys.length ? keys[0] : 'event:' + (event.id || event.url || event.title || 'unknown');
     }
     function eventTimestampMs(event) {
-      const candidates = [event.availableAt, event.publishedAt, event.occurredAt];
-      for (let i = 0; i < candidates.length; i++) {
-        const parsed = normalizeEventTime(candidates[i]);
-        if (parsed.value) {
-          const ms = Date.parse(parsed.value);
-          if (Number.isFinite(ms)) return ms;
-        }
-      }
-      return null;
+      const times = allEventTimestampsMs(event);
+      return times.length ? Math.max.apply(null, times) : null;
     }
     function buildCrisisStates(events, asOf, options) {
       const opts = options || {};
@@ -646,9 +683,8 @@
         if (!raw || typeof raw !== 'object') return;
         const ev = normalizeEvent(raw);
         if (!ev) return;
-        // Будущие даты не должны влиять на состояние на момент asOf.
-        const evTimeMs = eventTimestampMs(ev);
-        if (evTimeMs !== null && evTimeMs > asOfMs) return;
+        // Будущие даты/доступность/происшествие не должны влиять на asOf.
+        if (eventIsFuture(ev, asOfMs)) return;
         entries.push({
           ev: ev,
           index: index,
@@ -856,8 +892,7 @@
         const rawDelta = contrib.delta;
         const delta = Math.round(rawDelta * itemWeight * 10) / 10;
         const ageDays = newsAgeDays(item, asOfMs);
-        const newsTimeMs = newsTimestampMs(item);
-        const future = newsTimeMs !== null && newsTimeMs > asOfMs;
+        const future = eventIsFuture(item, asOfMs);
 
         analyzed.push({
           index: index,
@@ -883,7 +918,7 @@
       //     заголовку, версии, resolved/conflict, stale. Представитель
       //     активного/устаревшего кластера выбирается детерминированно среди
       //     последней версии (не зависит от порядка ленты): значимая важнее
-      //     нейтральной, затем вес источника, |вклад|, свежесть, стабильный ключ.
+      //     нейтральной, затем свежесть, вес источника, |вклад|, стабильный ключ.
       const crisisStates = buildCrisisStates(items, asOfIso);
       const analyzedByIndex = new Map();
       analyzed.forEach((a) => analyzedByIndex.set(a.index, a));
@@ -892,6 +927,11 @@
         const aSig = Math.abs(a.delta) >= SIGNIFICANT_DELTA;
         const bSig = Math.abs(b.delta) >= SIGNIFICANT_DELTA;
         if (aSig !== bSig) return aSig;
+        // Свежесть важнее веса источника: старый пост крупного агентства не
+        // должен подавлять свежее продолжение того же события.
+        const aAge = a.ageDays === null ? Infinity : a.ageDays;
+        const bAge = b.ageDays === null ? Infinity : b.ageDays;
+        if (aAge !== bAge) return aAge < bAge;
         if (a.sourceWeightValue !== b.sourceWeightValue) {
           return a.sourceWeightValue > b.sourceWeightValue;
         }
@@ -899,9 +939,6 @@
         const bAbs = Math.abs(b.delta);
         if (aAbs !== bAbs) return aAbs > bAbs;
         if (a.delta !== b.delta) return a.delta > b.delta;
-        const aAge = a.ageDays === null ? Infinity : a.ageDays;
-        const bAge = b.ageDays === null ? Infinity : b.ageDays;
-        if (aAge !== bAge) return aAge < bAge;
         const aKey = a.keys.join('|');
         const bKey = b.keys.join('|');
         if (aKey !== bKey) return aKey < bKey;
@@ -991,7 +1028,7 @@
       const maxRange = avgDelta >= 0 ? RANGE_TOWARD : RANGE_AWAY;
       const shift = Math.tanh(avgDelta / CLOCK_SOFTNESS) * maxRange * confidence;
       const roundedShift = Math.round(shift * 10) / 10;
-      const seconds = Math.round(baseSeconds - roundedShift);
+      const seconds = Math.max(0, Math.round(baseSeconds - roundedShift));
 
       return {
         shift: roundedShift,
@@ -1075,8 +1112,7 @@
         entry.status === 'no_data'
         ? entry.status : (index === null ? 'no_data' : 'ok');
       const mvRaw = Number(entry.modelVersion);
-      const modelVersion = Number.isInteger(mvRaw) && mvRaw > 0
-        ? mvRaw : (index !== null ? MODEL_VERSION : 1);
+      const modelVersion = Number.isInteger(mvRaw) && mvRaw > 0 ? mvRaw : 1;
       return {
         modelVersion: modelVersion,
         asOf: new Date(time).toISOString(),
@@ -1202,8 +1238,9 @@
         analyzeArticle, normalizeEventTime, normalizeEvent, normalizeEvents,
         buildCrisisStates, sourceWeight, aiDelta, itemContribution,
         computeClock, assessmentFromClockResult, computeThreatAssessment,
-        defconLevelForIndex, mergeNewsItems, newsIdentityKeys,
+        defconLevelForIndex, mergeNewsItems, newsIdentityKeys, newsClusterKeys,
         HISTORY_LIMIT, normalizeSnapshotEntry, sanitizeHistory, snapshotsShareReading,
-        snapshotFromClockResult, appendHistorySnapshot, computeThreatTrend
+        snapshotFromClockResult, appendHistorySnapshot, computeThreatTrend,
+        newsTimestampMs, eventTimestampMs, eventIsFuture
       };
     }

@@ -1126,6 +1126,7 @@
     const AI_ENABLED_KEY = 'doomsday-clock-ai-enabled';
     const AI_CACHE_KEY = 'doomsday-clock-ai-cache-v1';
     const AI_CACHE_LIMIT = 800;      // сколько оценок хранить в localStorage
+    const AI_CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // срок жизни оценки ИИ — 7 дней
     const AI_BATCH_SIZE = 10;        // заголовков на один запрос к посреднику
     const AI_TIMEOUT_MS = 25000;     // через сколько считать посредник недоступным
     const AI_CATEGORIES = ['nuclear', 'conflict', 'climate', 'technology', 'biology'];
@@ -2069,6 +2070,15 @@
         .replace(/'/g, '&#39;');
     }
 
+    function isSafeExternalUrl(value) {
+      try {
+        const u = new URL(String(value));
+        return u.protocol === 'http:' || u.protocol === 'https:';
+      } catch (e) {
+        return false;
+      }
+    }
+
     function translationKey(lang, text) {
       return lang + '\u0000' + text;
     }
@@ -2475,7 +2485,7 @@
         if (typeof item.aiScore === 'number') return; // уже оценена в этой сессии
         const key = aiCacheKey(item);
         const hit = cache[key];
-        if (hit && typeof hit.s === 'number') {
+        if (hit && typeof hit.s === 'number' && (!hit.t || Date.now() - hit.t < AI_CACHE_TTL_MS)) {
           if (applyAiResultToItem(item, aiResultFromCache(hit))) scored++;
         } else if (item.title) {
           pending.push({ item: item, key: key });
@@ -3215,15 +3225,22 @@
               <span>📅 ${escapeHtml(newsDateLabel(item))}</span>
               <span>📡 ${escapeHtml(newsDisplaySource(item))}</span>
               ${isTranslated ? `<span class="lang-badge" title="${escapeHtml(t('news.translatedTitle'))}">${t('news.translatedBadge')}</span>` : ''}
-              ${aiScoreBadge(item)}${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
+              ${aiScoreBadge(item)}${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.map(escapeHtml).join(', ')}]</span>` : ''}
             </div>
           </div>
           <div class="news-card-impact">
             <div class="impact-val" style="color: ${deltaColor};">${deltaSign}</div>
             <div class="impact-desc">${impactLabel}</div>
-            <button class="btn" style="padding: 2px 6px; font-size: 0.7rem; margin-top: 6px;" onclick="event.stopPropagation(); removeNewsItem('${item.id}')" title="${escapeHtml(t('news.deleteTitle'))}">✕</button>
+            <button class="btn news-remove-btn" style="padding: 2px 6px; font-size: 0.7rem; margin-top: 6px;" title="${escapeHtml(t('news.deleteTitle'))}">✕</button>
           </div>
         `;
+        const removeBtn = card.querySelector('.news-remove-btn');
+        if (removeBtn) {
+          removeBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            removeNewsItem(item.id);
+          });
+        }
         container.appendChild(card);
       });
 
@@ -3269,7 +3286,7 @@
         <span>📅 ${escapeHtml(newsDateLabel(item))}</span>
         <span>📡 ${escapeHtml(newsDisplaySource(item))}</span>
         ${isTranslated ? `<span class="lang-badge" title="${escapeHtml(t('news.translatedTitle'))}">${t('news.translatedBadge')}</span>` : ''}
-        ${aiScoreBadge(item, true)}${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.join(', ')}]</span>` : ''}
+        ${aiScoreBadge(item, true)}${item.detectedKeywords && item.detectedKeywords.length > 0 ? `<span>🏷️ [${item.detectedKeywords.map(escapeHtml).join(', ')}]</span>` : ''}
       `;
 
       const displaySummary = newsDisplaySummary(item);
@@ -3298,8 +3315,9 @@
 
       const linkEl = document.getElementById('newsModalLink');
       linkEl.textContent = t('modal.openSource');
-      if (item.link) {
+      if (item.link && isSafeExternalUrl(item.link)) {
         linkEl.href = item.link;
+        linkEl.rel = 'noopener noreferrer';
         linkEl.style.display = 'inline-flex';
       } else {
         linkEl.style.display = 'none';
@@ -3550,7 +3568,9 @@
       const key = hashText(text);
       const cache = loadAiCache();
       const hit = cache[key];
-      if (hit && typeof hit.s === 'number') return aiResultFromCache(hit);
+      if (hit && typeof hit.s === 'number' && (!hit.t || Date.now() - hit.t < AI_CACHE_TTL_MS)) {
+        return aiResultFromCache(hit);
+      }
       try {
         const res = await aiRequestBatch([{ id: key, title: text.slice(0, 300), summary: '' }]);
         const r = res[key];
