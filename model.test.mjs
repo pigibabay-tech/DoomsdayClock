@@ -200,6 +200,32 @@ test('calibration: синтетический и исторический наб
   assert.ok(total >= 30, 'в калибровочной базе v0 должно быть не меньше 30 случаев');
 });
 
+test('calibration/bulletin-reference.json: 28 справочных точек, структура и последняя 85с', () => {
+  const ref = JSON.parse(fs.readFileSync(path.join(ROOT, 'calibration', 'bulletin-reference.json'), 'utf8'));
+  assert.equal(ref.kind, 'bulletin-reference-only');
+  assert.ok(ref.note.includes('НЕ эталон'));
+  assert.ok(Array.isArray(ref.points));
+  assert.equal(ref.points.length, 28);
+  let prevYear = -Infinity;
+  let prevSeconds = Infinity;
+  for (const p of ref.points) {
+    assert.ok(Number.isInteger(p.year) && p.year > prevYear);
+    assert.ok(Number.isInteger(p.secondsToMidnight) && p.secondsToMidnight > 0 && p.secondsToMidnight <= 1440);
+    assert.match(p.time24h, /^23:\d{2}(:\d{2})?$/);
+    const [h, m, s = '0'] = p.time24h.split(':').map(Number);
+    const fromClock = (24 - h) * 3600 - m * 60 - s;
+    assert.equal(p.secondsToMidnight, fromClock, `${p.year}: время и секунды совпадают`);
+    prevYear = p.year;
+    prevSeconds = p.secondsToMidnight;
+  }
+  assert.equal(ref.points[0].year, 1947);
+  assert.equal(ref.points[0].secondsToMidnight, 420);
+  assert.equal(ref.points[ref.points.length - 1].year, 2026);
+  assert.equal(ref.points[ref.points.length - 1].secondsToMidnight, 85);
+  assert.equal(Math.min(...ref.points.map((p) => p.secondsToMidnight)), 85);
+  assert.equal(Math.max(...ref.points.map((p) => p.secondsToMidnight)), 1020);
+});
+
 test('computeThreatAssessment: независимый индекс, статусы no_data/insufficient_data', () => {
   const empty = model.computeThreatAssessment([], AS_OF);
   assert.equal(empty.status, 'no_data');
