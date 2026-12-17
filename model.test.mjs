@@ -427,6 +427,13 @@ test('деплой: netlify.toml, обёртка score и URL общей ист�
   assert.equal(typeof wrapper.handler, 'function');
   const direct = requireFromHere(path.join(ROOT, 'ai-proxy', 'netlify', 'functions', 'score.js'));
   assert.equal(wrapper.handler, direct.handler, 'обёртка указывает на тот же обработчик');
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(manifest.version, '1.5.0');
+  assert.equal(pkg.version, '1.5.0');
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v10'"));
+  assert.ok(fs.existsSync(path.join(ROOT, 'RELEASE-NOTES.md')));
 });
 
 test('calibration/bulletin-reference.json: 28 справочных точек, структура и последняя 85с', () => {

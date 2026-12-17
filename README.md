@@ -9,7 +9,7 @@
 и как устанавливаемое PWA с офлайн-режимом.
 
 - Живая версия: https://pigibabay-tech.github.io/DoomsdayClock/
-- Версия: 1.4.1 (декабрь 2026)
+- Версия: 1.5.0 (декабрь 2026)
 - English description: [README.en.md](README.en.md)
 
 ## Возможности

@@ -9,7 +9,7 @@ A static site in HTML/CSS/JS: no build step, no server. Runs in the browser and 
 an installable PWA with an offline mode.
 
 - Live version: https://pigibabay-tech.github.io/DoomsdayClock/
-- Version: 1.4.1 (December 2026)
+- Version: 1.5.0 (December 2026)
 - Описание на русском: [README.md](README.md)
 
 ## Features

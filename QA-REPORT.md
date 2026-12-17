@@ -2,13 +2,14 @@
 
 - **Дата:** 18.12.2026
 - **Профиль QA:** глубокий
-- **Коммит:** ветка `main`; отчёт фиксирует состояние после `bcb1985` + текущие
-  блоки P1/QA (точный хеш — в `git log -1` на момент чтения)
+- **Коммит:** ветка `main`; отчёт фиксирует состояние после `d5dd331` +
+  подготовка релиза 1.5.0 (точный хеш — в `git log -1` на момент чтения)
 - **Окружение:** Windows, Node.js v22.14.0, без сети (тесты/калибровка офлайн)
 - **Команда воспроизведения:**
   `node --test model.test.mjs && node calibration.mjs && node benchmark.mjs && git diff --check`
 - **Артефакты:** `model.test.mjs`, `MODEL-SPEC.md`, `calibration/README.md`,
-  `calibration/*.json`, `calibration.mjs`, `benchmark.mjs`, `DEVELOPMENT.md`
+  `calibration/*.json`, `calibration.mjs`, `benchmark.mjs`, `mutation-test.mjs`,
+  `heldout.mjs`, `DEVELOPMENT.md`, `RELEASE-NOTES.md`, `DEPLOY.md`
 
 ## 1. Что проверяли
 

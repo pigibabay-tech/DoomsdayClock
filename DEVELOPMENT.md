@@ -397,7 +397,7 @@ node calibration.mjs
 `model-harness.mjs` сначала исполняет `model.js`, затем inline-скрипт
 `index.html` в том же vm-контексте. `require('./model.js')` из Node возвращает
 чистые функции/константы без браузера и DOM. `sw.js` кэширует `model.js`
-(`CACHE_NAME = doomsday-clock-v9`).
+(`CACHE_NAME = doomsday-clock-v10`).
 
 Харнес вытаскивает inline-скрипт из `index.html` в изолированный `vm`-контекст
 с минимальными заглушками браузера и проверяет инварианты:
