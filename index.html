@@ -262,6 +262,15 @@
       font-size: 0.82rem;
       color: var(--accent-cyan);
       text-align: center;
+      margin: 0 0 4px;
+      line-height: 1.35;
+    }
+
+    .clock-crises {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      text-align: center;
       margin: 0 0 10px;
       line-height: 1.35;
     }
@@ -878,6 +887,7 @@
           Динамическая оценка по новостям — не официальные Часы Судного дня.
         </div>
         <div class="clock-assessment" id="threatAssessment"></div>
+        <div class="clock-crises" id="threatCrisisSummary"></div>
 
         <div class="clock-display-wrap">
           <div class="clock-canvas-container">
@@ -1541,6 +1551,7 @@
         'assessment.trendNew': `истории пока мало для тренда`,
         'assessment.noData': `Нет данных для оценки угрозы`,
         'assessment.insufficient': `Недостаточно значимых данных для оценки угрозы — это не «спокойно»`,
+        'assessment.crises': `Кризисы: активных {active} · устаревших {stale} · конфликтов {conflict}`,
         'assessment.hint': `Собственный индекс модели по текущим новостям: 50 — нейтральный центр, выше — эскалация, ниже — разрядка. Это не вероятность и не официальные Часы.`,
         'clock.quality': `В расчёте {sig} значимых из {total} новостей · уверенность оценки: {conf}%`,
         'clock.qualityHint': `Уверенность показывает достаточность данных: при малом числе значимых новостей оценка ближе к официальному базису. Это не вероятность.`,
@@ -1713,6 +1724,7 @@
         'assessment.trendNew': `not enough history for a trend yet`,
         'assessment.noData': `No data to estimate threat`,
         'assessment.insufficient': `Not enough significant data to estimate threat — this is not "calm"`,
+        'assessment.crises': `Crises: active {active} · stale {stale} · conflicts {conflict}`,
         'assessment.hint': `The model's own index from current news: 50 is neutral, above is escalation, below is de-escalation. Not a probability and not the official Clock.`,
         'clock.quality': `{sig} significant items of {total} in the calculation · estimate confidence: {conf}%`,
         'clock.qualityHint': `Confidence shows how much data there is: with few significant items the estimate stays closer to the official baseline. It is not a probability.`,
@@ -1885,6 +1897,7 @@
         'assessment.trendNew': `历史数据不足，暂无趋势`,
         'assessment.noData': `没有用于评估威胁的数据`,
         'assessment.insufficient': `重要数据不足，无法评估威胁——这不等于“平静”`,
+        'assessment.crises': `危机：活跃 {active} · 陈旧 {stale} · 冲突 {conflict}`,
         'assessment.hint': `模型根据当前新闻计算的独立指数：50 为中性，越高越升级，越低越缓和。这不是概率，也不是官方时钟。`,
         'clock.quality': `参与计算的重要新闻：{total} 条中 {sig} 条 · 估计置信度：{conf}%`,
         'clock.qualityHint': `置信度表示数据的充分程度：重要新闻越少，估计越接近官方基准。这不是概率。`,
@@ -3985,6 +3998,15 @@
         }
         assessEl.title = t('assessment.hint');
         assessEl.setAttribute('aria-label', assessEl.textContent);
+      }
+      const crisisEl = document.getElementById('threatCrisisSummary');
+      if (crisisEl && state.assessment) {
+        const c = state.assessment.crisisCounts || {};
+        crisisEl.textContent = t('assessment.crises', {
+          active: c.active || 0,
+          stale: c.stale || 0,
+          conflict: c.conflict || 0
+        });
       }
 
       const shiftPrefix = state.calculatedShift >= 0 ? "+" : "";

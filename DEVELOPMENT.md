@@ -265,6 +265,8 @@ delta = 2.2 × tanh(score / 4) × вес_источника
   `minDelta` = 1 пункт индекса; статусы `ok` / `insufficient_history` /
   `no_data`. UI показывает «тренд: растёт/снижается/без направления/истории
   пока мало». `snapshotsShareReading` учитывает и `index/direction/status`.
+- В карточке часов рядом с индексом показывается сводка кризисов
+  (`active/stale/conflict`) из `assessment.crisisCounts`.
 
 ## Честность интерфейса
 

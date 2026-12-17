@@ -1297,7 +1297,7 @@ test('честность UI: дисклеймер, скрытые сценари
     'method.confidence', 'method.updated',
     'assessment.label', 'assessment.trendUp', 'assessment.trendDown',
     'assessment.trendFlat', 'assessment.trendNew', 'assessment.noData',
-    'assessment.insufficient'
+    'assessment.insufficient', 'assessment.crises'
   ]) {
     assert.ok(ru.includes(key), `RU: нет ключа ${key}`);
     assert.ok(en.includes(key), `EN: нет ключа ${key}`);
