@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "kind": "heldout-direction-v1",
+  "note": "Отложенный набор v1: разметка направления зафиксирована до прогона (18.12.2026), не использовался для настройки словаря/формулы. Автор — разработчик, поэтому это не независимый скрытый набор; после первого прогона считается использованным.",
+  "asOf": "2026-12-20T12:00:00.000Z",
+  "cases": [
+    { "id": "x01", "title": "Подписание договора о нераспространении ядерного оружия", "summary": "", "sourceKey": "feed.label.un", "date": "1968-07-01", "asOf": "1968-07-02T12:00:00.000Z", "expectedDirection": -1, "context": "ДНЯО, 1968" },
+    { "id": "x02", "title": "Подписание договора об ограничении стратегических вооружений", "summary": "", "sourceKey": "feed.label.un", "date": "1972-05-26", "asOf": "1972-05-27T12:00:00.000Z", "expectedDirection": -1, "context": "ОСВ-1, 1972" },
+    { "id": "x03", "title": "Подписание договора о запрещении ядерных испытаний", "summary": "", "sourceKey": "feed.label.un", "date": "1996-09-24", "asOf": "1996-09-25T12:00:00.000Z", "expectedDirection": -1, "context": "ДВЗЯИ, 1996" },
+    { "id": "x04", "title": "Соглашение о ликвидации химического оружия Сирии", "summary": "", "sourceKey": "feed.label.un", "date": "2013-09-14", "asOf": "2013-09-15T12:00:00.000Z", "expectedDirection": -1, "context": "Химическое разоружение Сирии, 2013" },
+    { "id": "x05", "title": "Соглашение по ядерной программе Ирана и отмена санкций", "summary": "", "sourceKey": "feed.label.un", "date": "2015-07-14", "asOf": "2015-07-15T12:00:00.000Z", "expectedDirection": -1, "context": "СВПД, 2015" },
+    { "id": "x06", "title": "Переговоры о денуклеаризации и мораторий на испытания", "summary": "", "sourceKey": "feed.label.bbc", "date": "2018-06-12", "asOf": "2018-06-13T12:00:00.000Z", "expectedDirection": -1, "context": "Сингапурский саммит, 2018" },
+    { "id": "x07", "title": "Размещение ядерных ракет в Европе", "summary": "", "sourceKey": "feed.label.bbc", "date": "1979-12-12", "asOf": "1979-12-13T12:00:00.000Z", "expectedDirection": 1, "context": "Ракетный кризис НАТО, 1979" },
+    { "id": "x08", "title": "Проведены ядерные испытания", "summary": "", "sourceKey": "feed.label.bbc", "date": "1998-05-11", "asOf": "1998-05-12T12:00:00.000Z", "expectedDirection": 1, "context": "Ядерные испытания Индии и Пакистана, 1998" },
+    { "id": "x09", "title": "Ядерное испытание в КНДР", "summary": "", "sourceKey": "feed.label.bbc", "date": "2006-10-09", "asOf": "2006-10-10T12:00:00.000Z", "expectedDirection": 1, "context": "Первое ядерное испытание КНДР, 2006" },
+    { "id": "x10", "title": "Присоединение Крыма и ввод войск", "summary": "", "sourceKey": "feed.label.un", "date": "2014-03-18", "asOf": "2014-03-19T12:00:00.000Z", "expectedDirection": 1, "context": "Крым, 2014" },
+    { "id": "x11", "title": "Масштабная кибератака на правительственные сети", "summary": "", "sourceKey": "feed.label.bbc", "date": "2020-12-13", "asOf": "2020-12-14T12:00:00.000Z", "expectedDirection": 1, "context": "SolarWinds, 2020" },
+    { "id": "x12", "title": "Объявлена частичная мобилизация", "summary": "", "sourceKey": "feed.label.un", "date": "2022-09-21", "asOf": "2022-09-22T12:00:00.000Z", "expectedDirection": 1, "context": "Мобилизация в России, 2022" },
+    { "id": "x13", "title": "Запуск космического телескопа Хаббл", "summary": "", "sourceKey": "feed.label.bbc", "date": "1990-04-24", "asOf": "1990-04-25T12:00:00.000Z", "expectedDirection": 0, "context": "Хаббл, 1990 (нейтральный)" },
+    { "id": "x14", "title": "Чемпионат мира по футболу", "summary": "", "sourceKey": "feed.label.reddit", "date": "2018-07-15", "asOf": "2018-07-16T12:00:00.000Z", "expectedDirection": 0, "context": "ЧМ-2018 (нейтральный)" },
+    { "id": "x15", "title": "Открытие летних Олимпийских игр", "summary": "", "sourceKey": "feed.label.reddit", "date": "2021-07-23", "asOf": "2021-07-24T12:00:00.000Z", "expectedDirection": 0, "context": "Олимпиада-2020 (нейтральный)" }
+  ]
+}
