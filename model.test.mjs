@@ -19,6 +19,7 @@ import {
   applyEventRecord,
   buildEventRecords
 } from './event-layer.mjs';
+import { runBenchmark } from './benchmark.mjs';
 
 const requireFromHere = createRequire(import.meta.url);
 
@@ -392,6 +393,17 @@ test('client shared history: чтение общей истории и fallback 
   assert.equal(out.localOnlyLen, 1);
 });
 
+test('benchmark: словарная модель против наивных баз на одних метках', () => {
+  const result = runBenchmark();
+  assert.equal(result.modelVersion, 2);
+  assert.equal(result.fixtures.length, 2);
+  assert.equal(result.overall['dictionary-model'].total, 50);
+  assert.equal(result.overall['dictionary-model'].correct, 50);
+  assert.equal(result.overall['majority-class'].correct, 24);
+  assert.ok(result.overall['dictionary-model'].accuracy > result.overall['lexicon-simple'].accuracy);
+  assert.ok(result.overall['lexicon-simple'].accuracy > result.overall['majority-class'].accuracy);
+});
+
 test('calibration/bulletin-reference.json: 28 справочных точек, структура и последняя 85с', () => {
   const ref = JSON.parse(fs.readFileSync(path.join(ROOT, 'calibration', 'bulletin-reference.json'), 'utf8'));
   assert.equal(ref.kind, 'bulletin-reference-only');
@@ -560,6 +572,71 @@ test('ИИ-контракт: aiScore/aiCategory задают direction/severity/
   assert.ok(negative.severity > 0.9 && negative.severity <= 1);
   assert.equal(negative.category, 'conflict');
   assert.equal(positive.confidence, null, 'неизвестная уверенность остаётся null, не 0');
+  const fallback = model.normalizeEvent({
+    id: 'ai-conf', title: 'Нейтральный заголовок', summary: '', date: '2026-12-15',
+    aiScore: 4, aiConfidence: 0.7, eventKey: 'ai-evt', resolves: 'cluster:old'
+  });
+  assert.equal(fallback.confidence, 0.7);
+  assert.equal(fallback.eventKey, 'ai-evt');
+  assert.deepEqual(plain(fallback.resolves), ['cluster:old']);
+});
+
+test('ИИ-прокси: контракт direction/magnitude/confidence/eventKey/resolves', () => {
+  const proxy = requireFromHere(path.join(ROOT, 'ai-proxy', 'netlify', 'functions', 'score.js'));
+  const res = proxy._normalizeAiResults([
+    { id: 'a', score: -4, category: 'conflict', reason: 'сделка', direction: -1,
+      magnitude: 0.8, confidence: 0.7, eventKey: ' Peace Deal 2026 ', resolves: 'cluster:crisis-1' },
+    { id: 'b', score: 4, category: 'nuclear', direction: -1, eventKey: null, confidence: 'bad' },
+    { id: 'c', score: 0, direction: 'x', magnitude: 5, confidence: 2 },
+    { id: 'd', score: 3, category: 'unknown', direction: 1, magnitude: -1 }
+  ]);
+  assert.equal(res.length, 4);
+  const a = res[0];
+  assert.equal(a.s, -4);
+  assert.equal(a.dir, -1);
+  assert.equal(a.mag, 0.8);
+  assert.equal(a.conf, 0.7);
+  assert.equal(a.ek, 'peace-deal-2026');
+  assert.equal(a.res, 'cluster:crisis-1');
+  const b = res[1];
+  assert.equal(b.s, -4, 'score приведён к знаку direction');
+  assert.equal(b.dir, -1);
+  assert.equal(b.mag, 0.8);
+  assert.equal(b.conf, null);
+  assert.equal(b.ek, null);
+  const c = res[2];
+  assert.equal(c.s, 0);
+  assert.equal(c.dir, 0);
+  assert.equal(c.mag, 1);
+  assert.equal(c.conf, 1);
+  const d = res[3];
+  assert.equal(d.c, null);
+  assert.equal(d.mag, 0);
+});
+
+test('клиент: ответ ИИ применяет direction/severity/confidence/eventKey/resolves', async () => {
+  const fresh = loadModel();
+  const out = plain(await fresh.evaluate(`(async () => {
+    const item = { id: 'ai-client-1', title: 'Нейтральный заголовок', summary: '' };
+    const ok = applyAiResultToItem(item, {
+      s: -4, c: 'conflict', r: 'сделка', dir: -1, mag: 0.8, conf: 0.7,
+      ek: 'evt-client', res: 'cluster:client-crisis'
+    });
+    const ev = normalizeEvent(item);
+    return { ok, item, ev };
+  })()`));
+  assert.equal(out.ok, true);
+  assert.equal(out.item.aiScore, -4);
+  assert.equal(out.item.direction, -1);
+  assert.equal(out.item.severity, 0.8);
+  assert.equal(out.item.aiConfidence, 0.7);
+  assert.equal(out.item.eventKey, 'evt-client');
+  assert.deepEqual(out.item.resolves, ['cluster:client-crisis']);
+  assert.equal(out.ev.direction, -1);
+  assert.equal(out.ev.severity, 0.8);
+  assert.equal(out.ev.confidence, 0.7);
+  assert.equal(out.ev.eventKey, 'evt-client');
+  assert.deepEqual(out.ev.resolves, ['cluster:client-crisis']);
 });
 
 test('event-layer: запись события, источники, обновления и сохранение статуса без новостей', () => {

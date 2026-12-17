@@ -2411,6 +2411,56 @@
       return hashText((item.title || '') + '\u0000' + (item.summary || '').slice(0, 200));
     }
 
+    /* Применение результата ИИ (score/направление/масштаб/достоверность/
+     * eventKey/resolves) к новости; используется и для кэша, и для свежих
+     * ответов. */
+    function applyAiResultToItem(item, r) {
+      if (!item || !r || typeof r.s !== 'number') return false;
+      item.aiScore = r.s;
+      item.aiCategory = AI_CATEGORIES.indexOf(r.c) >= 0 ? r.c : null;
+      item.aiReason = (r.r || '').slice(0, 200);
+      if (r.dir === -1 || r.dir === 0 || r.dir === 1) item.direction = r.dir;
+      if (typeof r.mag === 'number' && Number.isFinite(r.mag)) {
+        item.severity = Math.max(0, Math.min(1, r.mag));
+      }
+      item.aiConfidence = (typeof r.conf === 'number' && Number.isFinite(r.conf))
+        ? Math.max(0, Math.min(1, r.conf)) : null;
+      if (r.ek) {
+        item.eventKey = String(r.ek);
+        item.aiEventKeySet = true;
+      }
+      if (r.res) item.resolves = [String(r.res)];
+      item.aiApplied = true;
+      return true;
+    }
+
+    function aiResultFromCache(hit) {
+      return {
+        s: hit.s,
+        c: hit.c || null,
+        r: hit.r || '',
+        dir: hit.dir,
+        mag: hit.mag,
+        conf: hit.conf,
+        ek: hit.ek || null,
+        res: hit.res || null
+      };
+    }
+
+    function aiCacheEntry(r, reason) {
+      return {
+        s: r.s,
+        c: r.c || null,
+        r: reason,
+        dir: r.dir,
+        mag: r.mag,
+        conf: r.conf,
+        ek: r.ek || null,
+        res: r.res || null,
+        t: Date.now()
+      };
+    }
+
     /* Оценка новостей через посредник. Кэшированные берём из localStorage,
      * остальные отправляем батчами. Любая ошибка — тихий откат к словарю. */
     async function aiScoreItems(items) {
@@ -2425,10 +2475,7 @@
         const key = aiCacheKey(item);
         const hit = cache[key];
         if (hit && typeof hit.s === 'number') {
-          item.aiScore = hit.s;
-          item.aiCategory = hit.c || null;
-          item.aiReason = hit.r || '';
-          scored++;
+          if (applyAiResultToItem(item, aiResultFromCache(hit))) scored++;
         } else if (item.title) {
           pending.push({ item: item, key: key });
         }
@@ -2446,11 +2493,8 @@
           const results = await aiRequestBatch(batch.map((b) => ({ id: b.key, title: b.item.title, summary: (b.item.summary || '').slice(0, 300) })));
           batch.forEach((b) => {
             const r = results[b.key];
-            if (r && typeof r.s === 'number') {
-              b.item.aiScore = r.s;
-              b.item.aiCategory = AI_CATEGORIES.indexOf(r.c) >= 0 ? r.c : null;
-              b.item.aiReason = (r.r || '').slice(0, 200);
-              cache[b.key] = { s: r.s, c: r.c || null, r: b.item.aiReason, t: Date.now() };
+            if (applyAiResultToItem(b.item, r)) {
+              cache[b.key] = aiCacheEntry(r, b.item.aiReason);
               scored++;
             } else {
               failures++;
@@ -2554,7 +2598,22 @@
         refreshAiScores();
       } else {
         // Возврат к словарю: убираем оценки ИИ и пересчитываем.
-        state.newsList.forEach((it) => { delete it.aiScore; delete it.aiCategory; delete it.aiReason; });
+        state.newsList.forEach((it) => {
+          delete it.aiScore;
+          delete it.aiCategory;
+          delete it.aiReason;
+          delete it.aiConfidence;
+          if (it.aiApplied) {
+            delete it.direction;
+            delete it.severity;
+            delete it.resolves;
+            if (it.aiEventKeySet) {
+              delete it.eventKey;
+              delete it.aiEventKeySet;
+            }
+            delete it.aiApplied;
+          }
+        });
         state.aiStatus = 'off';
         recomputeClock();
         renderAiStatus();
@@ -3490,15 +3549,15 @@
       const key = hashText(text);
       const cache = loadAiCache();
       const hit = cache[key];
-      if (hit && typeof hit.s === 'number') return { s: hit.s, c: hit.c || null, r: hit.r || '' };
+      if (hit && typeof hit.s === 'number') return aiResultFromCache(hit);
       try {
         const res = await aiRequestBatch([{ id: key, title: text.slice(0, 300), summary: '' }]);
         const r = res[key];
         if (r && typeof r.s === 'number') {
           const reason = (r.r || '').slice(0, 200);
-          cache[key] = { s: r.s, c: r.c || null, r: reason, t: Date.now() };
+          cache[key] = aiCacheEntry(r, reason);
           saveAiCache(cache);
-          return { s: r.s, c: AI_CATEGORIES.indexOf(r.c) >= 0 ? r.c : null, r: reason };
+          return { s: r.s, c: AI_CATEGORIES.indexOf(r.c) >= 0 ? r.c : null, r: reason, dir: r.dir, mag: r.mag, conf: r.conf, ek: r.ek, res: r.res };
         }
       } catch (err) {
         console.warn('AI analyzer failed:', err && err.message ? err.message : err);

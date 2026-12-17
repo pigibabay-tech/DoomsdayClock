@@ -546,8 +546,9 @@
         ? 'resolved' : 'active';
 
       let confidence = null;
-      if (typeof item.confidence === 'number' && Number.isFinite(item.confidence)) {
-        confidence = Math.max(0, Math.min(1, item.confidence));
+      const confidenceRaw = typeof item.confidence === 'number' ? item.confidence : item.aiConfidence;
+      if (typeof confidenceRaw === 'number' && Number.isFinite(confidenceRaw)) {
+        confidence = Math.max(0, Math.min(1, confidenceRaw));
       }
 
       const halfLifeDays = typeof item.halfLifeDays === 'number' &&

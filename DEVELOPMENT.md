@@ -440,10 +440,16 @@ node calibration.mjs
   закрытие кризиса разрядкой) и ИИ-контракт `aiScore/aiCategory` →
   direction/severity/category, confidence null при неизвестности;
 - `event-layer.mjs`: хранимые записи событий, источники, обновления, отсутствие
-  новостей не закрывает событие (тесты 65/65);
+  новостей не закрывает событие (итого тесты 68/68);
+- ИИ-контракт: прокси `ai-proxy/netlify/functions/score.js` возвращает
+  `direction/magnitude/confidence/eventKey/resolves` (score согласован со
+  знаком direction), клиент применяет поля к новости; `aiConfidence` учитывается
+  в `normalizeEvent` (68 тестов);
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
-  20/20 синтетика и 30/30 исторические направления, нейтральные не дают индекса,
-  вложенные слова угрозы внутри фразы разрядки поглощаются;
+  20/20 синтетика и 30/30 исторические направления, сторона индекса 50/50,
+  нейтральные не дают индекса, вложенные слова угрозы внутри фразы разрядки
+  поглощаются; `benchmark.mjs` сравнивает модель с наивными базовыми линиями
+  (50/50 против lexicon-simple 36/50 и majority 24/50);
 - интеграция кризисов в `computeClock`: `resolved` и `conflict` исключаются,
   новая версия заменяет старую в расчёте, `stale` остаётся в расчёте с пометкой,
   resolved-кластер не глушит другие активные события;
@@ -484,6 +490,7 @@ shared-history-service.mjs оркестрация снимка: refreshSharedHis
 server-feeds.mjs серверные парсеры лент (rss2json/Reddit) и fetchServerFeedEvents
 shared-history-netlify.mjs адаптер Netlify Blobs (get/set) и runScheduledSharedHistory
 event-layer.mjs  слой хранимых событий: normalizeEventRecord, applyEventRecord, buildEventRecords
+benchmark.mjs   бенчмарк модели и наивных баз на метках калибровки
 netlify/functions/history-snapshot.mjs Netlify Scheduled Function (раз в 30 мин, пишет снимок)
 netlify/functions/history.mjs публичный read-only GET общей истории (CORS, кэш 60с)
 package.json    зависимости/скрипты для Netlify Function (@netlify/blobs); не сборка

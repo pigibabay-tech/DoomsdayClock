@@ -37,7 +37,18 @@ const SYSTEM_PROMPT = [
   'русском или английском — оценивай смысл, а не слова.',
   '',
   'Отвечай СТРОГО JSON, без markdown и без пояснений вокруг:',
-  '{"results":[{"id":"<id из запроса>","score":<целое от -5 до 5>,"category":"nuclear|conflict|climate|technology|biology|null","reason":"<до 12 слов по-русски>"}]}',
+  '{"results":[{"id":"<id из запроса>","score":<целое от -5 до 5>,"direction":<-1|0|1>,"magnitude":<0..1>,"confidence":<0..1>,"category":"nuclear|conflict|climate|technology|biology|null","eventKey":"<стабильный ключ события или null>","resolves":"<ключ закрываемого кризиса или null>","reason":"<до 12 слов по-русски>"}]}',
+  '',
+  'ПОЛЯ КОНТРАКТА:',
+  'direction — направление: 1 эскалация, -1 разрядка, 0 нейтрально; знак должен',
+  'совпадать со знаком score. magnitude — масштаб/тяжесть события 0..1 (не',
+  'вероятность). confidence — насколько надёжно текст подтверждает событие: 0.2',
+  'слух/обсуждение, 0.5 сообщение без деталей, 1 официальное подтверждение.',
+  'eventKey — короткий стабильный ключ события (латиница/цифры/дефис, например',
+  '"iran-nuclear-talks-2026-12") ОДИНАКОВЫЙ для разных пересказов одного события;',
+  'если событие уникально и ключ не нужен — null. resolves — только для явной',
+  'разрядки/закрытия: ключ (eventKey/clusterId) кризиса, который она завершает;',
+  'иначе null. Не выдумывай resolves, если в тексте нет явного завершения.',
   '',
   'ШКАЛА score (влияние на глобальную безопасность):',
   '+5 — катастрофа: ядерный удар, применение ОМП, крупная война между державами;',
@@ -120,6 +131,52 @@ function extractJson(text) {
   catch (e) { return null; }
 }
 
+// Нормализация ответа ИИ: score -5..5, direction/magnitude/confidence,
+// eventKey/resolves, category из списка. Чистая функция — покрыта тестами.
+function normalizeAiResults(raw) {
+  const allowedCats = ['nuclear', 'conflict', 'climate', 'technology', 'biology'];
+  const keyOf = (value, max) => {
+    if (value === null || value === undefined) return null;
+    const key = String(value).trim().toLowerCase().replace(/\s+/g, '-').slice(0, max);
+    return key || null;
+  };
+  return (Array.isArray(raw) ? raw : []).map((r) => {
+    let score = parseInt(r && r.score, 10);
+    if (isNaN(score)) score = 0;
+    score = Math.max(-5, Math.min(5, score));
+    let direction = parseInt(r && r.direction, 10);
+    if (direction !== -1 && direction !== 0 && direction !== 1) {
+      direction = score > 0 ? 1 : (score < 0 ? -1 : 0);
+    }
+    // Направление и score не должны противоречить друг другу.
+    if (direction > 0 && score <= 0) score = Math.max(1, Math.abs(score));
+    if (direction < 0 && score >= 0) score = -Math.max(1, Math.abs(score));
+    if (direction === 0) score = 0;
+
+    let magnitude = Number(r && r.magnitude);
+    if (!Number.isFinite(magnitude)) magnitude = Math.abs(score) / 5;
+    magnitude = Math.round(Math.max(0, Math.min(1, magnitude)) * 100) / 100;
+
+    const confRaw = r && r.confidence;
+    const confNum = confRaw === null || confRaw === undefined || confRaw === '' ? NaN : Number(confRaw);
+    const confidence = Number.isFinite(confNum)
+      ? Math.round(Math.max(0, Math.min(1, confNum)) * 100) / 100 : null;
+
+    return {
+      id: String(r && r.id),
+      s: score,
+      c: allowedCats.indexOf(r && r.category) >= 0 ? r.category : null,
+      r: String((r && r.reason) || '').slice(0, 200),
+      dir: direction,
+      mag: magnitude,
+      conf: confidence,
+      ek: keyOf(r && r.eventKey, 80),
+      res: keyOf(r && r.resolves, 80)
+    };
+  }).filter((r) => r.id && r.id !== 'undefined');
+}
+exports._normalizeAiResults = normalizeAiResults;
+
 exports.handler = async (event) => {
   const origin = (event.headers && (event.headers.origin || event.headers.Origin)) || '';
 
@@ -191,19 +248,8 @@ exports.handler = async (event) => {
   const parsed = extractJson(content);
   const raw = parsed && Array.isArray(parsed.results) ? parsed.results : [];
 
-  // Нормализуем: score целое -5..5, category из списка или null.
-  const allowedCats = ['nuclear', 'conflict', 'climate', 'technology', 'biology'];
-  const results = raw.map((r) => {
-    let score = parseInt(r.score, 10);
-    if (isNaN(score)) score = 0;
-    score = Math.max(-5, Math.min(5, score));
-    return {
-      id: String(r.id),
-      s: score,
-      c: allowedCats.indexOf(r.category) >= 0 ? r.category : null,
-      r: String(r.reason || '').slice(0, 200)
-    };
-  }).filter((r) => r.id);
+  // Нормализуем: score -5..5, direction/magnitude/confidence, eventKey/resolves.
+  const results = normalizeAiResults(raw);
 
   if (results.length === 0) return reply(502, { error: 'no_results' }, origin);
 

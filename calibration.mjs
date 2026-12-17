@@ -40,6 +40,14 @@ function runFixture(entry) {
       ? assessment.direction
       : sign(article.itemDeltaSec);
     const ok = gotDirection === c.expectedDirection;
+    // Масштаб/сторона индекса: эскалация должна быть выше 50, разрядка — ниже,
+    // нейтральное событие не должно давать ложного индекса.
+    const indexSideOk = c.expectedDirection === 0
+      ? (assessment.index === null || assessment.index === 50)
+      : (assessment.index !== null &&
+        (c.expectedDirection > 0 ? assessment.index > 50 : assessment.index < 50));
+    const intensity = assessment.index === null
+      ? null : Math.round(Math.abs(assessment.index - 50) * 10) / 10;
     return {
       id: c.id,
       title,
@@ -49,12 +57,23 @@ function runFixture(entry) {
       status: assessment.status,
       category: article.category || 'unknown',
       index: assessment.index,
+      intensity: intensity,
+      confidence: assessment.confidence,
       delta: Number(article.itemDeltaSec.toFixed(3)),
-      ok
+      ok: ok,
+      indexSideOk: indexSideOk
     };
   });
   const total = rows.length;
   const correct = rows.filter((r) => r.ok).length;
+  const indexSideCorrect = rows.filter((r) => r.indexSideOk).length;
+  const withIndex = rows.filter((r) => r.index !== null);
+  const avgConfidence = withIndex.length
+    ? Math.round((withIndex.reduce((sum, r) => sum + (r.confidence || 0), 0) / withIndex.length) * 1000) / 1000
+    : 0;
+  const avgIntensity = withIndex.length
+    ? Math.round((withIndex.reduce((sum, r) => sum + (r.intensity || 0), 0) / withIndex.length) * 10) / 10
+    : 0;
   const statusCounts = { ok: 0, insufficient_data: 0, no_data: 0 };
   const categoryCounts = {};
   rows.forEach((r) => {
@@ -71,6 +90,11 @@ function runFixture(entry) {
       total,
       correct,
       accuracy: total ? Math.round((correct / total) * 1000) / 10 : 0,
+      indexSideCorrect,
+      indexSideAccuracy: total ? Math.round((indexSideCorrect / total) * 1000) / 10 : 0,
+      indexCoverage: total ? Math.round((withIndex.length / total) * 1000) / 10 : 0,
+      avgConfidence,
+      avgIntensity,
       escalation: rows.filter((r) => r.expected === 1).length,
       deescalation: rows.filter((r) => r.expected === -1).length,
       neutral: rows.filter((r) => r.expected === 0).length,
@@ -90,11 +114,12 @@ if (process.argv.includes('--json')) {
     for (const r of res.rows) {
       const mark = r.ok ? 'OK ' : 'BAD';
       const ctx = r.context ? `  [${r.context}]` : '';
-      console.log(`${mark} ${r.id} expected=${r.expected} got=${r.got} status=${r.status} index=${r.index} delta=${r.delta}  ${r.title}${ctx}`);
+      console.log(`${mark} ${r.id} expected=${r.expected} got=${r.got} side=${r.indexSideOk ? 'ok' : 'BAD'} status=${r.status} index=${r.index} conf=${r.confidence} delta=${r.delta}  ${r.title}${ctx}`);
     }
     const m = res.metrics;
-    console.log(`Итого [${res.label}]: ${m.correct}/${m.total} (${m.accuracy}%); эскалация ${m.escalation}, разрядка ${m.deescalation}, нейтральные ${m.neutral}; статусы ok=${m.statuses.ok}, insufficient=${m.statuses.insufficient_data}, no_data=${m.statuses.no_data}; категории ${JSON.stringify(m.categories)}`);
+    console.log(`Итого [${res.label}]: ${m.correct}/${m.total} (${m.accuracy}%); сторона индекса ${m.indexSideCorrect}/${m.total} (${m.indexSideAccuracy}%), покрытие индекса ${m.indexCoverage}%, средняя confidence ${m.avgConfidence}, средняя интенсивность ${m.avgIntensity}; эскалация ${m.escalation}, разрядка ${m.deescalation}, нейтральные ${m.neutral}; статусы ok=${m.statuses.ok}, insufficient=${m.statuses.insufficient_data}, no_data=${m.statuses.no_data}; категории ${JSON.stringify(m.categories)}`);
   }
 }
 
-if (results.some((r) => r.metrics.correct !== r.metrics.total)) process.exitCode = 1;
+if (results.some((r) => r.metrics.correct !== r.metrics.total ||
+  r.metrics.indexSideCorrect !== r.metrics.total)) process.exitCode = 1;
