@@ -2492,18 +2492,32 @@
     // Ищет ключ в списке слов новости. Фразы («missile test») ищутся как подряд
     // идущие слова, одиночные — как отдельное слово.
     function hasKeyword(words, keyword) {
-      const parts = keywordParts(keyword);
-      if (parts.length === 0) return false;
-      if (parts.length === 1) return words.some((word) => wordMatches(word, parts[0]));
+      return keywordSpans(words, keyword).length > 0;
+    }
 
+    // Все вхождения ключа как диапазоны индексов слов [start, end].
+    function keywordSpans(words, keyword) {
+      const parts = keywordParts(keyword);
+      const spans = [];
+      if (parts.length === 0) return spans;
+      if (parts.length === 1) {
+        words.forEach((word, idx) => {
+          if (wordMatches(word, parts[0])) spans.push([idx, idx]);
+        });
+        return spans;
+      }
       for (let i = 0; i + parts.length <= words.length; i++) {
         let matched = true;
         for (let j = 0; j < parts.length; j++) {
           if (!wordMatches(words[i + j], parts[j])) { matched = false; break; }
         }
-        if (matched) return true;
+        if (matched) spans.push([i, i + parts.length - 1]);
       }
-      return false;
+      return spans;
+    }
+
+    function spansOverlap(a, b) {
+      return a[0] <= b[1] && b[0] <= a[1];
     }
 
     // Совпадение маркера с учётом отрицания (одиночные и фразовые ключи).
@@ -2544,8 +2558,26 @@
       const detectedKeywords = [];
 
       for (const [catKey, cat] of Object.entries(THREAT_CATEGORIES)) {
-        const escHits = cat.escalationKeywords.filter((kw) => hasKeyword(words, kw));
-        const deHits = cat.deescalationKeywords.filter((kw) => hasKeyword(words, kw));
+        const deMatches = cat.deescalationKeywords
+          .map((kw) => ({ kw, spans: keywordSpans(words, kw) }))
+          .filter((m) => m.spans.length > 0);
+        const longDeSpans = [];
+        deMatches.forEach((m) => m.spans.forEach((span) => {
+          longDeSpans.push({ span, len: span[1] - span[0] + 1 });
+        }));
+        // Слова-угрозы, вложенные в более длинную фразу разрядки
+        // («климат» внутри «климатический пакт», «выброс» внутри
+        // «сокращение выбросов», «ai» внутри «ai safety»), не считаем
+        // отдельной эскалацией — фраза разрядки поглощает их.
+        const escHits = cat.escalationKeywords
+          .map((kw) => ({ kw, spans: keywordSpans(words, kw) }))
+          .filter((m) => m.spans.length > 0)
+          .filter((m) => !m.spans.some((escSpan) => {
+            const escLen = escSpan[1] - escSpan[0] + 1;
+            return longDeSpans.some((d) => d.len > escLen && spansOverlap(escSpan, d.span));
+          }))
+          .map((m) => m.kw);
+        const deHits = deMatches.map((m) => m.kw);
         const treatyHits = (cat.treatyKeywords || []).filter((kw) => hasKeyword(words, kw));
 
         let esc = escHits.length;

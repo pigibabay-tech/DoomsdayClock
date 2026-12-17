@@ -119,6 +119,15 @@ test('analyzeArticle: детерминирован и не выходит за �
   assert.ok(Number.isFinite(a.itemDeltaSec));
 });
 
+test('analyzeArticle: фраза разрядки поглощает вложенное слово угрозы', () => {
+  const pact = model.analyzeArticle('Подписан климатический пакт', '');
+  assert.ok(pact.itemDeltaSec < 0, 'климатический пакт — разрядка, а не взаимное гашение');
+  assert.equal(pact.netScore, -2);
+
+  const aiSafety = model.analyzeArticle('Обеспечена безопасность ИИ', '');
+  assert.ok(aiSafety.itemDeltaSec < 0, 'безопасность ИИ — разрядка');
+});
+
 test('analyzeArticle: вклад не округляется заранее (одно округление в computeClock)', () => {
   const raw = model.analyzeArticle('Испытание ядерной ракеты', '');
   assert.ok(Number.isFinite(raw.itemDeltaSec));
@@ -157,28 +166,34 @@ test('defconLevelForSeconds: все уровни достижимы в рабо�
   assert.deepEqual(Array.from(levels).sort(), [1, 2, 3, 4, 5]);
 });
 
-test('calibration/cases.json: базовый набор направлений v0 совпадает', () => {
-  const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, 'calibration', 'cases.json'), 'utf8'));
-  assert.ok(Array.isArray(fixture.cases) && fixture.cases.length >= 20);
-  for (const c of fixture.cases) {
-    const article = model.analyzeArticle(c.title || '', c.summary || '');
-    const item = {
-      id: c.id, title: c.title || '', summary: c.summary || '',
-      date: c.date, sourceKey: c.sourceKey,
-      link: c.link || `https://example.test/calibration/${c.id}`
-    };
-    const assessment = model.computeThreatAssessment([item], fixture.asOf);
-    const got = assessment.status === 'ok' ? assessment.direction
-      : (article.itemDeltaSec > 0 ? 1 : (article.itemDeltaSec < 0 ? -1 : 0));
-    assert.equal(got, c.expectedDirection, `${c.id}: ${c.title}`);
-    if (c.expectedDirection === 0) {
-      assert.equal(assessment.status, 'insufficient_data');
-      assert.equal(assessment.index, null);
-    } else {
-      assert.equal(assessment.status, 'ok');
-      assert.equal(typeof assessment.index, 'number');
+test('calibration: синтетический и исторический наборы направлений v0 совпадают', () => {
+  const files = ['cases.json', 'historical.json'];
+  let total = 0;
+  for (const file of files) {
+    const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, 'calibration', file), 'utf8'));
+    assert.ok(Array.isArray(fixture.cases) && fixture.cases.length > 0);
+    total += fixture.cases.length;
+    for (const c of fixture.cases) {
+      const article = model.analyzeArticle(c.title || '', c.summary || '');
+      const item = {
+        id: c.id, title: c.title || '', summary: c.summary || '',
+        date: c.date, sourceKey: c.sourceKey,
+        link: c.link || `https://example.test/calibration/${c.id}`
+      };
+      const assessment = model.computeThreatAssessment([item], c.asOf || fixture.asOf);
+      const got = assessment.status === 'ok' ? assessment.direction
+        : (article.itemDeltaSec > 0 ? 1 : (article.itemDeltaSec < 0 ? -1 : 0));
+      assert.equal(got, c.expectedDirection, `${file} ${c.id}: ${c.title}`);
+      if (c.expectedDirection === 0) {
+        assert.equal(assessment.status, 'insufficient_data');
+        assert.equal(assessment.index, null);
+      } else {
+        assert.equal(assessment.status, 'ok');
+        assert.equal(typeof assessment.index, 'number');
+      }
     }
   }
+  assert.ok(total >= 30, 'в калибровочной базе v0 должно быть не меньше 30 случаев');
 });
 
 test('computeThreatAssessment: независимый индекс, статусы no_data/insufficient_data', () => {
