@@ -204,9 +204,12 @@ DEFCON 5. Все пять уровней достижимы на 0…100.
   (отдельно для канала), а не по времени публикации.
 - `newsDateLabel`: пустая дата показывается как «Дата не указана»
   (`news.unknownDate`), а не «Сегодня»; сценарная подпись сохраняется.
-- `newsAgeDays` берёт `date`, а при невалидном — `publishedAt`; будущая дата
-  относительно `asOf` даёт `null` (не возраст 0), а такие события помечаются
-  `future`, исключаются из расчёта и из `buildCrisisStates`.
+- `newsAgeDays` берёт `date`, затем `publishedAt`/`occurredAt`, а при их
+  отсутствии — `availableAt` (событие без даты публикации затухает, а не висит
+  свежим вечно). Будущим считается событие, у которого **любой** известный
+  штамп (`date`, `publishedAt`, `availableAt`, `occurredAt`) позже `asOf`
+  (`eventIsFuture`); такие события помечаются `future` и исключаются из
+  `computeClock`, `buildCrisisStates` и `event-layer`.
 - Слои: `normalizeEvents` — новости → события; `buildCrisisStates` — события →
   состояния кризисов; дедупликация/кластеризация — в `computeClock` (события →
   индекс/секунды).
@@ -259,21 +262,28 @@ reliability, status, direction, category, updates[], resolvedBy, resolvedAt }`.
 
 - `normalizeEventRecord(input)` — принимает запись или одиночное событие и
   приводит к схеме; `updates` сортируются и дедуплицируются, `sources`
-  уникальны, `magnitude` — пик 0…1, `reliability` — последняя известная или
-  `null`, `status` — `active`/`resolved`/`stale`/`conflict`.
+  уникальны, `magnitude` — значение последнего обновления 0…1, `reliability` —
+  последняя известная или `null`, `status` — `active`/`resolved`/`stale`/
+  `conflict`; у `resolved` direction = 0.
 - `applyEventRecord(record, item)` — добавляет наблюдение/обновление, не
   мутируя вход; отсутствие новых сообщений не переводит запись в `resolved`.
 - `buildEventRecords(items, asOf)` — детерминированная (не зависит от порядка)
-  группировка событий по id/clusterId/eventKey/URL/заголовку в записи; будущие
-  события исключаются; `resolves` закрывает цель, если она не новее закрывающего
-  события. Отсутствие новостей оставляет запись `active` и не «улучшает» её.
+  группировка событий в записи: явный `clusterId` изолирует кластер (как в
+  `buildCrisisStates`), без него — по id/eventKey/URL/заголовку; будущие
+  события (по любому штампу, без подстановки `availableAt=asOf`) исключаются;
+  `resolves` закрывает цель, если она не новее закрывающего события, и
+  обнуляет её `direction`. Отсутствие новостей оставляет запись `active` и не
+  «улучшает» её. Слой пока не подключён к персистентному серверному пайплайну
+  (см. `QA-REPORT.md`).
 
 ## История показаний
 
 - Снимок показания создаётся из результата `computeClock` и привязан к его `asOf`:
   `asOf`, `seconds`, `shift`, `confidence`, `baseSeconds`, `significantCount`,
   `totalCount`, `index` (индекс угрозы 0…100 или `null`), `direction`, `status`.
-  Старые снимки без `index` санируются с `index = null` и не участвуют в тренде.
+  Старые снимки без `index` санируются с `index = null`; снимки без явной
+  `modelVersion` считаются legacy v1 (даже при наличии `index`) и не участвуют
+  в тренде/графике текущей версии.
 - Чистые функции: `normalizeSnapshotEntry`, `snapshotFromClockResult`,
   `appendHistorySnapshot`, `sanitizeHistory`, `snapshotsShareReading`.
   `appendHistorySnapshot` не мутирует вход, сортирует по времени, заменяет
@@ -443,11 +453,22 @@ node calibration.mjs
   закрытие кризиса разрядкой) и ИИ-контракт `aiScore/aiCategory` →
   direction/severity/category, confidence null при неизвестности;
 - `event-layer.mjs`: хранимые записи событий, источники, обновления, отсутствие
-  новостей не закрывает событие (итого тесты 71/71);
+  новостей не закрывает событие; будущее исключается по всем штампам, resolved
+  обнуляет direction (итого тесты 79/79);
+- единое правило будущего (`eventIsFuture`) для часов/кризисов/event-layer;
+  затухание событий без даты по `availableAt`; свежий представитель кластера
+  важнее веса старого источника; `seconds` для разрядки до `baseSeconds+60`;
+  legacy-снимки без `modelVersion` не попадают в тренд;
 - ИИ-контракт: прокси `ai-proxy/netlify/functions/score.js` возвращает
   `direction/magnitude/confidence/eventKey/resolves` (score согласован со
   знаком direction), клиент применяет поля к новости; `aiConfidence` учитывается
-  в `normalizeEvent` (итого 71 тестов);
+  в `normalizeEvent`; при `aiScore` направление берётся из его знака, `resolves`
+  только у разрядки, TTL кэша 7 дней, null/id-less ответы пропускаются;
+- безопасность клиента: удаление новости без inline-onclick, экранирование
+  ключевых слов, внешние ссылки только `http(s)`;
+- мутационное тестирование: `mutation-test.mjs` — 23 мутанта по 5 модулям
+  (`model.js`, `shared-history-service`, `score.js`, `event-layer`,
+  `server-feeds`), 23/23 убито;
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
   20/20 синтетика и 30/30 исторические направления, сторона индекса 50/50,
   нейтральные не дают индекса, вложенные слова угрозы внутри фразы разрядки
