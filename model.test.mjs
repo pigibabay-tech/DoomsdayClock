@@ -73,6 +73,8 @@ function loadModel() {
     normalizeEventTime: sandbox.normalizeEventTime,
     buildCrisisStates: sandbox.buildCrisisStates,
     newsDateLabel: sandbox.newsDateLabel,
+    newsAgeDays: sandbox.newsAgeDays,
+    defconLevelForSeconds: sandbox.defconLevelForSeconds,
     constants: evaluate(`({
       BASE_SECONDS, ITEM_DELTA_CAP, ITEM_DELTA_SOFT, NEWS_HALF_LIFE_DAYS,
       CLOCK_SOFTNESS, RANGE_TOWARD, RANGE_AWAY, CONFIDENCE_ITEMS,
@@ -209,6 +211,38 @@ test('analyzeArticle: направление учитывает маркеры �
 
   const stopped = model.analyzeArticle('Война прекращена', '');
   assert.ok(stopped.itemDeltaSec < 0, 'остановка войны — разрядка');
+});
+
+test('defconLevelForSeconds: все уровни достижимы в рабочем диапазоне 59…136', () => {
+  assert.equal(model.defconLevelForSeconds(59), 1);
+  assert.equal(model.defconLevelForSeconds(65), 1);
+  assert.equal(model.defconLevelForSeconds(66), 2);
+  assert.equal(model.defconLevelForSeconds(75), 2);
+  assert.equal(model.defconLevelForSeconds(76), 3);
+  assert.equal(model.defconLevelForSeconds(85), 3);
+  assert.equal(model.defconLevelForSeconds(95), 3);
+  assert.equal(model.defconLevelForSeconds(96), 4);
+  assert.equal(model.defconLevelForSeconds(115), 4);
+  assert.equal(model.defconLevelForSeconds(116), 5);
+  assert.equal(model.defconLevelForSeconds(136), 5);
+  const levels = new Set();
+  for (let s = 59; s <= 136; s++) levels.add(model.defconLevelForSeconds(s));
+  assert.deepEqual(Array.from(levels).sort(), [1, 2, 3, 4, 5]);
+});
+
+test('computeClock: будущая дата не даёт возраст 0 и не влияет на расчёт', () => {
+  const future = escalationItem({ date: '2026-12-25' });
+  assert.equal(model.newsAgeDays(future, AS_OF), null);
+
+  const empty = model.computeClock([], 85, AS_OF);
+  const withFuture = model.computeClock([future], 85, AS_OF);
+  assert.equal(withFuture.seconds, empty.seconds);
+  assert.equal(withFuture.shift, 0);
+  assert.equal(withFuture.significantCount, 0);
+  assert.equal(withFuture.excludedCount, 1);
+  assert.equal(withFuture.items[0].future, true);
+  assert.equal(withFuture.items[0].excluded, true);
+  assert.equal(withFuture.crisisStates.length, 0);
 });
 
 test('computeClock: пустая лента не двигает часы', () => {
@@ -1152,5 +1186,33 @@ test('i18n: ключи истории есть во всех языках и н�
   assert.deepEqual(zh, ru);
   for (const key of ['history.title', 'history.empty', 'history.hint', 'history.meta', 'history.aria']) {
     assert.ok(ru.includes(key), `нет ключа ${key}`);
+  }
+});
+
+test('честность UI: дисклеймер, скрытые сценарии, расшифровки уверенности/обновления', () => {
+  const html = fs.readFileSync(HTML_PATH, 'utf8');
+  assert.ok(html.includes('id="scenariosBox"'), 'блок сценариев должен остаться в разметке');
+  assert.match(html, /id="scenariosBox"[^>]*style="display:\s*none;?"/, 'сценарии временно скрыты');
+  assert.ok(html.includes('data-i18n="clock.disclaimer"'), 'дисклеймер в шапке/карточке');
+
+  const dicts = model.evaluate(`(() => {
+    const out = {};
+    Object.keys(I18N).forEach((lang) => { out[lang] = I18N[lang]; });
+    return {
+      ru: Object.keys(out.ru),
+      en: Object.keys(out.en),
+      zh: Object.keys(out.zh)
+    };
+  })()`);
+  const ru = plain(dicts.ru);
+  const en = plain(dicts.en);
+  const zh = plain(dicts.zh);
+  for (const key of [
+    'clock.disclaimer', 'clock.qualityHint', 'clock.updatedHint',
+    'method.confidence', 'method.updated'
+  ]) {
+    assert.ok(ru.includes(key), `RU: нет ключа ${key}`);
+    assert.ok(en.includes(key), `EN: нет ключа ${key}`);
+    assert.ok(zh.includes(key), `ZH: нет ключа ${key}`);
   }
 });

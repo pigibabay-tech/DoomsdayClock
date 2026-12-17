@@ -249,6 +249,14 @@
     }
 
     /* Clock Card */
+    .clock-disclaimer {
+      font-size: 0.78rem;
+      color: var(--accent-yellow);
+      text-align: center;
+      margin: -8px 0 12px;
+      line-height: 1.35;
+    }
+
     .clock-display-wrap {
       display: flex;
       flex-direction: column;
@@ -857,6 +865,10 @@
           </div>
         </div>
 
+        <div class="clock-disclaimer" data-i18n="clock.disclaimer">
+          Динамическая оценка по новостям — не официальные Часы Судного дня.
+        </div>
+
         <div class="clock-display-wrap">
           <div class="clock-canvas-container">
             <canvas id="clockCanvas" width="560" height="560"></canvas>
@@ -893,7 +905,8 @@
 
         <div class="vectors-list" id="vectorsContainer"></div>
 
-        <div class="scenarios-box">
+        <!-- Симулятор сценариев заморожен до пересмотра модели: код сохранён, UI скрыт. -->
+        <div class="scenarios-box" id="scenariosBox" style="display:none;" aria-hidden="true">
           <div class="scenarios-title" data-i18n="scenarios.title">🧪 СИМУЛЯТОР ГЛОБАЛЬНЫХ СЦЕНАРИЕВ</div>
           <div class="scenario-buttons">
             <button class="btn-scenario" data-scenario="caribbean" data-i18n="scenario.caribbean">🚀 Карибский кризис 2.0</button>
@@ -994,6 +1007,12 @@
       </p>
       <p data-i18n-html="method.totals">
         <strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад <strong>только значимых новостей</strong> (свежие влияют сильнее, старые затухают за ~14 дней). Нейтральные новости картину не разбавляют, а когда значимых новостей мало, оценка подтягивается к официальному базису — поэтому одна новость не может сдвинуть стрелку на десятки секунд. Результат ограничен: к полуночи — до 60 секунд, обратно — до 120; он отнимается от официального базиса.
+      </p>
+      <p data-i18n-html="method.confidence">
+        <strong>«Уверенность»</strong> — мера достаточности данных, а не вероятность катастрофы: чем меньше значимых новостей, тем ближе оценка к официальному базису.
+      </p>
+      <p data-i18n-html="method.updated">
+        <strong>«Обновлено»</strong> — время последнего пересчёта показаний по текущему списку новостей; оно не означает, что новости только что вышли.
       </p>
       <p data-i18n-html="method.howTitle">
         <strong>Запасной вариант — словарь.</strong> Если ИИ выключен или недоступен, новость оценивается по ключевым словам по 5 векторам угроз:
@@ -1208,6 +1227,11 @@
     // Схема события v1 (расширяет поля новости, старые поля сохраняются).
     const EVENT_SCHEMA_VERSION = 1;
     const EVENT_PRECISIONS = ['exact', 'date', 'unknown'];
+
+    // Пороги DEFCON под реальный достижимый диапазон (~59…136 секунд):
+    // 1 ≤65, 2 ≤75, 3 ≤95, 4 ≤115, 5 >115. Все пять уровней достижимы,
+    // базис 85 и типичные 79–90 остаются в DEFCON 3.
+    const DEFCON_THRESHOLDS = [65, 75, 95, 115];
 
     /* ===== Маркеры направления =====
      * Словарь ключевых слов сам по себе не знает НАПРАВЛЕНИЯ: «прекращение
@@ -1497,8 +1521,11 @@
         'clock.active': `● АКТИВНО`,
         'clock.updated': `Обновлено: только что`,
         'clock.basis': `Официальный базис Bulletin: {base} сек. | Расчетный сдвиг: {shift} сек.`,
-        'clock.quality': `В расчёте {sig} значимых новостей из {total} · уверенность модели: {conf}%`,
+        'clock.disclaimer': `Динамическая оценка по новостям — не официальные Часы Судного дня.`,
+        'clock.quality': `В расчёте {sig} значимых из {total} новостей · уверенность оценки: {conf}%`,
+        'clock.qualityHint': `Уверенность показывает достаточность данных: при малом числе значимых новостей оценка ближе к официальному базису. Это не вероятность.`,
         'clock.updatedAt': `Обновлено: {time}`,
+        'clock.updatedHint': `Время последнего пересчёта часов по текущему списку новостей.`,
         'history.title': `ИСТОРИЯ ПОКАЗАНИЙ`,
         'history.empty': `Снимков пока нет — история появится после расчёта часов.`,
         'history.hint': `Каждая точка — сохранённое показание часов в этом браузере; история не синхронизируется между устройствами.`,
@@ -1603,6 +1630,8 @@
         'method.liCap': `складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±2.2 секунды</strong>. Отдельно учитывается вес источника: ООН 1.25, BBC 1.12, Reddit 0.68.`,
         'method.totals': `<strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад <strong>только значимых новостей</strong> (свежие влияют сильнее, старые затухают за ~14 дней). Нейтральные новости картину не разбавляют, а когда значимых новостей мало, оценка подтягивается к официальному базису — поэтому одна новость не может сдвинуть стрелку на десятки секунд. Результат ограничен: к полуночи — до 60 секунд, обратно — до 120; он отнимается от официального базиса.`,
         'method.basis': `<strong>Официальный базис — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года).`,
+        'method.confidence': `<strong>«Уверенность»</strong> — мера достаточности данных, а не вероятность катастрофы: чем меньше значимых новостей, тем ближе оценка к официальному базису.`,
+        'method.updated': `<strong>«Обновлено»</strong> — время последнего пересчёта показаний по текущему списку новостей; оно не означает, что новости только что вышли.`,
         'method.ai': `<strong>🤖 По умолчанию новости оценивает ИИ.</strong> Так честнее: языковая модель понимает смысл, а словарь ключевых слов — нет.`,
         'method.aiStep1': `приложение отправляет заголовки новостей на оценку языковой модели;`,
         'method.aiStep2': `модель оценивает каждую новость по шкале от <strong>−5</strong> (сильная разрядка) до <strong>+5</strong> (катастрофа), определяет вектор угрозы и коротко объясняет оценку;`,
@@ -1613,7 +1642,7 @@
         'method.aiMore': `Подробнее о том, как всё устроено и какие есть ограничения, — в <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README проекта на GitHub</a>.`,
         'method.translation': `<strong>Перевод:</strong> заголовки и описания из иноязычных лент автоматически переводятся на выбранный язык интерфейса. Переведённая карточка помечена значком «🌐 перевод», а в окне новости показан оригинальный текст для сверки. На расчёт перевод не влияет — часы всегда считаются по исходному тексту.`,
         'method.example': `<strong>Пример:</strong> новость «подписано перемирие и договор о разоружении» содержит слова разрядки → её вклад <em>отрицательный</em>, и часов до полуночи становится больше. А новость «испытание ракеты» содержит слова угрозы → вклад <em>положительный</em>, и часы идут вперёд.`,
-        'method.note': `Важно: у настоящего Bulletin формулы нет — он ставит время раз в год решением совета экспертов. Здесь работает наша собственная прозрачная модель.`,
+        'method.note': `Важно: это динамическая оценка по новостям, а не официальные Часы Судного дня. У настоящего Bulletin формулы нет — он ставит время раз в год решением совета экспертов. Здесь работает наша собственная прозрачная модель.`,
         'method.ok': `Понятно`,
         'install.done': `Ярлык приложения установлен!`,
         'install.instructions': `Чтобы установить ярлык:\n• На ПК: Нажмите иконку ⊕ в адресной строке браузера или Меню -> Создать ярлык\n• На смартфоне: Нажмите Поделиться или меню браузера -> На экран Домой`,
@@ -1656,8 +1685,11 @@
         'clock.active': `● ACTIVE`,
         'clock.updated': `Updated: just now`,
         'clock.basis': `Bulletin baseline: {base} s | News-driven shift: {shift} s`,
-        'clock.quality': `{sig} significant items of {total} in the calculation · model confidence: {conf}%`,
+        'clock.disclaimer': `Dynamic estimate from news — not the official Doomsday Clock.`,
+        'clock.quality': `{sig} significant items of {total} in the calculation · estimate confidence: {conf}%`,
+        'clock.qualityHint': `Confidence shows how much data there is: with few significant items the estimate stays closer to the official baseline. It is not a probability.`,
         'clock.updatedAt': `Updated: {time}`,
+        'clock.updatedHint': `Time of the latest recalculation of the clock from the current news list.`,
         'history.title': `READING HISTORY`,
         'history.empty': `No snapshots yet — history will appear after the clock is calculated.`,
         'history.hint': `Each point is a saved clock reading in this browser; history is not synced across devices.`,
@@ -1762,6 +1794,8 @@
         'method.liCap': `summed across vectors and compressed — one story contributes <strong>no more than ±2.2 seconds</strong>. The source weight is applied separately: UN 1.25, BBC 1.12, Reddit 0.68.`,
         'method.totals': `<strong>Then the overall clock is computed:</strong> the weighted average is taken over <strong>significant items only</strong> (fresh news counts more, older news fades over ~14 days). Neutral items do not dilute the picture, and when there are few significant items the estimate is pulled toward the official baseline — so a single headline cannot move the hand by tens of seconds. The result is capped: up to 60 seconds toward midnight and 120 seconds away; it is subtracted from the official baseline.`,
         'method.basis': `<strong>The official baseline is 85 seconds to midnight</strong> (set by the Bulletin on 27 January 2026).`,
+        'method.confidence': `<strong>“Confidence”</strong> is a measure of how much data there is, not a probability of catastrophe: with fewer significant items, the estimate stays closer to the official baseline.`,
+        'method.updated': `<strong>“Updated”</strong> is the time of the latest recalculation from the current news list; it does not mean the news was just published.`,
         'method.ai': `<strong>🤖 By default, AI scores the news.</strong> That is more honest: a language model understands meaning, a keyword dictionary does not.`,
         'method.aiStep1': `the app sends news headlines to a language model for scoring;`,
         'method.aiStep2': `the model scores each story on a scale from <strong>−5</strong> (strong de-escalation) to <strong>+5</strong> (catastrophe), assigns a threat vector and briefly explains the score;`,
@@ -1772,7 +1806,7 @@
         'method.aiMore': `More on how it all works and what the limitations are — in the <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">project README on GitHub</a>.`,
         'method.translation': `<strong>Translation:</strong> headlines and descriptions from foreign-language feeds are translated automatically into your selected language. Translated cards are marked “🌐 translated”, and the original text is shown in the news window for comparison. Translation never affects the calculation — the clock is always computed from the original text.`,
         'method.example': `<strong>Example:</strong> the headline “ceasefire and disarmament treaty signed” contains de-escalation words → its contribution is <em>negative</em>, and more seconds remain. A “missile test” headline contains threat words → its contribution is <em>positive</em>, and the clock moves forward.`,
-        'method.note': `Important: the real Bulletin has no formula — it sets the time once a year by a board of experts. What runs here is our own transparent model.`,
+        'method.note': `Important: this is a dynamic estimate from news, not the official Doomsday Clock. The real Bulletin has no formula — it sets the time once a year by a board of experts. What runs here is our own transparent model.`,
         'method.ok': `Got it`,
         'install.done': `App shortcut installed!`,
         'install.instructions': `To install the shortcut:\n• On desktop: click the ⊕ icon in the browser address bar, or Menu → Create shortcut\n• On a phone: tap Share or the browser menu → Add to Home Screen`,
@@ -1815,8 +1849,11 @@
         'clock.active': `● 运行中`,
         'clock.updated': `刚刚更新`,
         'clock.basis': `Bulletin 基准：{base} 秒 ｜ 新闻影响偏移：{shift} 秒`,
-        'clock.quality': `参与计算的重要新闻：{total} 条中 {sig} 条 · 模型置信度：{conf}%`,
+        'clock.disclaimer': `基于新闻的动态估计——并非官方末日时钟。`,
+        'clock.quality': `参与计算的重要新闻：{total} 条中 {sig} 条 · 估计置信度：{conf}%`,
+        'clock.qualityHint': `置信度表示数据的充分程度：重要新闻越少，估计越接近官方基准。这不是概率。`,
         'clock.updatedAt': `更新于 {time}`,
+        'clock.updatedHint': `根据当前新闻列表最后一次重新计算时钟的时间。`,
         'history.title': `读数历史`,
         'history.empty': `暂无快照——计算时钟后将显示历史。`,
         'history.hint': `每个点代表此浏览器中保存的一次时钟读数；历史不会在设备间同步。`,
@@ -1921,6 +1958,8 @@
         'method.liCap': `在所有领域求和并压缩——单条新闻的影响<strong>不超过 ±2.2 秒</strong>。来源权重单独计算：联合国 1.25、BBC 1.12、Reddit 0.68。`,
         'method.totals': `<strong>然后计算整体时钟：</strong>只对<strong>重要新闻</strong>取加权平均（新闻越新影响越大，旧新闻约 14 天内衰减）。中性新闻不会稀释整体画面；当重要新闻很少时，估计值会向官方基准靠拢——因此单条新闻无法让指针移动数十秒。结果再经压缩以避免跳变，并设有上限：向午夜最多 60 秒，远离午夜最多 120 秒；最后从官方基准中减去。`,
         'method.basis': `<strong>官方基准为距午夜 85 秒</strong>（《原子科学家公报》于 2026 年 1 月 27 日设定）。`,
+        'method.confidence': `<strong>“置信度”</strong>是数据充分程度的度量，不是灾难概率：重要新闻越少，估计越接近官方基准。`,
+        'method.updated': `<strong>“更新时间”</strong>是根据当前新闻列表最后一次重新计算的时间；并不表示新闻刚刚发布。`,
         'method.ai': `<strong>🤖 默认由 AI 为新闻评分。</strong>这更诚实：语言模型能理解含义，而关键词词典不能。`,
         'method.aiStep1': `应用把新闻标题发送给语言模型评分；`,
         'method.aiStep2': `模型按从 <strong>−5</strong>（强烈缓和）到 <strong>+5</strong>（灾难）的尺度为每条新闻打分，判定威胁领域并简短说明理由；`,
@@ -1931,7 +1970,7 @@
         'method.aiMore': `关于工作原理和限制的更多内容，见 <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">GitHub 上的项目 README</a>。`,
         'method.translation': `<strong>翻译：</strong>外语新闻源中的标题和描述会自动翻译成你选择的语言。翻译后的卡片标有「🌐 已翻译」，新闻窗口中会显示原文以便对照。翻译不影响计算——时钟始终基于原文计算。`,
         'method.example': `<strong>示例：</strong>标题「签署停火与裁军条约」包含缓和词 → 影响为<em>负</em>，剩余秒数增加。标题「导弹试验」包含威胁词 → 影响为<em>正</em>，时钟向前走。`,
-        'method.note': `注意：真正的《原子科学家公报》并没有公式——它每年由专家委员会设定一次时间。这里运行的是我们自己透明的模型。`,
+        'method.note': `注意：这是基于新闻的动态估计，并非官方末日时钟。真正的《原子科学家公报》并没有公式——它每年由专家委员会设定一次时间。这里运行的是我们自己透明的模型。`,
         'method.ok': `明白了`,
         'install.done': `应用快捷方式已安装！`,
         'install.instructions': `安装快捷方式：\n• 电脑：点击浏览器地址栏的 ⊕ 图标，或菜单 → 创建快捷方式\n• 手机：点按「分享」或浏览器菜单 → 添加到主屏幕`,
@@ -2520,16 +2559,30 @@
       return new Date().toISOString();
     }
 
-    // Возраст новости в днях на момент asOf (null — если дата не распознана:
-    // сценарии и ручные записи). Без asOf используется текущий момент.
-    function newsAgeDays(item, asOf) {
+    function newsTimestampMs(item) {
       if (!item) return null;
       let time = item.date ? Date.parse(item.date) : NaN;
       if (!Number.isFinite(time) && item.publishedAt) time = Date.parse(item.publishedAt);
-      if (!Number.isFinite(time)) return null;
+      return Number.isFinite(time) ? time : null;
+    }
+
+    // Возраст новости в днях на момент asOf (null — если дата не распознана
+    // или лежит в будущем: будущая дата не должна давать возраст 0).
+    // Без asOf используется текущий момент.
+    function newsAgeDays(item, asOf) {
+      const time = newsTimestampMs(item);
+      if (time === null) return null;
       const nowMs = typeof asOf === 'number' ? asOf : Date.parse(normalizeAsOf(asOf));
       if (!Number.isFinite(nowMs)) return null;
-      return Math.max(0, (nowMs - time) / 86400000);
+      if (time > nowMs) return null;
+      return (nowMs - time) / 86400000;
+    }
+
+    function defconLevelForSeconds(seconds) {
+      for (let i = 0; i < DEFCON_THRESHOLDS.length; i++) {
+        if (seconds <= DEFCON_THRESHOLDS[i]) return i + 1;
+      }
+      return 5;
     }
 
     // Канонический URL для дедупликации: без схемы, www., якоря,
@@ -2815,6 +2868,9 @@
         if (!raw || typeof raw !== 'object') return;
         const ev = normalizeEvent(raw);
         if (!ev) return;
+        // Будущие даты не должны влиять на состояние на момент asOf.
+        const evTimeMs = eventTimestampMs(ev);
+        if (evTimeMs !== null && evTimeMs > asOfMs) return;
         entries.push({ ev: ev, index: index, keys: newsClusterKeys(ev) });
       });
 
@@ -3187,11 +3243,14 @@
         const rawDelta = contrib.delta;
         const delta = Math.round(rawDelta * itemWeight * 10) / 10;
         const ageDays = newsAgeDays(item, asOfMs);
+        const newsTimeMs = newsTimestampMs(item);
+        const future = newsTimeMs !== null && newsTimeMs > asOfMs;
 
         analyzed.push({
           index: index,
           duplicate: false,
           excluded: false,
+          future: future,
           crisisStatus: null,
           category: item.category || contrib.category || null,
           rawDelta: rawDelta,
@@ -3267,6 +3326,10 @@
       });
 
       analyzed.forEach((a) => {
+        if (a.future) {
+          a.excluded = true;
+          a.crisisStatus = 'future';
+        }
         delete a.keys;
         delete a.sourceWeightValue;
       });
@@ -3320,7 +3383,7 @@
       const maxRange = avgDelta >= 0 ? RANGE_TOWARD : RANGE_AWAY;
       const shift = Math.tanh(avgDelta / CLOCK_SOFTNESS) * maxRange * confidence;
       const roundedShift = Math.round(shift * 10) / 10;
-      const seconds = Math.max(10, Math.min(600, Math.round(baseSeconds - roundedShift)));
+      const seconds = Math.round(baseSeconds - roundedShift);
 
       return {
         shift: roundedShift,
@@ -3742,32 +3805,18 @@
       const levelEl = document.getElementById('threatLevelBadge');
       const deltaMetaEl = document.getElementById('clockDeltaMeta');
 
-      let defcon = 5;
-      let levelText = t('defcon.5');
-      let defconBg = "#1b3a2a";
-      let defconColor = "#00e676";
-
-      if (state.currentSeconds <= 30) {
-        defcon = 1;
-        levelText = t('defcon.1');
-        defconBg = "#4a0f16";
-        defconColor = "#ff334b";
-      } else if (state.currentSeconds <= 60) {
-        defcon = 2;
-        levelText = t('defcon.2');
-        defconBg = "#421808";
-        defconColor = "#ff7537";
-      } else if (state.currentSeconds <= 100) {
-        defcon = 3;
-        levelText = t('defcon.3');
-        defconBg = "#3d3209";
-        defconColor = "#fad165";
-      } else if (state.currentSeconds <= 200) {
-        defcon = 4;
-        levelText = t('defcon.4');
-        defconBg = "#13233b";
-        defconColor = "#4a86e8";
-      }
+      const defcon = defconLevelForSeconds(state.currentSeconds);
+      const defconStyles = {
+        1: { labelKey: 'defcon.1', bg: '#4a0f16', color: '#ff334b' },
+        2: { labelKey: 'defcon.2', bg: '#421808', color: '#ff7537' },
+        3: { labelKey: 'defcon.3', bg: '#3d3209', color: '#fad165' },
+        4: { labelKey: 'defcon.4', bg: '#13233b', color: '#4a86e8' },
+        5: { labelKey: 'defcon.5', bg: '#1b3a2a', color: '#00e676' }
+      };
+      const defconStyle = defconStyles[defcon];
+      const levelText = t(defconStyle.labelKey);
+      const defconBg = defconStyle.bg;
+      const defconColor = defconStyle.color;
 
       defconEl.textContent = `DEFCON ${defcon}`;
       defconEl.style.background = defconBg;
@@ -3792,6 +3841,8 @@
           total: state.totalCount || 0,
           conf: Math.round((state.confidence || 0) * 100)
         });
+        qualityEl.title = t('clock.qualityHint');
+        qualityEl.setAttribute('aria-label', t('clock.qualityHint'));
       }
 
       const updatedEl = document.getElementById('vectorLastUpdate');
@@ -3799,6 +3850,8 @@
         updatedEl.textContent = t('clock.updatedAt', {
           time: new Date(state.updatedAt || Date.now()).toLocaleTimeString()
         });
+        updatedEl.title = t('clock.updatedHint');
+        updatedEl.setAttribute('aria-label', t('clock.updatedHint'));
       }
 
       const container = document.getElementById('vectorsContainer');
@@ -4399,6 +4452,7 @@
           significant: a.significant,
           duplicate: a.duplicate,
           excluded: a.excluded,
+          future: a.future,
           crisisStatus: a.crisisStatus,
           // Чем оценена новость: языковой моделью (ai) или словарём (dict).
           by: a.deltaSource,

@@ -3,6 +3,8 @@
 An online "Doomsday Clock" monitor: it shows how many symbolic seconds remain until
 "midnight" and recalculates that time from a feed of world news.
 
+**This is a dynamic estimate from news, not the official Doomsday Clock.**
+
 A static site in HTML/CSS/JS: no build step, no server. Runs in the browser and as
 an installable PWA with an offline mode.
 
@@ -20,7 +22,6 @@ an installable PWA with an offline mode.
 - A "Text analyzer" for checking a single phrase against the model.
 - Reading history and a mini-chart of changes (stored separately in each user's
   browser and not synced across devices).
-- A scenario simulator.
 - PWA installation, offline mode.
 
 ## How to use it
@@ -74,8 +75,6 @@ depend on the language: the analysis always runs on the original text.
 - **🧪 Text analyzer** — shows how the model would score the phrase you type:
   category, reason and contribution. Nothing is added to the news list or the
   calculation.
-- **Scenarios** — ready-made sets of events for illustration: "Caribbean Crisis 2.0",
-  "Cyber collapse & AI", "Glacier collapse", "Peace treaty", "Reset to baseline".
 - **📲 Install app** — installs a PWA shortcut on your desktop or phone.
 - **How it works?** — an explanation of the calculation.
 
@@ -95,7 +94,10 @@ The overall position is computed as follows:
 - only significant items count — neutral ones do not dilute the picture;
 - fresh news counts more, older news fades;
 - with few significant items the estimate is pulled toward the official baseline;
-- moving toward midnight is "cheaper" than moving back.
+- moving toward midnight is "cheaper" than moving back;
+- "confidence" under the dial is a measure of how much data there is, not a
+  probability of catastrophe; "updated" is the time of the latest recalculation
+  from the current news list.
 
 The official baseline is 85 seconds to midnight (the Bulletin's value for January
 2026; updated once a year). Formulas and constants are in
@@ -118,11 +120,11 @@ reason is in the news window. Technical details are in
 
 | Seconds to midnight | DEFCON | Level |
 |---|---|---|
-| ≤ 30 s | 1 | Catastrophic (collapse) |
-| ≤ 60 s | 2 | Critical (pre-threshold) |
-| ≤ 100 s | 3 | High (high alert) |
-| ≤ 200 s | 4 | Elevated tension |
-| > 200 s | 5 | Stable |
+| ≤ 65 s | 1 | Catastrophic (collapse) |
+| ≤ 75 s | 2 | Critical (pre-threshold) |
+| ≤ 95 s | 3 | High (high alert) |
+| ≤ 115 s | 4 | Elevated tension |
+| > 115 s | 5 | Stable |
 
 ## Limitations
 
@@ -134,7 +136,7 @@ reason is in the news window. Technical details are in
 - The model's numbers are set by eye; they can be calibrated.
 - Machine translation is imperfect: wording and proper names can be inaccurate.
 - The analysis works best on Russian and English text.
-- Scenarios show a fictional set of events, not reality.
+- The scenario simulator is temporarily hidden from the interface until the model is revisited.
 - The starter list is a snapshot of 11–12 December 2026; it goes stale over time.
 
 ## For developers

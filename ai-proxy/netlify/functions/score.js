@@ -13,8 +13,8 @@
  * Переменные окружения (Netlify → Site settings → Environment variables):
  *   AI_API_KEY      — ключ модели (обязательно)
  *   AI_API_URL      — адрес OpenAI-совместимого chat/completions
- *                     (по умолчанию Mistral: https://api.mistral.ai/v1/chat/completions)
- *   AI_MODEL        — имя модели (по умолчанию mistral-small-latest)
+ *                     (по умолчанию Gemini: https://generativelanguage.googleapis.com/v1beta/openai/chat/completions)
+ *   AI_MODEL        — имя модели (по умолчанию gemini-3.5-flash-lite)
  *   ALLOWED_ORIGINS — через запятую, по умолчанию наш GitHub Pages
  *   PER_IP_DAILY    — лимит запросов с одного IP в сутки (по умолчанию 60)
  */
