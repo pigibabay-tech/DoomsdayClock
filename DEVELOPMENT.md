@@ -389,8 +389,9 @@ node calibration.mjs
 
 ```
 model.js        чистая модель (константы, analyzeArticle, события, кризисы,
-                computeClock, индекс/тренд/оценка); классический скрипт с
-                экспортом для Node через module.exports, без DOM/сети
+                computeClock, индекс/оценка, снимки истории и тренд);
+                классический скрипт с экспортом для Node через module.exports,
+                без DOM/сети
 index.html      разметка и интерфейс приложения (HTML + CSS + JS), грузит model.js
 model-harness.mjs Node-харнес: загружает model.js и inline-скрипт в vm-контекст
 model.test.mjs  Node-тесты расчётной модели (без браузера и сети)

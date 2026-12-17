@@ -964,6 +964,149 @@
       return assessmentFromClockResult(computeClock(items, BASE_SECONDS, asOf));
     }
 
+    const HISTORY_LIMIT = 200;
+
+    function normalizeSnapshotEntry(entry) {
+      if (!entry || typeof entry !== 'object') return null;
+      const time = Date.parse(entry.asOf);
+      if (!Number.isFinite(time)) return null;
+      if (entry.seconds === null || entry.seconds === undefined || entry.seconds === '') return null;
+      const seconds = Number(entry.seconds);
+      if (!Number.isFinite(seconds)) return null;
+      const shift = Number(entry.shift);
+      const confidence = Number(entry.confidence);
+      const base = Number(entry.baseSeconds);
+      const significantCount = Number(entry.significantCount);
+      const totalCount = Number(entry.totalCount);
+      const rawIndex = entry.index;
+      const index = rawIndex !== null && rawIndex !== undefined && rawIndex !== '' &&
+        Number.isFinite(Number(rawIndex))
+        ? Math.round(Number(rawIndex) * 10) / 10 : null;
+      const direction = entry.direction === -1 || entry.direction === 0 || entry.direction === 1
+        ? entry.direction : 0;
+      const status = entry.status === 'ok' || entry.status === 'insufficient_data' ||
+        entry.status === 'no_data'
+        ? entry.status : (index === null ? 'no_data' : 'ok');
+      const mvRaw = Number(entry.modelVersion);
+      const modelVersion = Number.isInteger(mvRaw) && mvRaw > 0
+        ? mvRaw : (index !== null ? MODEL_VERSION : 1);
+      return {
+        modelVersion: modelVersion,
+        asOf: new Date(time).toISOString(),
+        seconds: Math.round(seconds),
+        shift: Number.isFinite(shift) ? Math.round(shift * 10) / 10 : 0,
+        confidence: Number.isFinite(confidence) ? Math.round(confidence * 1000) / 1000 : 0,
+        baseSeconds: Number.isFinite(base) ? base : BASE_SECONDS,
+        significantCount: Number.isFinite(significantCount) ? Math.round(significantCount) : 0,
+        totalCount: Number.isFinite(totalCount) ? Math.round(totalCount) : 0,
+        index: index,
+        direction: direction,
+        status: status
+      };
+    }
+    function sanitizeHistory(value, limit = HISTORY_LIMIT) {
+      let raw = value;
+      if (typeof raw === 'string') {
+        try { raw = JSON.parse(raw); } catch (e) { return []; }
+      }
+      if (!Array.isArray(raw)) return [];
+      const max = Number.isFinite(Number(limit)) && Number(limit) >= 1
+        ? Math.floor(Number(limit)) : HISTORY_LIMIT;
+      const byAsOf = new Map();
+      raw.forEach((entry) => {
+        const norm = normalizeSnapshotEntry(entry);
+        if (norm) byAsOf.set(norm.asOf, norm);
+      });
+      const list = Array.from(byAsOf.values())
+        .sort((a, b) => Date.parse(a.asOf) - Date.parse(b.asOf));
+      return list.length > max ? list.slice(list.length - max) : list;
+    }
+    function snapshotsShareReading(a, b) {
+      if (!a || !b) return false;
+      return a.seconds === b.seconds
+        && a.shift === b.shift
+        && a.baseSeconds === b.baseSeconds
+        && a.confidence === b.confidence
+        && a.index === b.index
+        && a.direction === b.direction
+        && a.status === b.status
+        && a.modelVersion === b.modelVersion;
+    }
+    function snapshotFromClockResult(result, baseSeconds) {
+      if (!result || typeof result !== 'object') return null;
+      const assessment = assessmentFromClockResult(result);
+      return normalizeSnapshotEntry({
+        asOf: result.asOf,
+        seconds: result.seconds,
+        shift: result.shift,
+        confidence: result.confidence,
+        baseSeconds: baseSeconds === undefined ? BASE_SECONDS : baseSeconds,
+        significantCount: result.significantCount,
+        totalCount: result.totalCount,
+        index: assessment ? assessment.index : null,
+        direction: assessment ? assessment.direction : 0,
+        status: assessment ? assessment.status : 'no_data',
+        modelVersion: assessment ? assessment.modelVersion : MODEL_VERSION
+      });
+    }
+    function computeThreatTrend(history, options) {
+      const opts = options || {};
+      const windowDays = typeof opts.windowDays === 'number' &&
+        Number.isFinite(opts.windowDays) && opts.windowDays > 0 ? opts.windowDays : 7;
+      const minDelta = typeof opts.minDelta === 'number' &&
+        Number.isFinite(opts.minDelta) && opts.minDelta >= 0 ? opts.minDelta : 1;
+      const list = sanitizeHistory(history || [], HISTORY_LIMIT)
+        .filter((s) => s.modelVersion === MODEL_VERSION &&
+          typeof s.index === 'number' && Number.isFinite(s.index));
+      if (list.length === 0) {
+        return {
+          status: 'no_data', direction: 0, delta: 0,
+          fromIndex: null, toIndex: null, sampleCount: 0,
+          windowDays: windowDays, asOf: null
+        };
+      }
+      const latest = list[list.length - 1];
+      const cutoff = Date.parse(latest.asOf) - windowDays * 86400000;
+      const inWindow = list.filter((s) => Date.parse(s.asOf) >= cutoff);
+      if (inWindow.length < 2) {
+        return {
+          status: 'insufficient_history', direction: 0, delta: 0,
+          fromIndex: latest.index, toIndex: latest.index, sampleCount: 1,
+          windowDays: windowDays, asOf: latest.asOf
+        };
+      }
+      const base = inWindow[0];
+      const delta = Math.round((latest.index - base.index) * 10) / 10;
+      const direction = delta >= minDelta ? 1 : (delta <= -minDelta ? -1 : 0);
+      return {
+        status: 'ok', direction: direction, delta: delta,
+        fromIndex: base.index, toIndex: latest.index, sampleCount: inWindow.length,
+        windowDays: windowDays, asOf: latest.asOf
+      };
+    }
+    function appendHistorySnapshot(history, snapshot, limit = HISTORY_LIMIT) {
+      const max = Number.isFinite(Number(limit)) && Number(limit) >= 1
+        ? Math.floor(Number(limit)) : HISTORY_LIMIT;
+      const list = sanitizeHistory(history, max);
+      const entry = normalizeSnapshotEntry(snapshot);
+      if (!entry) return list;
+
+      const sameIndex = list.findIndex((s) => s.asOf === entry.asOf);
+      if (sameIndex >= 0) {
+        if (snapshotsShareReading(list[sameIndex], entry)) return list;
+        const replaced = list.slice();
+        replaced[sameIndex] = entry;
+        replaced.sort((a, b) => Date.parse(a.asOf) - Date.parse(b.asOf));
+        return replaced.length > max ? replaced.slice(replaced.length - max) : replaced;
+      }
+
+      const last = list[list.length - 1];
+      if (last && snapshotsShareReading(last, entry)) return list;
+      const next = list.concat([entry]);
+      next.sort((a, b) => Date.parse(a.asOf) - Date.parse(b.asOf));
+      return next.length > max ? next.slice(next.length - max) : next;
+    }
+
     if (typeof module !== 'undefined' && module.exports) {
       module.exports = {
         THREAT_CATEGORIES, BASE_SECONDS, ITEM_DELTA_CAP, ITEM_DELTA_SOFT,
@@ -972,6 +1115,8 @@
         analyzeArticle, normalizeEventTime, normalizeEvent, normalizeEvents,
         buildCrisisStates, sourceWeight, aiDelta, itemContribution,
         computeClock, assessmentFromClockResult, computeThreatAssessment,
-        defconLevelForIndex, mergeNewsItems, newsIdentityKeys
+        defconLevelForIndex, mergeNewsItems, newsIdentityKeys,
+        HISTORY_LIMIT, normalizeSnapshotEntry, sanitizeHistory, snapshotsShareReading,
+        snapshotFromClockResult, appendHistorySnapshot, computeThreatTrend
       };
     }
