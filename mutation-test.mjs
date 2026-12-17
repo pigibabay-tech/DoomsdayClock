@@ -158,7 +158,7 @@ const COPY_ITEMS = [
   'server-feeds.mjs', 'event-layer.mjs', 'benchmark.mjs', 'sw.js', 'manifest.json',
   'calibration', 'ai-proxy/netlify/functions/score.js', 'package.json',
   'netlify.toml', 'netlify/functions/score.js', 'mutation-test.mjs',
-  'RELEASE-NOTES.md'
+  'RELEASE-NOTES.md', 'crisis-registry.mjs'
 ];
 
 function copyProject(dest) {

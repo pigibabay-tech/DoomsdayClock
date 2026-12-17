@@ -1,0 +1,642 @@
+import model from './model.js';
+
+// P2: персистентный реестр кризисов. Записи хранятся как JSON и обновляются
+// событиями (а не пересчитываются каждый раз из верхушки ленты). Чистый слой
+// без сети/Blobs: сохранение подключается снаружи (shared-history/Netlify).
+
+export const CRISIS_REGISTRY_SCHEMA_VERSION = 1;
+export const CRISIS_REGISTRY_LIMIT = 200;
+export const CRISIS_STALE_DAYS = 7;
+
+function toIso(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return new Date(value).toISOString();
+  }
+  if (Object.prototype.toString.call(value) === '[object Date]') {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  }
+  const raw = String(value).trim();
+  if (!raw) return null;
+  let ms = Date.parse(raw);
+  if (!Number.isFinite(ms) && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    ms = Date.parse(raw + 'T00:00:00Z');
+  }
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+function sourceRef(update) {
+  const key = update.sourceKey || update.source || 'unknown';
+  const name = update.source || update.sourceKey || 'unknown';
+  return { key: String(key), name: String(name) };
+}
+
+function mergeSources(list, incoming) {
+  const out = [];
+  const seen = new Set();
+  (Array.isArray(list) ? list : []).concat(incoming || []).forEach((raw) => {
+    if (!raw) return;
+    let src;
+    if (typeof raw === 'string') src = { key: raw, name: raw };
+    else if (typeof raw === 'object') {
+      const key = raw.key || raw.sourceKey || raw.name;
+      const name = raw.name || raw.source || raw.key || raw.sourceKey;
+      if (!key && !name) return;
+      src = { key: String(key || name), name: String(name || key) };
+    } else return;
+    const id = src.key + '\u0000' + src.name;
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.push(src);
+  });
+  out.sort((a, b) => (a.key + '\u0000' + a.name < b.key + '\u0000' + b.name ? -1 : 1));
+  return out;
+}
+
+function uniqueStrings(values) {
+  const out = [];
+  values.forEach((v) => {
+    if (v === null || v === undefined) return;
+    const s = String(v).trim();
+    if (s && out.indexOf(s) === -1) out.push(s);
+  });
+  return out.sort();
+}
+
+function normalizeResolves(raw) {
+  const values = Array.isArray(raw) ? raw : [raw];
+  return uniqueStrings(values);
+}
+
+function normalizeUpdate(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const magNum = Number(raw.magnitude);
+  const reliabilityRaw = raw.reliability;
+  const versionNum = Number(raw.version);
+  const direction = raw.direction === -1 || raw.direction === 1 ? raw.direction : 0;
+  return {
+    at: toIso(raw.at),
+    eventId: raw.eventId !== undefined && raw.eventId !== null ? String(raw.eventId) : null,
+    eventKey: raw.eventKey !== undefined && raw.eventKey !== null ? String(raw.eventKey) : null,
+    version: Number.isInteger(versionNum) && versionNum > 0 ? versionNum : 1,
+    direction: direction,
+    magnitude: Number.isFinite(magNum) ? Math.max(0, Math.min(1, magNum)) : 0,
+    reliability: typeof reliabilityRaw === 'number' && Number.isFinite(reliabilityRaw)
+      ? Math.max(0, Math.min(1, reliabilityRaw)) : null,
+    status: raw.status === 'resolved' ? 'resolved' : 'active',
+    category: raw.category || null,
+    sourceKey: raw.sourceKey !== undefined && raw.sourceKey !== null ? String(raw.sourceKey) : null,
+    source: raw.source !== undefined && raw.source !== null ? String(raw.source) : '',
+    title: raw.title !== undefined && raw.title !== null ? String(raw.title) : '',
+    url: raw.url !== undefined && raw.url !== null ? String(raw.url) : '',
+    resolves: normalizeResolves(raw.resolves)
+  };
+}
+
+function updateKey(u) {
+  return [
+    u.at || '',
+    u.eventId || '',
+    u.eventKey || '',
+    u.version,
+    u.direction,
+    u.magnitude,
+    u.reliability === null ? '' : u.reliability,
+    u.status,
+    u.sourceKey || '',
+    u.title || '',
+    u.url || '',
+    (u.resolves || []).join(',')
+  ].join('|');
+}
+
+function compareUpdates(a, b) {
+  const aAt = a.at || '';
+  const bAt = b.at || '';
+  if (aAt !== bAt) return aAt < bAt ? -1 : 1;
+  if (a.version !== b.version) return a.version - b.version;
+  const ka = updateKey(a);
+  const kb = updateKey(b);
+  return ka < kb ? -1 : (ka > kb ? 1 : 0);
+}
+
+function sanitizeUpdates(list) {
+  const out = [];
+  const seen = new Set();
+  (Array.isArray(list) ? list : []).forEach((raw) => {
+    const u = normalizeUpdate(raw);
+    if (!u) return;
+    const key = updateKey(u);
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(u);
+  });
+  out.sort(compareUpdates);
+  return out;
+}
+
+function deriveFromUpdates(updates) {
+  if (!updates.length) {
+    return {
+      status: 'active',
+      direction: 0,
+      currentMagnitude: 0,
+      peakMagnitude: 0,
+      version: 1,
+      firstSeen: null,
+      lastSeen: null,
+      title: '',
+      category: null,
+      reliability: null
+    };
+  }
+  const maxVersion = Math.max.apply(null, updates.map((u) => u.version || 1));
+  const latest = updates.filter((u) => (u.version || 1) === maxVersion);
+  const statuses = new Set(latest.map((u) => u.status || 'active'));
+  const directions = new Set(latest.map((u) => u.direction));
+  let status;
+  let direction;
+  let currentMagnitude;
+  if (statuses.has('resolved') && statuses.has('active')) {
+    status = 'conflict';
+    direction = 0;
+    currentMagnitude = 0;
+  } else if (statuses.has('resolved')) {
+    status = 'resolved';
+    direction = 0;
+    currentMagnitude = 0;
+  } else if (directions.size > 1) {
+    status = 'conflict';
+    direction = 0;
+    currentMagnitude = 0;
+  } else {
+    status = 'active';
+    direction = latest[0].direction;
+    currentMagnitude = Math.max.apply(null, latest.map((u) => u.magnitude || 0));
+  }
+  const times = updates.map((u) => u.at).filter(Boolean).sort();
+  const magnitudeTimes = updates.map((u) => u.magnitude || 0);
+  let reliability = null;
+  updates.forEach((u) => {
+    if (u.reliability !== null && u.reliability !== undefined) reliability = u.reliability;
+  });
+  const latestWithTitle = updates.slice().reverse().find((u) => u.title);
+  const latestWithCategory = updates.slice().reverse().find((u) => u.category);
+  return {
+    status: status,
+    direction: direction,
+    currentMagnitude: currentMagnitude,
+    peakMagnitude: magnitudeTimes.length ? Math.max.apply(null, magnitudeTimes) : 0,
+    version: maxVersion,
+    firstSeen: times.length ? times[0] : null,
+    lastSeen: times.length ? times[times.length - 1] : null,
+    title: latestWithTitle ? latestWithTitle.title : '',
+    category: latestWithCategory ? latestWithCategory.category : null,
+    reliability: reliability
+  };
+}
+
+function deriveStatusAt(record, asOfMs, staleDays) {
+  if (record.status === 'resolved' || record.status === 'conflict') {
+    if (record.status === 'resolved' && record.resolvedBy && record.resolvedAt) {
+      const closureMs = Date.parse(record.resolvedAt);
+      const lastMs = record.lastSeen ? Date.parse(record.lastSeen) : null;
+      if (Number.isFinite(closureMs) && (lastMs === null || lastMs <= closureMs)) {
+        return 'resolved';
+      }
+      // Более новое событие после закрытия переоткрывает кризис.
+      if (lastMs !== null && Number.isFinite(closureMs) && lastMs > closureMs) {
+        return record._baseStatus || 'active';
+      }
+    }
+    if (record.status === 'resolved' || record.status === 'conflict') {
+      return record._baseStatus || record.status;
+    }
+  }
+  if ((record._baseStatus || record.status) === 'resolved' || (record._baseStatus || record.status) === 'conflict') {
+    return record._baseStatus || record.status;
+  }
+  if (record.lastSeen !== null && Number.isFinite(asOfMs)) {
+    const ageDays = (asOfMs - Date.parse(record.lastSeen)) / 86400000;
+    if (ageDays >= staleDays) return 'stale';
+  }
+  return (record._baseStatus || record.status) === 'stale' ? 'active' : (record._baseStatus || record.status || 'active');
+}
+
+export function normalizeCrisisRecord(raw, options) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = raw.id !== undefined && raw.id !== null ? String(raw.id).trim() : '';
+  if (!id) return null;
+  const updates = sanitizeUpdates(raw.updates);
+  const base = deriveFromUpdates(updates);
+  const rawStatus = raw.status === 'resolved' || raw.status === 'conflict' ||
+    raw.status === 'stale' ? raw.status : null;
+  const peakRaw = Number(raw.peakMagnitude);
+  const peak = Number.isFinite(peakRaw)
+    ? Math.max(0, Math.min(1, peakRaw)) : base.peakMagnitude;
+  let status = rawStatus || base.status;
+  let direction = base.direction;
+  let currentMagnitude = base.currentMagnitude;
+  let resolvedBy = raw.resolvedBy || null;
+  let resolvedAt = toIso(raw.resolvedAt);
+  if (status === 'resolved') {
+    direction = 0;
+    currentMagnitude = 0;
+  } else if (status === 'conflict') {
+    direction = 0;
+    currentMagnitude = 0;
+  } else if (status === 'stale') {
+    direction = base.direction;
+    currentMagnitude = base.currentMagnitude;
+  }
+  return {
+    schemaVersion: CRISIS_REGISTRY_SCHEMA_VERSION,
+    id: id,
+    title: raw.title ? String(raw.title) : base.title || id,
+    category: raw.category || base.category || null,
+    firstSeen: base.firstSeen || toIso(raw.firstSeen),
+    lastSeen: base.lastSeen || toIso(raw.lastSeen),
+    status: status,
+    direction: direction,
+    peakMagnitude: peak,
+    currentMagnitude: currentMagnitude,
+    reliability: base.reliability !== null ? base.reliability : (typeof raw.reliability === 'number' ? raw.reliability : null),
+    version: base.version,
+    aliases: uniqueStrings([].concat(raw.aliases || [])),
+    eventKeys: uniqueStrings([].concat(raw.eventKeys || []).concat(updates.map((u) => u.eventKey))),
+    sources: mergeSources(raw.sources, updates.map(sourceRef)),
+    updates: updates,
+    resolvedBy: status === 'resolved' ? resolvedBy : null,
+    resolvedAt: status === 'resolved' ? resolvedAt : null
+  };
+}
+
+function trimCrises(crises, limit) {
+  const max = Number.isFinite(Number(limit)) && Number(limit) >= 1
+    ? Math.floor(Number(limit)) : CRISIS_REGISTRY_LIMIT;
+  const sorted = crises.slice().sort((a, b) => {
+    const aLast = a.lastSeen || '';
+    const bLast = b.lastSeen || '';
+    if (aLast !== bLast) return aLast < bLast ? -1 : 1;
+    return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+  });
+  const kept = sorted.length > max ? sorted.slice(sorted.length - max) : sorted;
+  kept.sort((a, b) => (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)));
+  return kept;
+}
+
+export function sanitizeRegistry(value, limit = CRISIS_REGISTRY_LIMIT) {
+  let raw = value;
+  if (typeof raw === 'string') {
+    try { raw = JSON.parse(raw); } catch (e) { raw = null; }
+  }
+  if (!raw) return { schemaVersion: CRISIS_REGISTRY_SCHEMA_VERSION, updatedAt: null, crises: [] };
+  const rawList = Array.isArray(raw) ? raw : (Array.isArray(raw.crises) ? raw.crises : []);
+  const byId = new Map();
+  rawList.forEach((entry) => {
+    const rec = normalizeCrisisRecord(entry);
+    if (rec) byId.set(rec.id, rec);
+  });
+  const crises = trimCrises(Array.from(byId.values()), limit);
+  const updatedAt = raw && !Array.isArray(raw) ? toIso(raw.updatedAt) : null;
+  return {
+    schemaVersion: CRISIS_REGISTRY_SCHEMA_VERSION,
+    updatedAt: updatedAt,
+    crises: crises
+  };
+}
+
+function eventUpdate(ev) {
+  const time = model.eventTimestampMs(ev);
+  return normalizeUpdate({
+    at: time === null ? null : new Date(time).toISOString(),
+    eventId: ev.id !== undefined && ev.id !== null ? String(ev.id) : null,
+    eventKey: ev.eventKey || null,
+    version: ev.version || 1,
+    direction: ev.direction,
+    magnitude: ev.severity,
+    reliability: ev.confidence,
+    status: ev.status,
+    category: ev.category || null,
+    sourceKey: ev.sourceKey || null,
+    source: ev.source || ev.sourceKey || '',
+    title: ev.title || '',
+    url: ev.url || ev.link || '',
+    resolves: ev.resolves || []
+  });
+}
+
+function crisisIdForEvent(ev) {
+  if (ev.clusterId) return 'cluster:' + ev.clusterId;
+  if (ev.eventKey) return 'eventKey:' + ev.eventKey;
+  if (ev.id !== undefined && ev.id !== null && String(ev.id).trim()) {
+    return 'id:' + String(ev.id).trim();
+  }
+  const keys = model.newsIdentityKeys(ev);
+  if (keys.length) return keys[0];
+  return 'event:' + (ev.url || ev.title || 'unknown');
+}
+
+function eventSortKey(ev) {
+  const time = model.eventTimestampMs(ev);
+  return [
+    time === null ? '' : new Date(time).toISOString(),
+    ev.id !== undefined && ev.id !== null ? String(ev.id) : '',
+    ev.eventKey || '',
+    ev.clusterId || '',
+    ev.title || '',
+    ev.url || ''
+  ].join('\u0000');
+}
+
+function aliasesForEvent(ev) {
+  const all = model.newsIdentityKeys(ev).slice();
+  [ev.clusterId ? 'cluster:' + ev.clusterId : null,
+   ev.eventKey ? 'eventKey:' + ev.eventKey : null,
+   ev.id !== undefined && ev.id !== null ? 'id:' + String(ev.id).trim() : null,
+   ev.clusterId || null, ev.eventKey || null,
+   ev.id !== undefined && ev.id !== null ? String(ev.id).trim() : null].forEach((v) => {
+    if (v) all.push(String(v));
+  });
+  return uniqueStrings(all);
+}
+
+export function applyEventsToRegistry(registry, items, asOf, options) {
+  const opts = options || {};
+  const staleDays = typeof opts.staleDays === 'number' && Number.isFinite(opts.staleDays) &&
+    opts.staleDays > 0 ? opts.staleDays : CRISIS_STALE_DAYS;
+  const asOfIso = toIso(asOf) || new Date().toISOString();
+  const asOfMs = Date.parse(asOfIso);
+  const limit = opts.limit || CRISIS_REGISTRY_LIMIT;
+  const clean = sanitizeRegistry(registry, limit);
+  const records = new Map();
+  clean.crises.forEach((rec) => {
+    const copy = JSON.parse(JSON.stringify(rec));
+    copy._baseStatus = copy.status === 'resolved' && !copy.resolvedBy
+      ? 'active' : (copy.status === 'stale' ? 'active' : copy.status);
+    records.set(copy.id, copy);
+  });
+
+  // Карта алиасов существующих записей (id, eventKeys, aliases, raw-варианты).
+  const aliasMap = new Map();
+  const registerAlias = (alias, id) => {
+    if (!alias) return;
+    const key = String(alias);
+    if (!aliasMap.has(key)) aliasMap.set(key, id);
+  };
+  records.forEach((rec) => {
+    registerAlias(rec.id, rec.id);
+    const rawId = rec.id.replace(/^[a-zA-Z]+:/, '');
+    registerAlias(rawId, rec.id);
+    rec.aliases.forEach((a) => registerAlias(a, rec.id));
+    rec.eventKeys.forEach((k) => {
+      registerAlias('eventKey:' + k, rec.id);
+      registerAlias(k, rec.id);
+    });
+  });
+
+  const normalized = (Array.isArray(items) ? items : [])
+    .map((item) => model.normalizeEvent(item))
+    .filter(Boolean)
+    .filter((ev) => !model.eventIsFuture(ev, asOfMs))
+    .sort((a, b) => {
+      const ka = eventSortKey(a);
+      const kb = eventSortKey(b);
+      return ka < kb ? -1 : (ka > kb ? 1 : 0);
+    });
+
+  normalized.forEach((ev) => {
+    const keys = model.newsIdentityKeys(ev);
+    let targetId = null;
+    if (ev.clusterId) {
+      const clusterKey = 'cluster:' + ev.clusterId;
+      targetId = aliasMap.get(clusterKey) || clusterKey;
+    } else if (ev.eventKey) {
+      const eventKeyKey = 'eventKey:' + ev.eventKey;
+      targetId = aliasMap.get(eventKeyKey) ||
+        aliasMap.get(ev.eventKey) || eventKeyKey;
+    } else {
+      for (let i = 0; i < keys.length; i++) {
+        if (aliasMap.has(keys[i])) { targetId = aliasMap.get(keys[i]); break; }
+      }
+      if (!targetId) targetId = crisisIdForEvent(ev);
+    }
+
+    let rec = records.get(targetId);
+    if (!rec) {
+      rec = {
+        schemaVersion: CRISIS_REGISTRY_SCHEMA_VERSION,
+        id: targetId,
+        title: ev.title || targetId,
+        category: ev.category || null,
+        firstSeen: null,
+        lastSeen: null,
+        status: 'active',
+        direction: 0,
+        peakMagnitude: 0,
+        currentMagnitude: 0,
+        reliability: null,
+        version: 1,
+        aliases: [],
+        eventKeys: [],
+        sources: [],
+        updates: [],
+        resolvedBy: null,
+        resolvedAt: null,
+        _baseStatus: 'active'
+      };
+      records.set(targetId, rec);
+    }
+    const update = eventUpdate(ev);
+    const existingKeys = new Set(rec.updates.map(updateKey));
+    if (!existingKeys.has(updateKey(update))) rec.updates.push(update);
+    rec.aliases = uniqueStrings(rec.aliases.concat(aliasesForEvent(ev)));
+    if (ev.eventKey) rec.eventKeys = uniqueStrings(rec.eventKeys.concat([ev.eventKey]));
+    rec.aliases.forEach((a) => registerAlias(a, targetId));
+    if (ev.eventKey) {
+      registerAlias('eventKey:' + ev.eventKey, targetId);
+      registerAlias(ev.eventKey, targetId);
+    }
+    if (ev.clusterId) registerAlias('cluster:' + ev.clusterId, targetId);
+    keys.forEach((k) => registerAlias(k, targetId));
+  });
+
+  // Собираем резолверы (разрядка/status resolved с resolves) и закрываем цели,
+  // только если цель не новее закрывающего события.
+  const closures = new Map();
+  records.forEach((rec) => {
+    rec.updates.forEach((u) => {
+      if (!u.resolves || u.resolves.length === 0) return;
+      if (!(u.status === 'resolved' || u.direction < 0)) return;
+      const resolverMs = u.at ? Date.parse(u.at) : null;
+      u.resolves.forEach((targetAlias) => {
+        const targetId = aliasMap.get(String(targetAlias));
+        if (!targetId || targetId === rec.id) return;
+        const targetRec = records.get(targetId);
+        if (!targetRec) return;
+        const targetTimes = targetRec.updates.map((x) => x.at).filter(Boolean).sort();
+        const targetLast = targetTimes.length ? targetTimes[targetTimes.length - 1] : null;
+        const targetLastMs = targetLast ? Date.parse(targetLast) : null;
+        if (resolverMs !== null && targetLastMs !== null && resolverMs < targetLastMs) return;
+        const prev = closures.get(targetId);
+        if (!prev || (resolverMs === null ? -Infinity : resolverMs) >=
+            (prev.ms === null ? -Infinity : prev.ms)) {
+          closures.set(targetId, {
+            ms: Number.isFinite(resolverMs) ? resolverMs : null,
+            at: u.at,
+            by: u.eventId || u.eventKey || rec.id
+          });
+        }
+      });
+    });
+  });
+
+  const result = [];
+  records.forEach((rec) => {
+    const updates = sanitizeUpdates(rec.updates);
+    const base = deriveFromUpdates(updates);
+    const title = base.title || rec.title || rec.id;
+    const category = base.category || rec.category || null;
+    const peak = Math.max(rec.peakMagnitude || 0, base.peakMagnitude || 0);
+    const sources = mergeSources(rec.sources, updates.map(sourceRef));
+    const eventKeys = uniqueStrings((rec.eventKeys || []).concat(
+      updates.map((u) => u.eventKey).filter(Boolean)
+    ));
+    const aliases = uniqueStrings((rec.aliases || []).concat(
+      eventKeys.map((k) => 'eventKey:' + k)
+    ));
+    const out = {
+      schemaVersion: CRISIS_REGISTRY_SCHEMA_VERSION,
+      id: rec.id,
+      title: title,
+      category: category,
+      firstSeen: base.firstSeen || rec.firstSeen || null,
+      lastSeen: base.lastSeen || rec.lastSeen || null,
+      status: base.status,
+      direction: base.direction,
+      peakMagnitude: peak,
+      currentMagnitude: base.currentMagnitude,
+      reliability: base.reliability !== null ? base.reliability : rec.reliability,
+      version: base.version,
+      aliases: aliases,
+      eventKeys: eventKeys,
+      sources: sources,
+      updates: updates,
+      resolvedBy: null,
+      resolvedAt: null,
+      _baseStatus: base.status
+    };
+
+    // Существующее закрытие сохраняется, пока цель не получила более новое событие.
+    if (rec.resolvedBy && rec.resolvedAt) {
+      const closeMs = Date.parse(rec.resolvedAt);
+      const lastMs = out.lastSeen ? Date.parse(out.lastSeen) : null;
+      if (Number.isFinite(closeMs) && (lastMs === null || lastMs <= closeMs)) {
+        out.resolvedBy = rec.resolvedBy;
+        out.resolvedAt = rec.resolvedAt;
+      }
+    }
+    const freshClosure = closures.get(rec.id);
+    if (freshClosure) {
+      const prevMs = out.resolvedAt ? Date.parse(out.resolvedAt) : -Infinity;
+      const newMs = freshClosure.ms === null ? -Infinity : freshClosure.ms;
+      if (!out.resolvedAt || newMs >= prevMs) {
+        out.resolvedBy = freshClosure.by;
+        out.resolvedAt = freshClosure.at;
+      }
+    }
+    if (out.resolvedBy && out.resolvedAt) {
+      out.status = 'resolved';
+      out.direction = 0;
+      out.currentMagnitude = 0;
+    } else if (out._baseStatus === 'active') {
+      if (out.lastSeen) {
+        const ageDays = (asOfMs - Date.parse(out.lastSeen)) / 86400000;
+        out.status = ageDays >= staleDays ? 'stale' : 'active';
+      } else {
+        out.status = 'active';
+      }
+    } else if (out._baseStatus === 'stale') {
+      out.status = 'stale';
+    } else {
+      out.status = out._baseStatus;
+    }
+    if (out.status === 'conflict') {
+      out.direction = 0;
+      out.currentMagnitude = 0;
+    }
+    result.push(out);
+  });
+
+  const trimmed = trimCrises(result, limit).map((rec) => {
+    const copy = Object.assign({}, rec);
+    delete copy._baseStatus;
+    return normalizeCrisisRecord(copy);
+  }).filter(Boolean);
+  return {
+    schemaVersion: CRISIS_REGISTRY_SCHEMA_VERSION,
+    updatedAt: asOfIso,
+    crises: trimmed
+  };
+}
+
+export function registryCrisisStates(registry, asOf, options) {
+  const opts = options || {};
+  const staleDays = typeof opts.staleDays === 'number' && Number.isFinite(opts.staleDays) &&
+    opts.staleDays > 0 ? opts.staleDays : CRISIS_STALE_DAYS;
+  const asOfIso = toIso(asOf) || new Date().toISOString();
+  const asOfMs = Date.parse(asOfIso);
+  const clean = sanitizeRegistry(registry);
+  return clean.crises.map((rec) => {
+    const lastMs = rec.lastSeen ? Date.parse(rec.lastSeen) : null;
+    const ageDays = lastMs !== null ? Math.max(0, (asOfMs - lastMs) / 86400000) : null;
+    let status = rec.status;
+    if (status === 'active' && ageDays !== null && ageDays >= staleDays) status = 'stale';
+    const direction = status === 'conflict' ? null : (status === 'resolved' ? 0 : rec.direction);
+    const severity = status === 'conflict' ? null : (status === 'resolved' ? 0 : rec.currentMagnitude);
+    const eventIds = [];
+    rec.updates.forEach((u) => {
+      if (u.eventId !== null && u.eventId !== undefined && eventIds.indexOf(u.eventId) === -1) {
+        eventIds.push(u.eventId);
+      }
+    });
+    return {
+      id: rec.id,
+      status: status,
+      resolved: status === 'resolved',
+      stale: status === 'stale',
+      resolvedBy: rec.resolvedBy,
+      resolvedAt: rec.resolvedAt,
+      version: rec.version,
+      direction: direction,
+      severity: severity,
+      firstSeen: rec.firstSeen,
+      lastSeen: rec.lastSeen,
+      asOf: asOfIso,
+      ageDays: ageDays === null ? null : Math.round(ageDays * 1000) / 1000,
+      staleAfterDays: staleDays,
+      eventCount: rec.updates.length,
+      eventIds: eventIds,
+      sources: rec.sources,
+      eventKeys: rec.eventKeys
+    };
+  }).sort((a, b) => (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)));
+}
+
+export function registrySummary(registry) {
+  const clean = sanitizeRegistry(registry);
+  const counts = { total: clean.crises.length, active: 0, stale: 0, resolved: 0, conflict: 0 };
+  clean.crises.forEach((rec) => {
+    if (counts[rec.status] !== undefined) counts[rec.status]++;
+  });
+  return {
+    schemaVersion: clean.schemaVersion,
+    updatedAt: clean.updatedAt,
+    counts: counts,
+    crises: clean.crises.map((rec) => ({
+      id: rec.id, status: rec.status, direction: rec.direction,
+      currentMagnitude: rec.currentMagnitude, lastSeen: rec.lastSeen
+    }))
+  };
+}

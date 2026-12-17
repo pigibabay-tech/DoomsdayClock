@@ -21,6 +21,13 @@ import {
 } from './event-layer.mjs';
 import { runBenchmark } from './benchmark.mjs';
 import { MUTANTS } from './mutation-test.mjs';
+import {
+  CRISIS_REGISTRY_SCHEMA_VERSION,
+  applyEventsToRegistry,
+  sanitizeRegistry,
+  registryCrisisStates,
+  registrySummary
+} from './crisis-registry.mjs';
 
 const requireFromHere = createRequire(import.meta.url);
 
@@ -641,6 +648,136 @@ test('computeClock: дубль по id/url/clusterId/title не считаетс
   );
   assert.equal(byUrlVariants.seconds, single.seconds);
   assert.equal(byUrlVariants.significantCount, single.significantCount);
+});
+
+test('crisis-registry: запись создаётся событиями, дубли не добавляются, порядок не влияет', () => {
+  const e1 = {
+    id: 'reg-1', title: 'Испытание ядерной ракеты', summary: '', clusterId: 'reg-crisis',
+    date: '2026-12-10', availableAt: '2026-12-10T12:00:00Z', sourceKey: 'feed.label.un',
+    source: 'UN News', severity: 0.8, aiScore: 4, aiCategory: 'conflict'
+  };
+  const e2 = {
+    id: 'reg-2', title: 'Сообщение об испытании ракеты', summary: '', clusterId: 'reg-crisis',
+    date: '2026-12-10', availableAt: '2026-12-10T13:00:00Z', sourceKey: 'feed.label.bbc',
+    source: 'BBC World', severity: 0.6, aiScore: 3, aiCategory: 'conflict'
+  };
+  const e1Dup = { ...e1, sourceKey: 'feed.label.un' };
+  const asOf = '2026-12-12T12:00:00Z';
+  const a = plain(applyEventsToRegistry({ crises: [] }, [e1, e2, e1Dup], asOf));
+  const b = plain(applyEventsToRegistry({ crises: [] }, [e2, e1Dup, e1], asOf));
+  assert.deepEqual(a, b, 'порядок событий не влияет на реестр');
+  assert.equal(a.schemaVersion, CRISIS_REGISTRY_SCHEMA_VERSION);
+  assert.equal(a.updatedAt, '2026-12-12T12:00:00.000Z');
+  assert.equal(a.crises.length, 1);
+  const rec = a.crises[0];
+  assert.equal(rec.id, 'cluster:reg-crisis');
+  assert.equal(rec.status, 'active');
+  assert.equal(rec.direction, 1);
+  assert.equal(rec.updates.length, 2);
+  assert.equal(rec.sources.length, 2);
+  assert.equal(rec.firstSeen, '2026-12-10T12:00:00.000Z');
+  assert.equal(rec.lastSeen, '2026-12-10T13:00:00.000Z');
+  assert.equal(rec.peakMagnitude, 0.8);
+  assert.equal(rec.currentMagnitude, 0.8, 'в одной версии берётся максимальная тяжесть');
+
+  const repeat = plain(applyEventsToRegistry(a, [e1Dup], '2026-12-13T12:00:00Z'));
+  assert.equal(repeat.crises[0].updates.length, 2, 'повтор не добавляет update');
+});
+
+test('crisis-registry: запись сохраняется без новых событий (лента выпала), затем stale', () => {
+  const e1 = {
+    id: 'persist-1', title: 'Испытание ядерной ракеты', summary: '', clusterId: 'persist-crisis',
+    date: '2026-12-10', availableAt: '2026-12-10T12:00:00Z', sourceKey: 'feed.label.un',
+    severity: 0.7, aiScore: 4, aiCategory: 'conflict'
+  };
+  const first = applyEventsToRegistry({ crises: [] }, [e1], '2026-12-11T12:00:00Z');
+  const noNews = applyEventsToRegistry(first, [], '2026-12-12T12:00:00Z');
+  assert.equal(noNews.crises.length, 1, 'кризис не исчезает, если выпал из ленты');
+  assert.equal(noNews.crises[0].status, 'active');
+  assert.deepEqual(plain(noNews.crises[0].updates), plain(first.crises[0].updates));
+
+  const later = applyEventsToRegistry(first, [], '2026-12-19T12:00:00Z');
+  assert.equal(later.crises[0].status, 'stale', 'тишина 9 дней → stale, не resolved');
+  const states = model.buildCrisisStates([], '2026-12-19T12:00:00Z');
+  assert.equal(states.length, 0, 'старая функция без реестра не видит выпавший кризис');
+  const persisted = registryCrisisStates(first, '2026-12-19T12:00:00Z');
+  assert.equal(persisted[0].status, 'stale');
+  assert.equal(persisted[0].direction, 1);
+  assert.equal(persisted[0].severity, 0.7);
+});
+
+test('crisis-registry: resolves закрывает цель, новая эскалация переоткрывает, старая разрядка не закрывает', () => {
+  const target = {
+    id: 'reg-target', title: 'Испытание ядерной ракеты', summary: '', clusterId: 'reg-target-crisis',
+    date: '2026-12-10', availableAt: '2026-12-10T12:00:00Z', sourceKey: 'feed.label.un',
+    severity: 0.8, aiScore: 4, aiCategory: 'conflict'
+  };
+  const resolver = {
+    id: 'reg-deesc', title: 'Подписание мирного соглашения', summary: '', clusterId: 'reg-deesc-crisis',
+    date: '2026-12-11', availableAt: '2026-12-11T12:00:00Z', sourceKey: 'feed.label.un',
+    severity: 0.7, aiScore: -4, aiCategory: 'conflict', resolves: 'reg-target-crisis'
+  };
+  const closed = plain(applyEventsToRegistry({ crises: [] }, [target, resolver], '2026-12-12T12:00:00Z'));
+  const targetRec = closed.crises.find((c) => c.id === 'cluster:reg-target-crisis');
+  const resolverRec = closed.crises.find((c) => c.id === 'cluster:reg-deesc-crisis');
+  assert.equal(targetRec.status, 'resolved');
+  assert.equal(targetRec.direction, 0);
+  assert.equal(targetRec.currentMagnitude, 0);
+  assert.equal(targetRec.resolvedBy, 'reg-deesc');
+  assert.equal(targetRec.resolvedAt, '2026-12-11T12:00:00.000Z');
+  assert.equal(resolverRec.status, 'active');
+  assert.equal(resolverRec.direction, -1);
+  const summary = registrySummary(closed);
+  assert.deepEqual(plain(summary.counts), { total: 2, active: 1, stale: 0, resolved: 1, conflict: 0 });
+
+  const reopen = {
+    id: 'reg-target-2', title: 'Снова испытание ядерной ракеты', summary: '', clusterId: 'reg-target-crisis',
+    date: '2026-12-13', availableAt: '2026-12-13T12:00:00Z', sourceKey: 'feed.label.bbc',
+    severity: 0.9, aiScore: 4, aiCategory: 'conflict'
+  };
+  const reopened = plain(applyEventsToRegistry(closed, [reopen], '2026-12-14T12:00:00Z'));
+  const targetAfter = reopened.crises.find((c) => c.id === 'cluster:reg-target-crisis');
+  assert.equal(targetAfter.status, 'active');
+  assert.equal(targetAfter.resolvedBy, null);
+  assert.equal(targetAfter.resolvedAt, null);
+
+  const newerTarget = { ...target, id: 'reg-target-new', date: '2026-12-12', availableAt: '2026-12-12T12:00:00Z' };
+  const oldResolver = { ...resolver, id: 'reg-old-deesc', date: '2026-12-11', availableAt: '2026-12-11T12:00:00Z' };
+  const notClosed = plain(applyEventsToRegistry({ crises: [] }, [oldResolver, newerTarget], '2026-12-13T12:00:00Z'));
+  assert.equal(notClosed.crises.find((c) => c.id === 'cluster:reg-target-crisis').status, 'active');
+});
+
+test('crisis-registry: будущие события, clusterId-изоляция, конфликт версий и sanitize', () => {
+  const future = applyEventsToRegistry({ crises: [] }, [{
+    id: 'reg-future', title: 'Испытание ядерной ракеты', summary: '', clusterId: 'reg-f',
+    date: '2026-12-20', availableAt: '2026-12-20T12:00:00Z', aiScore: 4, aiCategory: 'conflict'
+  }], '2026-12-10T12:00:00Z');
+  assert.equal(future.crises.length, 0, 'будущее не попадает в реестр');
+
+  const isolated = applyEventsToRegistry({ crises: [] }, [
+    { id: 'iso-a', clusterId: 'iso-cluster-a', title: 'Одинаковый длинный заголовок события', date: '2026-12-10', availableAt: '2026-12-10T12:00:00Z', aiScore: 3, aiCategory: 'conflict' },
+    { id: 'iso-b', clusterId: 'iso-cluster-b', title: 'Одинаковый длинный заголовок события', date: '2026-12-10', availableAt: '2026-12-10T12:00:00Z', aiScore: 3, aiCategory: 'conflict' }
+  ], '2026-12-11T12:00:00Z');
+  assert.equal(isolated.crises.length, 2, 'разные clusterId не склеиваются по заголовку');
+
+  const conflict = applyEventsToRegistry({ crises: [] }, [
+    { id: 'conf-up', clusterId: 'conf-1', title: 'Испытание ядерной ракеты', date: '2026-12-10', availableAt: '2026-12-10T12:00:00Z', version: 2, direction: 1, severity: 0.6, status: 'active', aiScore: 4, aiCategory: 'conflict' },
+    { id: 'conf-res', clusterId: 'conf-1', title: 'Испытание ядерной ракеты', date: '2026-12-10', availableAt: '2026-12-10T13:00:00Z', version: 2, direction: 0, severity: 0, status: 'resolved' }
+  ], '2026-12-11T12:00:00Z');
+  assert.equal(conflict.crises[0].status, 'conflict');
+  const confState = registryCrisisStates(conflict, '2026-12-11T12:00:00Z')[0];
+  assert.equal(confState.direction, null);
+  assert.equal(confState.severity, null);
+
+  assert.deepEqual(plain(sanitizeRegistry('{oops')), { schemaVersion: 1, updatedAt: null, crises: [] });
+  const clean = sanitizeRegistry({
+    schemaVersion: 1,
+    updatedAt: '2026-12-11T12:00:00Z',
+    crises: [conflict.crises[0], conflict.crises[0], { id: '' }, null]
+  }, 10);
+  assert.equal(clean.crises.length, 1);
+  const limited = sanitizeRegistry([conflict.crises[0], isolated.crises[0], isolated.crises[1]], 2);
+  assert.equal(limited.crises.length, 2);
 });
 
 test('время события: будущие availableAt/date/occurredAt исключаются из часов и кризисов', () => {
