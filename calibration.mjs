@@ -1,12 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadModel, ROOT } from './model-harness.mjs';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 // Калибровочный прогон v0: синтетический набор направлений + грубая
 // историческая разметка (только ориентир, не тексты новостей и не Bulletin).
+// Использует чистый model.js через require — без DOM и inline-скрипта.
 // Запуск: node calibration.mjs [--json]
 
-const model = loadModel();
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+const requireFromHere = createRequire(import.meta.url);
+const model = requireFromHere(path.join(ROOT, 'model.js'));
 const fixtures = [
   { file: 'cases.json', label: 'synthetic' },
   { file: 'historical.json', label: 'historical' }
@@ -69,7 +73,7 @@ function runFixture(entry) {
 const results = fixtures.map(runFixture);
 
 if (process.argv.includes('--json')) {
-  console.log(JSON.stringify({ version: 1, modelVersion: model.constants.MODEL_VERSION, results }, null, 2));
+  console.log(JSON.stringify({ version: 1, modelVersion: model.MODEL_VERSION, results }, null, 2));
 } else {
   for (const res of results) {
     console.log(`Калибровка v0 [${res.label}] (${res.kind}), asOf=${res.asOf}`);

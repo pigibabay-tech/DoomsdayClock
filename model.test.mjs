@@ -1273,6 +1273,11 @@ test('model.js: чистый модуль, грузится первым, кэш
   assert.equal(result.status, 'ok');
   assert.ok(result.index > 50);
   assert.equal(result.modelVersion, mod.MODEL_VERSION);
+  assert.equal(typeof mod.snapshotFromClockResult, 'function');
+  assert.equal(typeof mod.computeThreatTrend, 'function');
+  const snap = mod.snapshotFromClockResult(mod.computeClock([], 85, '2026-12-20T12:00:00.000Z'), 85);
+  assert.equal(snap.status, 'no_data');
+  assert.equal(mod.computeThreatTrend([snap]).status, 'no_data');
 });
 
 test('i18n: ключи истории есть во всех языках и наборы ключей совпадают', () => {
