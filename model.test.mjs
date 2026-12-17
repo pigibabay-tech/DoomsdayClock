@@ -75,6 +75,8 @@ function loadModel() {
     newsDateLabel: sandbox.newsDateLabel,
     newsAgeDays: sandbox.newsAgeDays,
     defconLevelForSeconds: sandbox.defconLevelForSeconds,
+    computeThreatAssessment: sandbox.computeThreatAssessment,
+    assessmentFromClockResult: sandbox.assessmentFromClockResult,
     constants: evaluate(`({
       BASE_SECONDS, ITEM_DELTA_CAP, ITEM_DELTA_SOFT, NEWS_HALF_LIFE_DAYS,
       CLOCK_SOFTNESS, RANGE_TOWARD, RANGE_AWAY, CONFIDENCE_ITEMS,
@@ -158,15 +160,13 @@ function expectedScenarioSeconds(type, asOf) {
   });
 
   const significant = analyzed.filter((a) => Math.abs(a.delta) >= C.SIGNIFICANT_DELTA);
-  const datedAges = significant.filter((a) => a.ageDays !== null).map((a) => a.ageDays);
-  const newestAge = datedAges.length ? Math.min(...datedAges) : 0;
 
   let weightedSum = 0;
   let significantWeight = 0;
   significant.forEach((a) => {
     const weight = a.ageDays === null
       ? 1
-      : Math.pow(0.5, (a.ageDays - newestAge) / C.NEWS_HALF_LIFE_DAYS);
+      : Math.pow(0.5, a.ageDays / C.NEWS_HALF_LIFE_DAYS);
     weightedSum += a.delta * weight;
     significantWeight += weight;
   });
@@ -196,12 +196,18 @@ test('analyzeArticle: детерминирован и не выходит за �
   assert.ok(a.itemDeltaSec > 0, 'эскалация должна быть положительной');
   assert.ok(Math.abs(a.itemDeltaSec) <= C.ITEM_DELTA_CAP + 1e-9);
   assert.ok(Number.isFinite(a.itemDeltaSec));
-  assert.equal(Math.round(a.itemDeltaSec * 10), a.itemDeltaSec * 10);
 });
 
-test('analyzeArticle: направление учитывает маркеры и отрицание', () => {
+test('analyzeArticle: вклад не округляется заранее (одно округление в computeClock)', () => {
+  const raw = model.analyzeArticle('Испытание ядерной ракеты', '');
+  assert.ok(Number.isFinite(raw.itemDeltaSec));
+  assert.notEqual(raw.itemDeltaSec, Math.round(raw.itemDeltaSec * 10) / 10);
+});
+
+test('analyzeArticle: направление учитывает маркеры и отрицание, сырьё симметрично', () => {
   const stop = model.analyzeArticle('Отвод войск с фронта', '');
   assert.ok(stop.itemDeltaSec < 0, 'отвод войск — разрядка');
+  assert.equal(stop.netScore, -1.5, 'разрядка в словаре без скрытого ×1.5');
 
   const broken = model.analyzeArticle('Разрыв перемирия', '');
   assert.ok(broken.itemDeltaSec > 0, 'разрыв перемирия — эскалация');
@@ -213,21 +219,49 @@ test('analyzeArticle: направление учитывает маркеры �
   assert.ok(stopped.itemDeltaSec < 0, 'остановка войны — разрядка');
 });
 
-test('defconLevelForSeconds: все уровни достижимы в рабочем диапазоне 59…136', () => {
+test('defconLevelForSeconds: все уровни достижимы в рабочем диапазоне 59…111', () => {
   assert.equal(model.defconLevelForSeconds(59), 1);
   assert.equal(model.defconLevelForSeconds(65), 1);
   assert.equal(model.defconLevelForSeconds(66), 2);
   assert.equal(model.defconLevelForSeconds(75), 2);
   assert.equal(model.defconLevelForSeconds(76), 3);
   assert.equal(model.defconLevelForSeconds(85), 3);
-  assert.equal(model.defconLevelForSeconds(95), 3);
-  assert.equal(model.defconLevelForSeconds(96), 4);
-  assert.equal(model.defconLevelForSeconds(115), 4);
-  assert.equal(model.defconLevelForSeconds(116), 5);
-  assert.equal(model.defconLevelForSeconds(136), 5);
+  assert.equal(model.defconLevelForSeconds(90), 3);
+  assert.equal(model.defconLevelForSeconds(91), 4);
+  assert.equal(model.defconLevelForSeconds(100), 4);
+  assert.equal(model.defconLevelForSeconds(101), 5);
+  assert.equal(model.defconLevelForSeconds(111), 5);
   const levels = new Set();
-  for (let s = 59; s <= 136; s++) levels.add(model.defconLevelForSeconds(s));
+  for (let s = 59; s <= 111; s++) levels.add(model.defconLevelForSeconds(s));
   assert.deepEqual(Array.from(levels).sort(), [1, 2, 3, 4, 5]);
+});
+
+test('computeThreatAssessment: независимый индекс, статусы no_data/insufficient_data', () => {
+  const empty = model.computeThreatAssessment([], AS_OF);
+  assert.equal(empty.status, 'no_data');
+  assert.equal(empty.index, null);
+  assert.equal(empty.direction, 0);
+
+  const neutral = model.computeThreatAssessment([
+    { id: 'n', title: 'В музее открылась выставка живописи', date: '2026-12-19' }
+  ], AS_OF);
+  assert.equal(neutral.status, 'insufficient_data');
+  assert.equal(neutral.index, null);
+
+  const esc = model.computeThreatAssessment([escalationItem()], AS_OF);
+  assert.equal(esc.status, 'ok');
+  assert.ok(esc.index > 50 && esc.index <= 100);
+  assert.equal(esc.direction, 1);
+  assert.ok(esc.confidence > 0);
+
+  const de = model.computeThreatAssessment([
+    { id: 'd', title: 'Подписано перемирие и договор о разоружении', date: '2026-12-19', sourceKey: 'feed.label.un' }
+  ], AS_OF);
+  assert.equal(de.status, 'ok');
+  assert.ok(de.index < 50 && de.index >= 0);
+  assert.equal(de.direction, -1);
+
+  assert.equal(C.RANGE_TOWARD, C.RANGE_AWAY, 'базовая политика симметрична');
 });
 
 test('computeClock: будущая дата не даёт возраст 0 и не влияет на расчёт', () => {
@@ -381,16 +415,16 @@ test('computeClock: чистая и детерминированная функ�
   assert.equal(first.asOf, AS_OF);
 });
 
-test('computeClock: расчёт привязан к явному asOf, а не к системным часам', () => {
+test('computeClock: расчёт привязан к явному asOf, старые новости затухают', () => {
   const item = escalationItem({ date: '2026-12-01' });
   const a = model.computeClock([item], 85, '2026-12-02T00:00:00.000Z');
   const b = model.computeClock([item], 85, '2026-12-20T00:00:00.000Z');
   assert.equal(a.asOf, '2026-12-02T00:00:00.000Z');
   assert.equal(b.asOf, '2026-12-20T00:00:00.000Z');
-  // Возраст меняется, но веса относительны самой свежей значимой новости,
-  // поэтому для одной новости вес = 1 в обоих случаях; проверяем, что параметр
-  // реально доходит до результата и не подменяется Date.now().
-  assert.equal(a.seconds, b.seconds);
+  // Полураспад абсолютный: без новых поступлений старые новости слабеют,
+  // и оценка приближается к базису (а не остаётся вечно на весе 1).
+  assert.ok(a.seconds < b.seconds, 'свежая новость должна влиять сильнее старой');
+  assert.ok(b.seconds <= 85);
   assert.notEqual(a.asOf, b.asOf);
 });
 
@@ -1209,7 +1243,9 @@ test('честность UI: дисклеймер, скрытые сценари
   const zh = plain(dicts.zh);
   for (const key of [
     'clock.disclaimer', 'clock.qualityHint', 'clock.updatedHint',
-    'method.confidence', 'method.updated'
+    'method.confidence', 'method.updated',
+    'assessment.label', 'assessment.trendUp', 'assessment.trendDown',
+    'assessment.trendFlat', 'assessment.noData', 'assessment.insufficient'
   ]) {
     assert.ok(ru.includes(key), `RU: нет ключа ${key}`);
     assert.ok(en.includes(key), `EN: нет ключа ${key}`);

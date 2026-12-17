@@ -253,7 +253,16 @@
       font-size: 0.78rem;
       color: var(--accent-yellow);
       text-align: center;
-      margin: -8px 0 12px;
+      margin: -8px 0 8px;
+      line-height: 1.35;
+    }
+
+    .clock-assessment {
+      font-family: var(--font-mono);
+      font-size: 0.82rem;
+      color: var(--accent-cyan);
+      text-align: center;
+      margin: 0 0 10px;
       line-height: 1.35;
     }
 
@@ -868,6 +877,7 @@
         <div class="clock-disclaimer" data-i18n="clock.disclaimer">
           Динамическая оценка по новостям — не официальные Часы Судного дня.
         </div>
+        <div class="clock-assessment" id="threatAssessment"></div>
 
         <div class="clock-display-wrap">
           <div class="clock-canvas-container">
@@ -1218,8 +1228,10 @@
     const ITEM_DELTA_SOFT = 4;       // «мягкость» сжатия: больше — плавнее отклик
     const NEWS_HALF_LIFE_DAYS = 14;  // полураспад свежести (важен для смеси старых и свежих)
     const CLOCK_SOFTNESS = 6;        // чувствительность общих часов: больше — спокойнее
+    // Базовая политика симметрична: движение к полуночи и от неё равноправно.
+    // Асимметрия — кандидат для калибровки, а не скрытый множитель.
     const RANGE_TOWARD = 60;         // максимум сдвига К полуночи, секунды
-    const RANGE_AWAY = 120;          // максимум сдвига ОТ полуночи, секунды
+    const RANGE_AWAY = 60;           // максимум сдвига ОТ полуночи, секунды
     const CONFIDENCE_ITEMS = 4;      // сколько значимых новостей дают «уверенность» 50%
     const SIGNIFICANT_DELTA = 0.2;   // порог значимости вклада новости, секунды
     const TITLE_DEDUP_MIN_LENGTH = 20; // короткие заголовки не склеиваем по названию
@@ -1228,10 +1240,10 @@
     const EVENT_SCHEMA_VERSION = 1;
     const EVENT_PRECISIONS = ['exact', 'date', 'unknown'];
 
-    // Пороги DEFCON под реальный достижимый диапазон (~59…136 секунд):
-    // 1 ≤65, 2 ≤75, 3 ≤95, 4 ≤115, 5 >115. Все пять уровней достижимы,
-    // базис 85 и типичные 79–90 остаются в DEFCON 3.
-    const DEFCON_THRESHOLDS = [65, 75, 95, 115];
+    // Пороги DEFCON под реальный достижимый диапазон симметричной модели
+    // (~59…111 секунд): 1 ≤65, 2 ≤75, 3 ≤90, 4 ≤100, 5 >100.
+    // Все пять уровней достижимы, базис 85 остаётся в DEFCON 3.
+    const DEFCON_THRESHOLDS = [65, 75, 90, 100];
 
     /* ===== Маркеры направления =====
      * Словарь ключевых слов сам по себе не знает НАПРАВЛЕНИЯ: «прекращение
@@ -1520,8 +1532,15 @@
         'clock.title': `ТАКТИЧЕСКИЙ ЦИФЕРБЛАТ`,
         'clock.active': `● АКТИВНО`,
         'clock.updated': `Обновлено: только что`,
-        'clock.basis': `Официальный базис Bulletin: {base} сек. | Расчетный сдвиг: {shift} сек.`,
+        'clock.basis': `Справочно Bulletin: {base} сек. | Сдвиг относительно него: {shift} сек.`,
         'clock.disclaimer': `Динамическая оценка по новостям — не официальные Часы Судного дня.`,
+        'assessment.label': `Индекс угрозы: {index} / 100 · {trend}`,
+        'assessment.trendUp': `растёт`,
+        'assessment.trendDown': `снижается`,
+        'assessment.trendFlat': `без выраженного направления`,
+        'assessment.noData': `Нет данных для оценки угрозы`,
+        'assessment.insufficient': `Недостаточно значимых данных для оценки угрозы — это не «спокойно»`,
+        'assessment.hint': `Собственный индекс модели по текущим новостям: 50 — нейтральный центр, выше — эскалация, ниже — разрядка. Это не вероятность и не официальные Часы.`,
         'clock.quality': `В расчёте {sig} значимых из {total} новостей · уверенность оценки: {conf}%`,
         'clock.qualityHint': `Уверенность показывает достаточность данных: при малом числе значимых новостей оценка ближе к официальному базису. Это не вероятность.`,
         'clock.updatedAt': `Обновлено: {time}`,
@@ -1622,14 +1641,14 @@
         'method.principle': `<strong>Главный принцип: каждая новость либо двигает стрелку к полуночи, либо от неё.</strong>`,
         'method.liEscalation': `<strong>Угроза (эскалация) — «+»:</strong> война, испытания ракет, кибератаки, таяние ледников, вспышки болезней. Такая новость <em>приближает</em> полночь.`,
         'method.liDeescalation': `<strong>Разрядка — «−»:</strong> перемирие, договор о разоружении, инспекции МАГАТЭ, снижение выбросов. Такая новость <em>отодвигает</em> стрелку назад.`,
-        'method.liWeight': `<strong>Разрядка весит в 1.5 раза больше</strong> угрозы: «хорошую» новость отыграть сложнее, чем «плохую» — как в реальности.`,
+        'method.liWeight': `<strong>Эскалация и разрядка в словаре весят одинаково.</strong> Скрытого усиления разрядки больше нет; асимметрия модели — отдельный параметр для калибровки.`,
         'method.howTitle': `<strong>Запасной вариант — словарь.</strong> Если ИИ выключен или недоступен, новость оценивается по ключевым словам по 5 векторам угроз:`,
-        'method.liScore': `по каждому вектору: <em>число слов угрозы − 1.5 × число слов разрядки</em>;`,
+        'method.liScore': `по каждому вектору: <em>число слов угрозы − число слов разрядки</em>;`,
         'method.liDirection': `направление события: маркеры <em>остановки</em> (окончание, завершение, отвод, вывод, прекращение, снятие, запрет) превращают слова угрозы в разрядку — «отвод войск», «прекращение испытаний»; а маркеры <em>нарушения</em> (разрыв, срыв, нарушение, выход, возобновление) рядом со словом-договором (перемирие, переговоры, соглашение) — наоборот, в угрозу. Отрицание перед маркером («война <strong>не</strong> прекращается») его отменяет;`,
         'method.liWeights': `умножаем на вес вектора (ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5);`,
         'method.liCap': `складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±2.2 секунды</strong>. Отдельно учитывается вес источника: ООН 1.25, BBC 1.12, Reddit 0.68.`,
-        'method.totals': `<strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад <strong>только значимых новостей</strong> (свежие влияют сильнее, старые затухают за ~14 дней). Нейтральные новости картину не разбавляют, а когда значимых новостей мало, оценка подтягивается к официальному базису — поэтому одна новость не может сдвинуть стрелку на десятки секунд. Результат ограничен: к полуночи — до 60 секунд, обратно — до 120; он отнимается от официального базиса.`,
-        'method.basis': `<strong>Официальный базис — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года).`,
+        'method.totals': `<strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад <strong>только значимых новостей</strong> (свежие влияют сильнее, старые затухают за ~14 дней). Нейтральные новости картину не разбавляют, а когда значимых новостей мало, оценка подтягивается к нейтральному центру — поэтому одна новость не может сдвинуть стрелку на десятки секунд. Основной показатель — собственный индекс угрозы; условная шкала секунд симметрично ограничена 60 секундами в обе стороны от справочной отметки Bulletin.`,
+        'method.basis': `<strong>Справочная отметка Bulletin — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года). Она используется только для условной шкалы секунд, а не для индекса угрозы.`,
         'method.confidence': `<strong>«Уверенность»</strong> — мера достаточности данных, а не вероятность катастрофы: чем меньше значимых новостей, тем ближе оценка к официальному базису.`,
         'method.updated': `<strong>«Обновлено»</strong> — время последнего пересчёта показаний по текущему списку новостей; оно не означает, что новости только что вышли.`,
         'method.ai': `<strong>🤖 По умолчанию новости оценивает ИИ.</strong> Так честнее: языковая модель понимает смысл, а словарь ключевых слов — нет.`,
@@ -1684,8 +1703,15 @@
         'clock.title': `TACTICAL DIAL`,
         'clock.active': `● ACTIVE`,
         'clock.updated': `Updated: just now`,
-        'clock.basis': `Bulletin baseline: {base} s | News-driven shift: {shift} s`,
+        'clock.basis': `For reference — Bulletin: {base} s | Shift relative to it: {shift} s`,
         'clock.disclaimer': `Dynamic estimate from news — not the official Doomsday Clock.`,
+        'assessment.label': `Threat index: {index} / 100 · {trend}`,
+        'assessment.trendUp': `rising`,
+        'assessment.trendDown': `falling`,
+        'assessment.trendFlat': `no clear direction`,
+        'assessment.noData': `No data to estimate threat`,
+        'assessment.insufficient': `Not enough significant data to estimate threat — this is not "calm"`,
+        'assessment.hint': `The model's own index from current news: 50 is neutral, above is escalation, below is de-escalation. Not a probability and not the official Clock.`,
         'clock.quality': `{sig} significant items of {total} in the calculation · estimate confidence: {conf}%`,
         'clock.qualityHint': `Confidence shows how much data there is: with few significant items the estimate stays closer to the official baseline. It is not a probability.`,
         'clock.updatedAt': `Updated: {time}`,
@@ -1786,14 +1812,14 @@
         'method.principle': `<strong>Core idea: every news item either moves the hand toward midnight or away from it.</strong>`,
         'method.liEscalation': `<strong>Threat (escalation) — “+”:</strong> war, missile tests, cyberattacks, melting glaciers, disease outbreaks. Such news <em>moves</em> midnight closer.`,
         'method.liDeescalation': `<strong>De-escalation — “−”:</strong> a ceasefire, an arms-control treaty, IAEA inspections, lower emissions. Such news <em>pushes the hand back</em>.`,
-        'method.liWeight': `<strong>De-escalation weighs 1.5× more</strong> than escalation: good news is harder to earn than bad news — just like in reality.`,
+        'method.liWeight': `<strong>Escalation and de-escalation weigh equally in the dictionary.</strong> There is no hidden de-escalation boost; asymmetry is a separate calibration parameter.`,
         'method.howTitle': `<strong>Fallback — the dictionary.</strong> If AI is off or unavailable, a story is scored by keywords across 5 threat vectors:`,
-        'method.liScore': `per vector: <em>number of threat words − 1.5 × number of de-escalation words</em>;`,
+        'method.liScore': `per vector: <em>number of threat words − number of de-escalation words</em>;`,
         'method.liDirection': `direction of the event: <em>stop</em> markers (end, halt, withdrawal, pullout, cessation, lifting, ban) turn threat words into de-escalation — "troops withdrawn", "tests halted"; while <em>break</em> markers (breakdown, collapse, violation, exit, resumption) next to a treaty word (ceasefire, talks, agreement) turn it into escalation. A negation before a marker ("the war does <strong>not</strong> stop") cancels it;`,
         'method.liWeights': `multiplied by the vector weight (nuclear 2.5, climate 2.0, technology 2.0, biology 1.5, conflicts 1.5);`,
         'method.liCap': `summed across vectors and compressed — one story contributes <strong>no more than ±2.2 seconds</strong>. The source weight is applied separately: UN 1.25, BBC 1.12, Reddit 0.68.`,
-        'method.totals': `<strong>Then the overall clock is computed:</strong> the weighted average is taken over <strong>significant items only</strong> (fresh news counts more, older news fades over ~14 days). Neutral items do not dilute the picture, and when there are few significant items the estimate is pulled toward the official baseline — so a single headline cannot move the hand by tens of seconds. The result is capped: up to 60 seconds toward midnight and 120 seconds away; it is subtracted from the official baseline.`,
-        'method.basis': `<strong>The official baseline is 85 seconds to midnight</strong> (set by the Bulletin on 27 January 2026).`,
+        'method.totals': `<strong>Then the overall clock is computed:</strong> the weighted average is taken over <strong>significant items only</strong> (fresh news counts more, older news fades over ~14 days). Neutral items do not dilute the picture, and when there are few significant items the estimate is pulled toward the neutral centre — so a single headline cannot move the hand by tens of seconds. The main metric is the model's own threat index; the conditional seconds scale is symmetrically capped at 60 seconds each way from the Bulletin reference mark.`,
+        'method.basis': `<strong>The Bulletin reference mark is 85 seconds to midnight</strong> (set by the Bulletin on 27 January 2026). It is used only for the conditional seconds scale, not for the threat index.`,
         'method.confidence': `<strong>“Confidence”</strong> is a measure of how much data there is, not a probability of catastrophe: with fewer significant items, the estimate stays closer to the official baseline.`,
         'method.updated': `<strong>“Updated”</strong> is the time of the latest recalculation from the current news list; it does not mean the news was just published.`,
         'method.ai': `<strong>🤖 By default, AI scores the news.</strong> That is more honest: a language model understands meaning, a keyword dictionary does not.`,
@@ -1848,8 +1874,15 @@
         'clock.title': `战术表盘`,
         'clock.active': `● 运行中`,
         'clock.updated': `刚刚更新`,
-        'clock.basis': `Bulletin 基准：{base} 秒 ｜ 新闻影响偏移：{shift} 秒`,
+        'clock.basis': `参考 Bulletin：{base} 秒 ｜ 相对偏移：{shift} 秒`,
         'clock.disclaimer': `基于新闻的动态估计——并非官方末日时钟。`,
+        'assessment.label': `威胁指数：{index} / 100 · {trend}`,
+        'assessment.trendUp': `上升`,
+        'assessment.trendDown': `下降`,
+        'assessment.trendFlat': `无明显方向`,
+        'assessment.noData': `没有用于评估威胁的数据`,
+        'assessment.insufficient': `重要数据不足，无法评估威胁——这不等于“平静”`,
+        'assessment.hint': `模型根据当前新闻计算的独立指数：50 为中性，越高越升级，越低越缓和。这不是概率，也不是官方时钟。`,
         'clock.quality': `参与计算的重要新闻：{total} 条中 {sig} 条 · 估计置信度：{conf}%`,
         'clock.qualityHint': `置信度表示数据的充分程度：重要新闻越少，估计越接近官方基准。这不是概率。`,
         'clock.updatedAt': `更新于 {time}`,
@@ -1950,14 +1983,14 @@
         'method.principle': `<strong>核心原则：每条新闻要么把指针推向午夜，要么把它推离午夜。</strong>`,
         'method.liEscalation': `<strong>威胁（升级）——“+”：</strong>战争、导弹试验、网络攻击、冰川融化、疾病暴发。此类新闻会<em>拉近</em>午夜。`,
         'method.liDeescalation': `<strong>缓和——“−”：</strong>停火、裁军条约、国际原子能机构核查、减排。此类新闻会<em>把指针推回去</em>。`,
-        'method.liWeight': `<strong>缓和的权重是威胁的 1.5 倍</strong>：好消息比坏消息更难挽回——这与现实一致。`,
+        'method.liWeight': `<strong>词典中升级与缓和的权重相同。</strong>不再有隐藏的缓和增益；不对称性作为单独参数留给校准。`,
         'method.howTitle': `<strong>备用方案——词典。</strong>如果 AI 关闭或不可用，则按五大威胁领域的关键词为新闻评分：`,
-        'method.liScore': `每个领域：<em>威胁词数量 − 1.5 × 缓和词数量</em>；`,
+        'method.liScore': `每个领域：<em>威胁词数量 − 缓和词数量</em>；`,
         'method.liDirection': `事件方向：<em>停止</em>标记（结束、终止、撤离、撤军、取消、禁令）会把威胁词变为缓和——"撤军"、"停止试验"；而<em>破坏</em>标记（撕毁、崩溃、违反、退出、恢复）与协议词（停火、谈判、协议）相邻时则相反，变为升级。标记前的否定词（"战争<strong>没有</strong>停止"）会将其取消；`,
         'method.liWeights': `乘以领域权重（核 2.5、气候 2.0、技术 2.0、生物 1.5、冲突 1.5）；`,
         'method.liCap': `在所有领域求和并压缩——单条新闻的影响<strong>不超过 ±2.2 秒</strong>。来源权重单独计算：联合国 1.25、BBC 1.12、Reddit 0.68。`,
-        'method.totals': `<strong>然后计算整体时钟：</strong>只对<strong>重要新闻</strong>取加权平均（新闻越新影响越大，旧新闻约 14 天内衰减）。中性新闻不会稀释整体画面；当重要新闻很少时，估计值会向官方基准靠拢——因此单条新闻无法让指针移动数十秒。结果再经压缩以避免跳变，并设有上限：向午夜最多 60 秒，远离午夜最多 120 秒；最后从官方基准中减去。`,
-        'method.basis': `<strong>官方基准为距午夜 85 秒</strong>（《原子科学家公报》于 2026 年 1 月 27 日设定）。`,
+        'method.totals': `<strong>然后计算整体时钟：</strong>只对<strong>重要新闻</strong>取加权平均（新闻越新影响越大，旧新闻约 14 天内衰减）。中性新闻不会稀释整体画面；当重要新闻很少时，估计值会向中性中心靠拢——因此单条新闻无法让指针移动数十秒。主要指标是模型自己的威胁指数；条件性的秒数刻度在 Bulletin 参考点两侧对称限制为最多 60 秒。`,
+        'method.basis': `<strong>Bulletin 参考点为距午夜 85 秒</strong>（《原子科学家公报》于 2026 年 1 月 27 日设定）。它只用于条件性的秒数刻度，不用于威胁指数。`,
         'method.confidence': `<strong>“置信度”</strong>是数据充分程度的度量，不是灾难概率：重要新闻越少，估计越接近官方基准。`,
         'method.updated': `<strong>“更新时间”</strong>是根据当前新闻列表最后一次重新计算的时间；并不表示新闻刚刚发布。`,
         'method.ai': `<strong>🤖 默认由 AI 为新闻评分。</strong>这更诚实：语言模型能理解含义，而关键词词典不能。`,
@@ -2143,6 +2176,7 @@
       significantCount: 0,
       totalCount: 0,
       confidence: 0,
+      assessment: null,
       // Момент расчёта и время последнего обновления показаний.
       // Системные часы читаются только на границе (recomputeClock), сам расчёт
       // получает asOf параметром и не зависит от текущего времени.
@@ -2524,8 +2558,8 @@
           if (!detectedKeywords.includes(mark + kw)) detectedKeywords.push(mark + kw);
         });
 
-        // Вклад категории: эскалация «+», разрядка «−» с усилением 1.5×.
-        const catScore = cat.weight * (esc - 1.5 * de);
+        // Вклад категории: эскалация «+», разрядка «−» симметрично.
+        const catScore = cat.weight * (esc - de);
         totalScore += catScore;
 
         if (Math.abs(catScore) > maxCatScore) {
@@ -2535,6 +2569,8 @@
       }
 
       // Нелинейное сжатие: вклад одной новости ограничен ±ITEM_DELTA_CAP секундами.
+      // Не округляем здесь: округление одно — в computeClock после веса источника
+      // (иначе словарь округлялся дважды, а ИИ один раз).
       const itemDeltaSec = ITEM_DELTA_CAP * Math.tanh(totalScore / ITEM_DELTA_SOFT);
 
       return {
@@ -2543,7 +2579,7 @@
         // вывод модели, хотя на деле она просто ничего не поняла.
         category: detectedKeywords.length ? (bestCategory || 'conflict') : null,
         netScore: totalScore,
-        itemDeltaSec: Math.round(itemDeltaSec * 10) / 10,
+        itemDeltaSec: itemDeltaSec,
         keywords: detectedKeywords.slice(0, 4)
       };
     }
@@ -3334,17 +3370,12 @@
         delete a.sourceWeightValue;
       });
 
-      // 2. Вес свежести: самая свежая ДАТИРОВАННАЯ ЗНАЧИМАЯ новость весит 1,
-      //    остальные затухают с периодом полураспада NEWS_HALF_LIFE_DAYS.
-      //    Нейтральные новости не должны сдвигать точку отсчёта свежести:
-      //    иначе добавление безобидного свежего заголовка меняло бы часы.
+      // 2. Вес свежести: абсолютный полураспад от asOf — старые новости
+      //    слабеют сами по себе, даже если новых поступлений нет. Нейтральные
+      //    и незначимые новости в расчёт не входят.
       const significantItems = analyzed.filter(
         (a) => !a.duplicate && !a.excluded && Math.abs(a.delta) >= SIGNIFICANT_DELTA
       );
-      const datedAges = significantItems
-        .filter((a) => a.ageDays !== null)
-        .map((a) => a.ageDays);
-      const newestAge = datedAges.length ? Math.min.apply(null, datedAges) : 0;
 
       // 3. Средневзвешенный вклад — ТОЛЬКО по значимым уникальным новостям.
       let weightedSum = 0;
@@ -3354,7 +3385,7 @@
       significantItems.forEach((a) => {
         const weight = a.ageDays === null
           ? 1
-          : Math.pow(0.5, (a.ageDays - newestAge) / NEWS_HALF_LIFE_DAYS);
+          : Math.pow(0.5, a.ageDays / NEWS_HALF_LIFE_DAYS);
         const weightedDelta = a.delta * weight;
 
         a.significant = true;
@@ -3394,10 +3425,57 @@
         duplicateCount: analyzed.filter((a) => a.duplicate).length,
         excludedCount: analyzed.filter((a) => a.excluded).length,
         confidence: confidence,
+        avgDelta: avgDelta,
         asOf: asOfIso,
         crisisStates: crisisStates,
         items: analyzed
       };
+    }
+
+    // Независимая оценка угрозы: не привязана к официальному базису Bulletin.
+    // Индекс 0…100: 50 — нейтральный центр, >50 — эскалация, <50 — разрядка;
+    // при отсутствии значимых данных индекс = null (это не «спокойно»).
+    function assessmentFromClockResult(result) {
+      if (!result || typeof result !== 'object') return null;
+      const crisisStates = result.crisisStates || [];
+      const crisisCounts = { active: 0, stale: 0, resolved: 0, conflict: 0 };
+      crisisStates.forEach((state) => {
+        if (crisisCounts[state.status] !== undefined) crisisCounts[state.status]++;
+      });
+      const hasData = result.totalCount > 0;
+      const hasSignal = result.significantCount > 0;
+      let status = 'ok';
+      if (!hasData) status = 'no_data';
+      else if (!hasSignal) status = 'insufficient_data';
+
+      let index = null;
+      let direction = 0;
+      if (hasSignal) {
+        const maxAvg = ITEM_DELTA_CAP * Math.max(SOURCE_WEIGHT_DEFAULT,
+          ...Object.values(SOURCE_WEIGHTS));
+        const scale = Math.tanh(maxAvg / CLOCK_SOFTNESS);
+        let normalized = Math.tanh((result.avgDelta || 0) / CLOCK_SOFTNESS) / scale;
+        normalized = Math.max(-1, Math.min(1, normalized));
+        index = Math.round((50 + 50 * normalized * (result.confidence || 0)) * 10) / 10;
+        direction = result.avgDelta > 0 ? 1 : (result.avgDelta < 0 ? -1 : 0);
+      }
+
+      return {
+        schemaVersion: 1,
+        asOf: result.asOf,
+        status: status,
+        index: index,
+        direction: direction,
+        confidence: Math.round((result.confidence || 0) * 1000) / 1000,
+        significantCount: result.significantCount,
+        totalCount: result.totalCount,
+        excludedCount: result.excludedCount || 0,
+        crisisCounts: crisisCounts
+      };
+    }
+
+    function computeThreatAssessment(items, asOf) {
+      return assessmentFromClockResult(computeClock(items, BASE_SECONDS, asOf));
     }
 
     // Переносит результаты чистого расчёта на объекты списка для интерфейса.
@@ -3539,6 +3617,7 @@
       state.significantCount = result.significantCount;
       state.totalCount = result.totalCount;
       state.confidence = result.confidence;
+      state.assessment = assessmentFromClockResult(result);
       state.asOf = result.asOf;
       state.updatedAt = result.asOf;
 
@@ -3825,6 +3904,25 @@
 
       levelEl.textContent = levelText;
       levelEl.style.color = defconColor;
+
+      const assessEl = document.getElementById('threatAssessment');
+      if (assessEl && state.assessment) {
+        const a = state.assessment;
+        if (a.status === 'ok' && a.index !== null) {
+          const trendKey = a.direction > 0 ? 'assessment.trendUp'
+            : (a.direction < 0 ? 'assessment.trendDown' : 'assessment.trendFlat');
+          assessEl.textContent = t('assessment.label', {
+            index: a.index.toFixed(1),
+            trend: t(trendKey)
+          });
+        } else if (a.status === 'insufficient_data') {
+          assessEl.textContent = t('assessment.insufficient');
+        } else {
+          assessEl.textContent = t('assessment.noData');
+        }
+        assessEl.title = t('assessment.hint');
+        assessEl.setAttribute('aria-label', assessEl.textContent);
+      }
 
       const shiftPrefix = state.calculatedShift >= 0 ? "+" : "";
       deltaMetaEl.textContent = t('clock.basis', {
@@ -4373,9 +4471,10 @@
         : `<span class="category-badge">❔ ${escapeHtml(t('cat.unknown'))}</span>`;
 
       const delta = analyzed.itemDeltaSec || 0;
+      const roundedDelta = Math.round(delta * 10) / 10;
       const isNeutral = Math.abs(delta) < SIGNIFICANT_DELTA;
       const deltaColor = isNeutral ? 'var(--text-muted)' : (delta > 0 ? 'var(--accent-red)' : 'var(--accent-green)');
-      const deltaSign = isNeutral ? t('unit.zero') : (delta > 0 ? `+${delta}${t('unit.sec')}` : `${delta}${t('unit.sec')}`);
+      const deltaSign = isNeutral ? t('unit.zero') : (delta > 0 ? `+${roundedDelta}${t('unit.sec')}` : `${roundedDelta}${t('unit.sec')}`);
 
       const keywordsHtml = (analyzed.keywords && analyzed.keywords.length > 0)
         ? `<span>🏷️ ${escapeHtml(analyzed.keywords.join(', '))}</span>`

@@ -14,7 +14,9 @@ an installable PWA with an offline mode.
 
 ## Features
 
-- A dial with the seconds remaining and a threat-level indicator (DEFCON).
+- The model's own threat index 0–100 and its direction; the conditional seconds
+  scale is shown for reference from the Bulletin mark.
+- A dial and a threat-level indicator (DEFCON).
 - Five threat vectors: nuclear threat, conflicts, climate, technology, biology.
 - A world-news feed (UN, BBC, Reddit) refreshed every 5 minutes.
 - News scoring by a language model; a keyword dictionary as a fallback.
@@ -33,8 +35,12 @@ calculation still work.
 
 ### Screen
 
-- **Dial and digital time** — seconds remaining until midnight
-  (for example, `70 seconds to midnight` → `23:58:20`).
+- **Threat index** — the model's main output: 0–100, where 50 is the neutral
+  centre, above is escalation, below is de-escalation, plus its direction. With
+  too little significant data it says “not enough data”, not “calm”.
+- **Dial and digital time** — a conditional scale from the Bulletin reference
+  mark: seconds remaining until midnight (for example, `70 seconds to midnight`
+  → `23:58:20`). Not the official Clock and not a probability.
 - **Threat level** — from `DEFCON 1` (collapse) to `DEFCON 5` (stable).
 - **Five threat vectors** — bars per category; each one shows how many seconds it
   moved the hand.
@@ -92,15 +98,17 @@ from cue words and therefore sometimes errs.
 The overall position is computed as follows:
 
 - only significant items count — neutral ones do not dilute the picture;
-- fresh news counts more, older news fades;
-- with few significant items the estimate is pulled toward the official baseline;
-- moving toward midnight is "cheaper" than moving back;
+- fresh news counts more, older news fades by itself over time;
+- with few significant items the estimate is pulled toward the neutral centre;
+- in the baseline policy escalation and de-escalation are equal; asymmetry is a
+  separate calibration parameter, not a hidden multiplier;
 - "confidence" under the dial is a measure of how much data there is, not a
   probability of catastrophe; "updated" is the time of the latest recalculation
   from the current news list.
 
-The official baseline is 85 seconds to midnight (the Bulletin's value for January
-2026; updated once a year). Formulas and constants are in
+The Bulletin reference mark is 85 seconds to midnight (the value for January
+2026; updated once a year). It is used only for the conditional seconds scale;
+the main output is the model's own threat index. Formulas and constants are in
 [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ### AI analysis
@@ -122,9 +130,9 @@ reason is in the news window. Technical details are in
 |---|---|---|
 | ≤ 65 s | 1 | Catastrophic (collapse) |
 | ≤ 75 s | 2 | Critical (pre-threshold) |
-| ≤ 95 s | 3 | High (high alert) |
-| ≤ 115 s | 4 | Elevated tension |
-| > 115 s | 5 | Stable |
+| ≤ 90 s | 3 | High (high alert) |
+| ≤ 100 s | 4 | Elevated tension |
+| > 100 s | 5 | Stable |
 
 ## Limitations
 
@@ -134,6 +142,9 @@ reason is in the news window. Technical details are in
 - The dictionary mode does not understand text: where there is no cue word, the sign
   can be wrong.
 - The model's numbers are set by eye; they can be calibrated.
+- The threat index is a relative estimate from news, not a probability of
+  catastrophe or a scientific forecast; probabilistic forecasting needs separate
+  calibration.
 - Machine translation is imperfect: wording and proper names can be inaccurate.
 - The analysis works best on Russian and English text.
 - The scenario simulator is temporarily hidden from the interface until the model is revisited.
