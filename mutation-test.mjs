@@ -1,0 +1,238 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+// Мини-мутатор для чистой модели: каждый смысловой мутант проверяется в
+// отдельной временной копии проекта прогоном model.test.mjs. Классификация:
+// killed (тесты упали), survived (тесты прошли), timeout.
+// Запуск: node mutation-test.mjs [--json]
+
+const ROOT = path.dirname(fileURLToPath(import.meta.url));
+
+export const MUTANTS = [
+  {
+    id: 'M01', critical: true, file: 'model.js',
+    description: 'RANGE_AWAY 60 → 30 (асимметрия разрядки)',
+    find: 'const RANGE_AWAY = 60;',
+    replace: 'const RANGE_AWAY = 30;'
+  },
+  {
+    id: 'M02', critical: true, file: 'model.js',
+    description: 'RANGE_TOWARD 60 → 30 (асимметрия эскалации)',
+    find: 'const RANGE_TOWARD = 60;',
+    replace: 'const RANGE_TOWARD = 30;'
+  },
+  {
+    id: 'M03', critical: true, file: 'model.js',
+    description: 'SIGNIFICANT_DELTA 0.2 → 0.0 (шум становится значимым)',
+    find: 'const SIGNIFICANT_DELTA = 0.2;',
+    replace: 'const SIGNIFICANT_DELTA = 0.0;'
+  },
+  {
+    id: 'M04', critical: true, file: 'model.js',
+    description: 'CONFIDENCE_ITEMS 4 → 0 (уверенность всегда 1)',
+    find: 'const CONFIDENCE_ITEMS = 4;',
+    replace: 'const CONFIDENCE_ITEMS = 0;'
+  },
+  {
+    id: 'M05', critical: true, file: 'model.js',
+    description: 'удалена дедупликация по id',
+    find: "if (id) keys.push('id:' + id);",
+    replace: "if (false && id) keys.push('id:' + id);"
+  },
+  {
+    id: 'M06', critical: true, file: 'model.js',
+    description: 'удалена дедупликация по clusterId',
+    find: "if (cluster) keys.push('cluster:' + cluster);",
+    replace: "if (false && cluster) keys.push('cluster:' + cluster);"
+  },
+  {
+    id: 'M07', critical: true, file: 'model.js',
+    description: 'удалена дедупликация по eventKey',
+    find: "if (eventKey) keys.push('eventKey:' + eventKey);",
+    replace: "if (false && eventKey) keys.push('eventKey:' + eventKey);"
+  },
+  {
+    id: 'M08', critical: true, file: 'model.js',
+    description: 'будущие события попадают в кризисы',
+    find: 'if (evTimeMs !== null && evTimeMs > asOfMs) return;',
+    replace: 'if (false && evTimeMs !== null && evTimeMs > asOfMs) return;'
+  },
+  {
+    id: 'M09', critical: true, file: 'model.js',
+    description: 'будущие события не исключаются из расчёта часов',
+    find: 'const future = newsTimeMs !== null && newsTimeMs > asOfMs;',
+    replace: 'const future = false;'
+  },
+  {
+    id: 'M10', critical: true, file: 'model.js',
+    description: 'stale наступает через 70 дней вместо 7 (тишина = активность)',
+    find: '? opts.staleDays : 7;',
+    replace: '? opts.staleDays : 70;'
+  },
+  {
+    id: 'M11', critical: true, file: 'model.js',
+    description: 'resolves больше не закрывает кризис',
+    find: 'if (resolvedInfo) {',
+    replace: 'if (resolvedInfo && false) {'
+  },
+  {
+    id: 'M12', critical: true, file: 'model.js',
+    description: 'resolved-кризис снова участвует в расчёте',
+    find: "if (state.status === 'resolved' || state.status === 'conflict') {",
+    replace: "if (state.status === 'conflict') {"
+  },
+  {
+    id: 'M13', critical: true, file: 'model.js',
+    description: 'старая разрядка закрывает более новый кризис',
+    find: 'if (resolverMs !== null && targetLast !== null && resolverMs < targetLast) return;',
+    replace: 'if (false && resolverMs !== null && targetLast !== null && resolverMs < targetLast) return;'
+  },
+  {
+    id: 'M14', critical: true, file: 'model.js',
+    description: 'конфликт active/resolved больше не даёт conflict',
+    find: "if (statuses.has('resolved') && statuses.has('active')) {",
+    replace: "if (false && statuses.has('resolved') && statuses.has('active')) {"
+  },
+  {
+    id: 'M15', critical: true, file: 'model.js',
+    description: 'нет данных → status ok вместо no_data',
+    find: "if (!hasData) status = 'no_data';",
+    replace: "if (!hasData) status = 'ok';"
+  },
+  {
+    id: 'M16', critical: true, file: 'model.js',
+    description: 'нет сигнала → ok вместо insufficient_data',
+    find: 'const hasSignal = result.significantCount > 0;',
+    replace: 'const hasSignal = result.significantCount >= 0;'
+  },
+  {
+    id: 'M17', critical: true, file: 'model.js',
+    description: 'порог DEFCON 3 сдвинут 50 → 55',
+    find: 'const DEFCON_INDEX_THRESHOLDS = [80, 65, 50, 40];',
+    replace: 'const DEFCON_INDEX_THRESHOLDS = [80, 65, 55, 40];'
+  },
+  {
+    id: 'M18', critical: true, file: 'model.js',
+    description: 'тренд смешивает снимки старой версии модели',
+    find: '.filter((s) => s.modelVersion === MODEL_VERSION &&',
+    replace: '.filter((s) => true &&'
+  }
+];
+
+const COPY_ITEMS = [
+  'model.js', 'index.html', 'model-harness.mjs', 'model.test.mjs',
+  'shared-history.mjs', 'shared-history-service.mjs', 'shared-history-netlify.mjs',
+  'server-feeds.mjs', 'event-layer.mjs', 'benchmark.mjs', 'sw.js', 'manifest.json',
+  'calibration', 'ai-proxy/netlify/functions/score.js', 'package.json'
+];
+
+function copyProject(dest) {
+  fs.mkdirSync(dest, { recursive: true });
+  COPY_ITEMS.forEach((rel) => {
+    const src = path.join(ROOT, rel);
+    if (!fs.existsSync(src)) return;
+    fs.cpSync(src, path.join(dest, rel), { recursive: true });
+  });
+}
+
+function runTests(dir, timeout = 45000) {
+  const started = Date.now();
+  const res = spawnSync(process.execPath, ['--test', 'model.test.mjs'], {
+    cwd: dir,
+    timeout: timeout,
+    stdio: 'ignore',
+    windowsHide: true
+  });
+  return {
+    status: res.status,
+    signal: res.signal,
+    error: res.error ? String(res.error.code || res.error.message) : null,
+    ms: Date.now() - started
+  };
+}
+
+export function runMutationSuite() {
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'doomsday-mutation-'));
+  const baseDir = path.join(tempRoot, 'base');
+  const results = [];
+  let baseline;
+  try {
+    copyProject(baseDir);
+    baseline = runTests(baseDir);
+    if (baseline.status !== 0) {
+      return {
+        ok: false,
+        baseline,
+        results,
+        summary: { total: MUTANTS.length, killed: 0, survived: 0, timeout: 0, invalid: 0 }
+      };
+    }
+    const modelSrc = fs.readFileSync(path.join(ROOT, 'model.js'), 'utf8');
+    MUTANTS.forEach((m) => {
+      const occurrences = modelSrc.split(m.find).length - 1;
+      if (occurrences !== 1) {
+        results.push({
+          id: m.id, description: m.description, critical: m.critical,
+          outcome: 'invalid', detail: `find встречается ${occurrences} раз`, ms: 0
+        });
+        return;
+      }
+      if (m.file !== 'model.js') {
+        results.push({
+          id: m.id, description: m.description, critical: m.critical,
+          outcome: 'invalid', detail: 'поддерживается только model.js', ms: 0
+        });
+        return;
+      }
+      const dir = path.join(tempRoot, m.id);
+      fs.cpSync(baseDir, dir, { recursive: true });
+      const mutated = modelSrc.replace(m.find, m.replace);
+      fs.writeFileSync(path.join(dir, 'model.js'), mutated, 'utf8');
+      const run = runTests(dir);
+      const outcome = run.status === 0
+        ? 'survived'
+        : (run.signal === 'SIGTERM' || run.error === 'ETIMEDOUT' ? 'timeout' : 'killed');
+      results.push({
+        id: m.id, description: m.description, critical: m.critical,
+        outcome: outcome, ms: run.ms,
+        detail: outcome === 'timeout' ? 'таймаут' : ''
+      });
+      fs.rmSync(dir, { recursive: true, force: true });
+    });
+  } finally {
+    fs.rmSync(tempRoot, { recursive: true, force: true });
+  }
+  const summary = {
+    total: results.length,
+    killed: results.filter((r) => r.outcome === 'killed').length,
+    survived: results.filter((r) => r.outcome === 'survived').length,
+    timeout: results.filter((r) => r.outcome === 'timeout').length,
+    invalid: results.filter((r) => r.outcome === 'invalid').length
+  };
+  const criticalSurvived = results.filter((r) => r.critical && r.outcome !== 'killed').length;
+  return { ok: criticalSurvived === 0, baseline, results, summary };
+}
+
+export function formatMutationReport(report) {
+  const lines = [];
+  lines.push('Мутационное тестирование model.js');
+  lines.push(`Базовый прогон: ${report.baseline.status === 0 ? 'OK' : 'FAIL'} (${report.baseline.ms} мс)`);
+  report.results.forEach((r) => {
+    lines.push(`${r.outcome === 'killed' ? 'KILLED  ' : (r.outcome === 'survived' ? 'SURVIVED' : r.outcome.toUpperCase().padEnd(8))} ${r.id} ${r.description}${r.detail ? ' — ' + r.detail : ''}`);
+  });
+  const s = report.summary;
+  lines.push(`Итого: создано ${s.total}, убито ${s.killed}, выжило ${s.survived}, таймаутов ${s.timeout}, некорректных ${s.invalid}`);
+  lines.push(report.ok ? 'Критичные инварианты: выживших нет.' : 'ЕСТЬ ВЫЖИВШИЕ/НЕКОРРЕКТНЫЕ В КРИТИЧНЫХ ИНВАРИАНТАХ!');
+  return lines.join('\n');
+}
+
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  const report = runMutationSuite();
+  if (process.argv.includes('--json')) console.log(JSON.stringify(report, null, 2));
+  else console.log(formatMutationReport(report));
+  if (!report.ok) process.exitCode = 1;
+}

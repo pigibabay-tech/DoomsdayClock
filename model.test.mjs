@@ -20,6 +20,7 @@ import {
   buildEventRecords
 } from './event-layer.mjs';
 import { runBenchmark } from './benchmark.mjs';
+import { MUTANTS } from './mutation-test.mjs';
 
 const requireFromHere = createRequire(import.meta.url);
 
@@ -402,6 +403,18 @@ test('benchmark: словарная модель против наивных б�
   assert.equal(result.overall['majority-class'].correct, 24);
   assert.ok(result.overall['dictionary-model'].accuracy > result.overall['lexicon-simple'].accuracy);
   assert.ok(result.overall['lexicon-simple'].accuracy > result.overall['majority-class'].accuracy);
+});
+
+test('mutation-test: мутанты уникальны и каждый находит цель ровно один раз', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'model.js'), 'utf8');
+  const ids = new Set();
+  MUTANTS.forEach((m) => {
+    assert.ok(!ids.has(m.id), 'уникальный id ' + m.id);
+    ids.add(m.id);
+    const occurrences = src.split(m.find).length - 1;
+    assert.equal(occurrences, 1, `${m.id}: ${m.find} встречается ${occurrences} раз`);
+  });
+  assert.ok(MUTANTS.length >= 15);
 });
 
 test('calibration/bulletin-reference.json: 28 справочных точек, структура и последняя 85с', () => {

@@ -440,11 +440,11 @@ node calibration.mjs
   закрытие кризиса разрядкой) и ИИ-контракт `aiScore/aiCategory` →
   direction/severity/category, confidence null при неизвестности;
 - `event-layer.mjs`: хранимые записи событий, источники, обновления, отсутствие
-  новостей не закрывает событие (итого тесты 68/68);
+  новостей не закрывает событие (итого тесты 69/69);
 - ИИ-контракт: прокси `ai-proxy/netlify/functions/score.js` возвращает
   `direction/magnitude/confidence/eventKey/resolves` (score согласован со
   знаком direction), клиент применяет поля к новости; `aiConfidence` учитывается
-  в `normalizeEvent` (68 тестов);
+  в `normalizeEvent` (итого 69 тестов);
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
   20/20 синтетика и 30/30 исторические направления, сторона индекса 50/50,
   нейтральные не дают индекса, вложенные слова угрозы внутри фразы разрядки
@@ -491,6 +491,10 @@ server-feeds.mjs серверные парсеры лент (rss2json/Reddit) и
 shared-history-netlify.mjs адаптер Netlify Blobs (get/set) и runScheduledSharedHistory
 event-layer.mjs  слой хранимых событий: normalizeEventRecord, applyEventRecord, buildEventRecords
 benchmark.mjs   бенчмарк модели и наивных баз на метках калибровки
+mutation-test.mjs мини-мутатор model.js (18 смысловых мутантов, отчёт killed/survived/timeout)
+heldout.mjs     прогон отложенного набора calibration/heldout-v1.json (один раз)
+MODEL-SPEC.md   спецификация модели v1.0 и критерии успеха QA (уровни 0–1)
+QA-REPORT.md    промежуточный QA-отчёт (честно: что проверено и что нет)
 netlify/functions/history-snapshot.mjs Netlify Scheduled Function (раз в 30 мин, пишет снимок)
 netlify/functions/history.mjs публичный read-only GET общей истории (CORS, кэш 60с)
 package.json    зависимости/скрипты для Netlify Function (@netlify/blobs); не сборка
