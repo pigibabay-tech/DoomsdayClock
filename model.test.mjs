@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import { loadModel, HTML_PATH, ROOT } from './model-harness.mjs';
+
+const requireFromHere = createRequire(import.meta.url);
 
 const AS_OF = '2026-12-20T12:00:00.000Z';
 
@@ -1249,6 +1252,27 @@ test('renderHistoryChart: рисует точки и линию, обновля�
   })()`));
   assert.equal(oldVersion.display, 'flex');
   assert.equal(oldVersion.arcs, 0);
+});
+
+test('model.js: чистый модуль, грузится первым, кэшируется SW и работает через require', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'model.js'), 'utf8');
+  assert.doesNotMatch(src, /\bdocument\.|\bwindow\.|\blocalStorage\.|\bfetch\(|\bnavigator\./);
+  const html = fs.readFileSync(HTML_PATH, 'utf8');
+  const modelTag = html.indexOf('<script src="model.js"></script>');
+  const inlineTag = html.indexOf('<script>');
+  assert.ok(modelTag >= 0, 'index.html должен подключать model.js');
+  assert.ok(inlineTag > modelTag, 'model.js должен идти до inline-скрипта');
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  assert.ok(sw.includes("'./model.js'"), 'SW должен кэшировать model.js');
+  assert.match(sw, /CACHE_NAME = 'doomsday-clock-v\d+'/);
+
+  const mod = requireFromHere(path.join(ROOT, 'model.js'));
+  const result = mod.computeThreatAssessment([
+    { id: 'x', title: 'Испытание ядерной ракеты', date: '2026-12-15', sourceKey: 'feed.label.un' }
+  ], '2026-12-20T12:00:00.000Z');
+  assert.equal(result.status, 'ok');
+  assert.ok(result.index > 50);
+  assert.equal(result.modelVersion, mod.MODEL_VERSION);
 });
 
 test('i18n: ключи истории есть во всех языках и наборы ключей совпадают', () => {
