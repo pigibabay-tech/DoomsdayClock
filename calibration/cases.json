@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "kind": "synthetic-direction-calibration-v0",
+  "note": "Нейтральные синтетические формулировки для проверки знака/масштаба; не реальные новости и не разметка Bulletin.",
+  "asOf": "2026-12-20T12:00:00.000Z",
+  "cases": [
+    { "id": "c01", "title": "Испытание ядерной ракеты", "summary": "", "sourceKey": "feed.label.un", "date": "2026-12-15", "expectedDirection": 1 },
+    { "id": "c02", "title": "Военная блокада и обстрелы городов", "summary": "Продолжаются боевые действия и обстрелы.", "sourceKey": "feed.label.bbc", "date": "2026-12-15", "expectedDirection": 1 },
+    { "id": "c03", "title": "Масштабная кибератака на энергосети", "summary": "Зафиксирован взлом энергосистем.", "sourceKey": "feed.label.bbc", "date": "2026-12-15", "expectedDirection": 1 },
+    { "id": "c04", "title": "Вспышка нового вируса и эпидемия", "summary": "Растёт число заражений.", "sourceKey": "feed.label.un", "date": "2026-12-15", "expectedDirection": 1 },
+    { "id": "c05", "title": "Рекордная жара и таяние ледников", "summary": "Климатические рекорды.", "sourceKey": "feed.label.bbc", "date": "2026-12-15", "expectedDirection": 1 },
+    { "id": "c06", "title": "Разрыв перемирия и возобновление ударов", "summary": "", "sourceKey": "feed.label.un", "date": "2026-12-15", "expectedDirection": 1 },
+    { "id": "c07", "title": "Ядерные испытания на полигоне", "summary": "", "sourceKey": "feed.label.bbc", "date": "2026-12-15", "expectedDirection": 1 },
+    { "id": "c08", "title": "Мобилизация и наступление войск", "summary": "", "sourceKey": "feed.label.un", "date": "2026-12-15", "expectedDirection": 1 },
+    { "id": "c09", "title": "Крупный пожар и засуха", "summary": "", "sourceKey": "feed.label.bbc", "date": "2026-12-15", "expectedDirection": 1 },
+    { "id": "c10", "title": "Лабораторная утечка патогена", "summary": "", "sourceKey": "feed.label.un", "date": "2026-12-15", "expectedDirection": 1 },
+    { "id": "c11", "title": "Отвод войск с фронта", "summary": "", "sourceKey": "feed.label.un", "date": "2026-12-15", "expectedDirection": -1 },
+    { "id": "c12", "title": "Подписано перемирие между сторонами", "summary": "", "sourceKey": "feed.label.bbc", "date": "2026-12-15", "expectedDirection": -1 },
+    { "id": "c13", "title": "Прекращение ядерных испытаний", "summary": "", "sourceKey": "feed.label.un", "date": "2026-12-15", "expectedDirection": -1 },
+    { "id": "c14", "title": "Соглашение о разоружении и инспекциях МАГАТЭ", "summary": "", "sourceKey": "feed.label.un", "date": "2026-12-15", "expectedDirection": -1 },
+    { "id": "c15", "title": "Снижение выбросов и зелёная энергетика", "summary": "", "sourceKey": "feed.label.bbc", "date": "2026-12-15", "expectedDirection": -1 },
+    { "id": "c16", "title": "Вакцина и локализация эпидемии", "summary": "", "sourceKey": "feed.label.un", "date": "2026-12-15", "expectedDirection": -1 },
+    { "id": "c17", "title": "Прекращение огня и мирные переговоры", "summary": "", "sourceKey": "feed.label.un", "date": "2026-12-15", "expectedDirection": -1 },
+    { "id": "c18", "title": "Киберпакт и мораторий на автономное оружие", "summary": "", "sourceKey": "feed.label.bbc", "date": "2026-12-15", "expectedDirection": -1 },
+    { "id": "c19", "title": "В музее открылась выставка живописи", "summary": "", "sourceKey": "feed.label.bbc", "date": "2026-12-15", "expectedDirection": 0 },
+    { "id": "c20", "title": "Сборная выиграла футбольный матч", "summary": "", "sourceKey": "feed.label.reddit", "date": "2026-12-15", "expectedDirection": 0 }
+  ]
+}

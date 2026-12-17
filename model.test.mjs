@@ -2,92 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import vm from 'node:vm';
-import { fileURLToPath } from 'node:url';
+import { loadModel, HTML_PATH, ROOT } from './model-harness.mjs';
 
-// Node-харнес для Sprint 0: вытаскивает inline-скрипт из index.html в изолированный
-// vm-контекст с минимальными заглушками браузера. Тесты проверяют расчётную модель
-// независимо от DOM; сеть и таймеры интерфейса в тестах не запускаются.
-
-const ROOT = path.dirname(fileURLToPath(import.meta.url));
-const HTML_PATH = path.join(ROOT, 'index.html');
 const AS_OF = '2026-12-20T12:00:00.000Z';
-
-function createStorage() {
-  const map = new Map();
-  return {
-    getItem: (key) => (map.has(key) ? map.get(key) : null),
-    setItem: (key, value) => { map.set(String(key), String(value)); },
-    removeItem: (key) => { map.delete(key); },
-    clear: () => { map.clear(); }
-  };
-}
-
-function loadModel() {
-  const html = fs.readFileSync(HTML_PATH, 'utf8');
-  const scripts = Array.from(html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))
-    .map((m) => m[1]);
-  const source = scripts.find((s) => s.includes('function computeClock'));
-  assert.ok(source, 'в index.html должен быть inline-скрипт с computeClock');
-
-  const storage = createStorage();
-  const sandbox = {
-    console,
-    URL,
-    URLSearchParams,
-    setTimeout,
-    clearTimeout,
-    Blob: globalThis.Blob,
-    localStorage: storage,
-    navigator: { language: 'ru', languages: ['ru'] },
-    fetch: async () => {
-      throw new Error('network disabled in model tests');
-    }
-  };
-  sandbox.window = sandbox;
-  sandbox.window.location = { search: '', protocol: 'https:' };
-  sandbox.window.addEventListener = () => {};
-  sandbox.document = {
-    documentElement: {},
-    getElementById: () => null,
-    querySelectorAll: () => [],
-    querySelector: () => null
-  };
-
-  vm.createContext(sandbox);
-  vm.runInContext(source, sandbox, { filename: 'index.html#inline-script' });
-
-  const evaluate = (code) => vm.runInContext(code, sandbox);
-  return {
-    analyzeArticle: sandbox.analyzeArticle,
-    computeClock: sandbox.computeClock,
-    scenarioSeconds: sandbox.scenarioSeconds,
-    scenarioItems: sandbox.scenarioItems,
-    sourceWeight: sandbox.sourceWeight,
-    snapshotFromClockResult: sandbox.snapshotFromClockResult,
-    appendHistorySnapshot: sandbox.appendHistorySnapshot,
-    sanitizeHistory: sandbox.sanitizeHistory,
-    mergeNewsItems: sandbox.mergeNewsItems,
-    normalizeEvent: sandbox.normalizeEvent,
-    normalizeEvents: sandbox.normalizeEvents,
-    normalizeEventTime: sandbox.normalizeEventTime,
-    buildCrisisStates: sandbox.buildCrisisStates,
-    newsDateLabel: sandbox.newsDateLabel,
-    newsAgeDays: sandbox.newsAgeDays,
-    defconLevelForSeconds: sandbox.defconLevelForSeconds,
-    computeThreatAssessment: sandbox.computeThreatAssessment,
-    assessmentFromClockResult: sandbox.assessmentFromClockResult,
-    computeThreatTrend: sandbox.computeThreatTrend,
-    constants: evaluate(`({
-      BASE_SECONDS, ITEM_DELTA_CAP, ITEM_DELTA_SOFT, NEWS_HALF_LIFE_DAYS,
-      CLOCK_SOFTNESS, RANGE_TOWARD, RANGE_AWAY, CONFIDENCE_ITEMS,
-      SIGNIFICANT_DELTA, SOURCE_WEIGHT_DEFAULT
-    })`),
-    scenarioKeys: evaluate('Object.keys(SCENARIOS)'),
-    scenario: (key) => evaluate(`SCENARIOS[${JSON.stringify(key)}]`),
-    evaluate
-  };
-}
 
 const model = loadModel();
 const C = model.constants;
@@ -238,6 +155,30 @@ test('defconLevelForSeconds: все уровни достижимы в рабо�
   const levels = new Set();
   for (let s = 59; s <= 111; s++) levels.add(model.defconLevelForSeconds(s));
   assert.deepEqual(Array.from(levels).sort(), [1, 2, 3, 4, 5]);
+});
+
+test('calibration/cases.json: базовый набор направлений v0 совпадает', () => {
+  const fixture = JSON.parse(fs.readFileSync(path.join(ROOT, 'calibration', 'cases.json'), 'utf8'));
+  assert.ok(Array.isArray(fixture.cases) && fixture.cases.length >= 20);
+  for (const c of fixture.cases) {
+    const article = model.analyzeArticle(c.title || '', c.summary || '');
+    const item = {
+      id: c.id, title: c.title || '', summary: c.summary || '',
+      date: c.date, sourceKey: c.sourceKey,
+      link: c.link || `https://example.test/calibration/${c.id}`
+    };
+    const assessment = model.computeThreatAssessment([item], fixture.asOf);
+    const got = assessment.status === 'ok' ? assessment.direction
+      : (article.itemDeltaSec > 0 ? 1 : (article.itemDeltaSec < 0 ? -1 : 0));
+    assert.equal(got, c.expectedDirection, `${c.id}: ${c.title}`);
+    if (c.expectedDirection === 0) {
+      assert.equal(assessment.status, 'insufficient_data');
+      assert.equal(assessment.index, null);
+    } else {
+      assert.equal(assessment.status, 'ok');
+      assert.equal(typeof assessment.index, 'number');
+    }
+  }
 });
 
 test('computeThreatAssessment: независимый индекс, статусы no_data/insufficient_data', () => {
