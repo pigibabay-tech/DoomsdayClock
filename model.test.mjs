@@ -569,6 +569,20 @@ test('computeClock: дубль по id/url/clusterId/title не считаетс
   assert.equal(byUrlVariants.significantCount, single.significantCount);
 });
 
+test('analyzeArticle: договоры о нераспространении/ограничении и ядерная сделка — разрядка, аннексия/ввод войск — эскалация', () => {
+  const deesc = [
+    'Подписание договора о нераспространении ядерного оружия',
+    'Подписание договора об ограничении стратегических вооружений',
+    'Соглашение по ядерной программе Ирана и отмена санкций'
+  ];
+  deesc.forEach((title) => {
+    const a = model.analyzeArticle(title, '');
+    assert.ok(a.itemDeltaSec < -0.2, `${title}: delta=${a.itemDeltaSec}`);
+  });
+  const esc = model.analyzeArticle('Присоединение Крыма и ввод войск', '');
+  assert.ok(esc.itemDeltaSec > 0.2, `delta=${esc.itemDeltaSec}`);
+});
+
 test('ИИ-контракт: aiScore/aiCategory задают direction/severity/category события', () => {
   const positive = model.normalizeEvent({
     id: 'ai-pos', title: 'Нейтральный заголовок', summary: '', date: '2026-12-15',
