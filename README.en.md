@@ -3,7 +3,7 @@
 An online "Doomsday Clock" monitor: it shows how many symbolic seconds remain until
 "midnight" and recalculates that time from a feed of world news.
 
-**This is a dynamic estimate from news, not the official Doomsday Clock.**
+**A threat monitor and dynamic assessment of threats from world news.**
 
 A static site in HTML/CSS/JS: no build step, no server. Runs in the browser and as
 an installable PWA with an offline mode.
