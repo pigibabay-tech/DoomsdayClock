@@ -512,9 +512,9 @@ node calibration.mjs
   ключевых слов, внешние ссылки только `http(s)`; сетевые каналы клиента
   (общая история, RSS/AllOrigins/Reddit, переводчики) с таймаутом
   (`fetchWithTimeout`);
-- мутационное тестирование: `mutation-test.mjs` — 26 мутантов по 6 модулям
+- мутационное тестирование: `mutation-test.mjs` — 27 мутантов по 6 модулям
   (`model.js`, `shared-history-service`, `score.js`, `event-layer`,
-  `server-feeds`, `crisis-registry`), 26/26 убито;
+  `server-feeds`, `crisis-registry`), 27/27 убито;
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
   20/20 синтетика и 30/30 исторические направления, сторона индекса 50/50,
   нейтральные не дают индекса, вложенные слова угрозы внутри фразы разрядки

@@ -13,16 +13,23 @@ export const config = {
 export default async function handler() {
   const store = getStore(SHARED_BLOBS_STORE);
   const result = await runScheduledSharedHistory({ store });
-  return new Response(JSON.stringify({
+  const summary = {
     ok: true,
-    schemaVersion: result.schemaVersion,
-    modelVersion: result.modelVersion,
     count: result.count,
     skipped: !!result.skipped,
     reason: result.reason || null,
-    registryCounts: result.registryCounts || null,
+    fetchedCount: result.fetchedCount,
+    sourceKeys: result.sourceKeys,
+    registryCounts: result.registryCounts || null
+  };
+  // Журналируем итог планового запуска: без этого «пустой» тик неотличим от
+  // успешного. Секретов в логе нет — только счётчики и ключи источников.
+  console.log('[history-snapshot]', JSON.stringify(summary));
+  return new Response(JSON.stringify(Object.assign({}, summary, {
+    schemaVersion: result.schemaVersion,
+    modelVersion: result.modelVersion,
     snapshot: result.snapshot
-  }), {
+  })), {
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store'

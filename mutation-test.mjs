@@ -167,6 +167,12 @@ export const MUTANTS = [
     description: 'полный провал RSS больше не добирается резервным Reddit',
     find: 'if (covered === 0) {',
     replace: 'if (false && covered === 0) {'
+  },
+  {
+    id: 'M27', critical: true, file: 'server-feeds.mjs',
+    description: 'резервный Reddit дёргается даже при частичном покрытии RSS',
+    find: 'if (covered === 0) {',
+    replace: 'if (true) {'
   }
 ];
 

@@ -387,18 +387,23 @@ test('server-feeds: параллельный сбор, резерв Reddit и т
   ] } };
 
   // Одна лента даёт событие, вторая пуста → резервный Reddit НЕ тянется:
-  // частичный добор сознательно отключён ради стабильности индекса.
+  // частичный добор сознательно отключён ради стабильности индекса. Считаем
+  // обращения к резерву счётчиком (а не броском), потому что fetchRedditEvents
+  // глушит ошибки источников.
+  let redditCalls = 0;
   const partial = await fetchServerFeedEvents({
     fetchImpl: async (url) => {
       const u = String(url);
       if (u.includes('news.un.org')) return { ok: true, json: async () => rssData };
       if (u.includes('bbci.co.uk')) return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
-      throw new Error('при частичном промахе резервный источник не должен вызываться: ' + u);
+      redditCalls++;
+      return { ok: false, json: async () => ({}) };
     },
     now: () => '2026-12-20T12:00:00.000Z'
   });
   assert.equal(partial.items.length, 1);
   assert.deepEqual(partial.sourceKeys, ['feed.label.un']);
+  assert.equal(redditCalls, 0, 'резерв не вызывается при частичном промахе RSS');
 
   // Полный провал RSS → резервный Reddit через AllOrigins.
   const viaProxy = await fetchServerFeedEvents({
@@ -413,20 +418,28 @@ test('server-feeds: параллельный сбор, резерв Reddit и т
   assert.equal(viaProxy.items.length, 1);
   assert.deepEqual(viaProxy.sourceKeys, ['feed.proxy']);
 
-  // Оба зависших источника прерываются по таймауту, и запросы к лентам
-  // стартуют параллельно: обе fetches вызваны ещё до завершения первой.
-  const rssCalls = [];
+  // Ленты опрашиваются параллельно: вторая стартует ДО того, как первая
+  // отвалится по таймауту. Обе в итоге прерываются и не роняют сбор.
+  const events = [];
   const hung = await fetchServerFeedEvents({
     timeoutMs: 20,
     fetchImpl: (url, opts) => new Promise((resolve, reject) => {
       const u = String(url);
-      if (u.includes('rss2json')) rssCalls.push(u.includes('news.un.org') ? 'un' : 'bbc');
       const signal = opts && opts.signal;
-      if (signal) signal.addEventListener('abort', () => reject(new Error('aborted')));
+      if (u.includes('news.un.org')) events.push('un:start');
+      if (u.includes('bbci.co.uk')) events.push('bbc:start');
+      if (signal) signal.addEventListener('abort', () => {
+        if (u.includes('news.un.org')) events.push('un:abort');
+        reject(new Error('aborted'));
+      });
     }),
     now: () => '2026-12-20T12:00:00.000Z'
   });
-  assert.deepEqual(rssCalls, ['un', 'bbc'], 'обе RSS-ленты опрошены параллельно');
+  const bbcStart = events.indexOf('bbc:start');
+  const unAbort = events.indexOf('un:abort');
+  assert.ok(bbcStart !== -1, 'вторая лента была опрошена');
+  assert.ok(unAbort === -1 || bbcStart < unAbort,
+    'вторая лента стартовала параллельно, до таймаута первой');
   assert.equal(hung.items.length, 0);
   assert.deepEqual(hung.sourceKeys, []);
 }, { timeout: 5000 });
@@ -461,6 +474,8 @@ test('shared-history-netlify: адаптер Blobs и плановый прог�
     now: () => '2026-12-20T12:00:00.000Z'
   });
   assert.equal(result.count, 1);
+  assert.equal(result.fetchedCount, 1, 'наблюдаемость: сколько новостей пришло');
+  assert.deepEqual(result.sourceKeys, ['feed.label.un']);
   assert.equal(result.snapshot.status, 'ok');
   const payload = JSON.parse(storeMap.get('fresh-' + SHARED_BLOBS_KEY));
   assert.equal(payload.schemaVersion, 1);

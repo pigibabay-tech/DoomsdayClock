@@ -65,16 +65,24 @@ export async function runScheduledSharedHistory({
 } = {}) {
   const adapter = createBlobsHistoryAdapter(store, key, limit);
   const registryAdapter = createBlobsRegistryAdapter(store, registryKey, CRISIS_REGISTRY_LIMIT);
-  return refreshSharedHistory({
+  let lastFetch = null;
+  const result = await refreshSharedHistory({
     load: adapter.load,
     save: adapter.save,
     loadRegistry: registryAdapter.load,
     saveRegistry: registryAdapter.save,
     fetchItems: async (asOf) => {
-      const result = await fetchServerFeedEvents({ fetchImpl, now: () => asOf });
-      return result.items;
+      const fetched = await fetchServerFeedEvents({ fetchImpl, now: () => asOf });
+      lastFetch = fetched;
+      return fetched.items;
     },
     now,
     limit
+  });
+  // Наблюдаемость для планового запуска: сколько новостей пришло и из каких
+  // источников (полезно при диагностике «пустого» снимка).
+  return Object.assign({}, result, {
+    fetchedCount: lastFetch ? lastFetch.items.length : 0,
+    sourceKeys: lastFetch ? lastFetch.sourceKeys : []
   });
 }
