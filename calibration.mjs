@@ -47,6 +47,7 @@ function runFixture(entry) {
       expected: c.expectedDirection,
       got: gotDirection,
       status: assessment.status,
+      category: article.category || 'unknown',
       index: assessment.index,
       delta: Number(article.itemDeltaSec.toFixed(3)),
       ok
@@ -54,6 +55,13 @@ function runFixture(entry) {
   });
   const total = rows.length;
   const correct = rows.filter((r) => r.ok).length;
+  const statusCounts = { ok: 0, insufficient_data: 0, no_data: 0 };
+  const categoryCounts = {};
+  rows.forEach((r) => {
+    if (statusCounts[r.status] !== undefined) statusCounts[r.status]++;
+    const cat = r.category || 'unknown';
+    categoryCounts[cat] = (categoryCounts[cat] || 0) + 1;
+  });
   return {
     label: entry.label,
     kind: fixture.kind,
@@ -65,7 +73,9 @@ function runFixture(entry) {
       accuracy: total ? Math.round((correct / total) * 1000) / 10 : 0,
       escalation: rows.filter((r) => r.expected === 1).length,
       deescalation: rows.filter((r) => r.expected === -1).length,
-      neutral: rows.filter((r) => r.expected === 0).length
+      neutral: rows.filter((r) => r.expected === 0).length,
+      statuses: statusCounts,
+      categories: categoryCounts
     }
   };
 }
@@ -83,7 +93,7 @@ if (process.argv.includes('--json')) {
       console.log(`${mark} ${r.id} expected=${r.expected} got=${r.got} status=${r.status} index=${r.index} delta=${r.delta}  ${r.title}${ctx}`);
     }
     const m = res.metrics;
-    console.log(`Итого [${res.label}]: ${m.correct}/${m.total} (${m.accuracy}%); эскалация ${m.escalation}, разрядка ${m.deescalation}, нейтральные ${m.neutral}`);
+    console.log(`Итого [${res.label}]: ${m.correct}/${m.total} (${m.accuracy}%); эскалация ${m.escalation}, разрядка ${m.deescalation}, нейтральные ${m.neutral}; статусы ok=${m.statuses.ok}, insufficient=${m.statuses.insufficient_data}, no_data=${m.statuses.no_data}; категории ${JSON.stringify(m.categories)}`);
   }
 }
 
