@@ -1,8 +1,8 @@
 {
-  "name": "Часы Судного Дня (Doomsday Clock Live)",
-  "short_name": "Судный День",
+  "name": "Часы Судного дня (Doomsday Clock Live)",
+  "short_name": "Судный день",
   "version": "1.5.0",
-  "description": "Интерактивный расчет Часов Судного дня на основе анализа мировых угроз и новостей",
+  "description": "Динамическая оценка угроз по мировым новостям: собственный индекс 0–100",
   "start_url": "./index.html",
   "display": "standalone",
   "background_color": "#090c10",

@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#ff2a4b">
-  <meta name="description" content="Интерактивный расчет Часов Судного Дня на основе анализа мировых новостей и угроз цивилизации.">
-  <title>Часы Судного Дня // Doomsday Clock Live</title>
+  <meta name="description" content="Часы Судного дня (DoomsdayClock) — динамическая оценка угроз по мировым новостям: собственный индекс 0–100 и кризисная лента.">
+  <title>Часы Судного дня // Doomsday Clock Live</title>
   <link rel="manifest" href="./manifest.json">
   <style>
     :root {
@@ -840,7 +840,7 @@
       <div class="logo-pulse"></div>
       <div>
         <div class="header-title" data-i18n="app.title">ЧАСЫ СУДНОГО ДНЯ</div>
-        <div class="header-sub" data-i18n="app.subtitle">DOOMSDAY CLOCK // МОНИТОРИНГ УГРОЗ ЦИВИЛИЗАЦИИ</div>
+        <div class="header-sub" data-i18n="app.subtitle">DOOMSDAY CLOCK // ДИНАМИЧЕСКАЯ ОЦЕНКА УГРОЗ ПО МИРОВЫМ НОВОСТЯМ</div>
       </div>
     </div>
     <div class="header-actions">
@@ -884,7 +884,7 @@
         </div>
 
         <div class="clock-disclaimer" data-i18n="clock.disclaimer">
-          Монитор угроз · динамическая оценка угроз по мировым новостям
+          Часы Судного дня · динамическая оценка угроз по мировым новостям
         </div>
         <div class="clock-assessment" id="threatAssessment"></div>
         <div class="clock-crises" id="threatCrisisSummary"></div>
@@ -999,7 +999,7 @@
     <div class="modal-dialog">
       <h3 data-i18n="method.title">КАК ЭТО РАБОТАЕТ</h3>
       <p data-i18n-html="method.intro">
-        <strong>Часы Судного дня (Doomsday Clock)</strong> — проект журнала <em>Bulletin of the Atomic Scientists</em>, учреждённый в 1947 году создателями первой атомной бомбы. Полночь символизирует катастрофу цивилизации, а оставшиеся секунды — уровень угрозы.
+        <strong>«Часы Судного дня» (Doomsday Clock)</strong> — образ, придуманный журналом <em>Bulletin of the Atomic Scientists</em>: полночь символизирует катастрофу цивилизации. Здесь он используется как визуальная шкала для собственной прозрачной модели, которая считает <strong>динамическую оценку угроз по мировым новостям</strong> (индекс 0–100).
       </p>
       <p data-i18n-html="method.principle">
         <strong>Главный принцип: каждая новость либо двигает стрелку к полуночи, либо от неё.</strong>
@@ -1336,9 +1336,9 @@
 
     const I18N = {
       ru: {
-        'app.documentTitle': `Часы Судного Дня — мониторинг угроз`,
+        'app.documentTitle': `Часы Судного дня — динамическая оценка угроз по мировым новостям`,
         'app.title': `ЧАСЫ СУДНОГО ДНЯ`,
-        'app.subtitle': `DOOMSDAY CLOCK // МОНИТОРИНГ УГРОЗ ЦИВИЛИЗАЦИИ`,
+        'app.subtitle': `DOOMSDAY CLOCK // ДИНАМИЧЕСКАЯ ОЦЕНКА УГРОЗ ПО МИРОВЫМ НОВОСТЯМ`,
         'header.audio': `Звук`,
         'header.audioTitle': `Включить/выключить звук`,
         'header.install': `📥 Установить ярлык`,
@@ -1352,7 +1352,7 @@
         'clock.active': `● АКТИВНО`,
         'clock.updated': `Обновлено: только что`,
         'clock.basis': `Справочно Bulletin: {base} сек. | Сдвиг относительно него: {shift} сек.`,
-        'clock.disclaimer': `Монитор угроз · динамическая оценка угроз по мировым новостям`,
+        'clock.disclaimer': `Часы Судного дня · динамическая оценка угроз по мировым новостям`,
         'assessment.label': `Индекс угрозы: {index} / 100 · {trend}`,
         'assessment.trendUp': `растёт`,
         'assessment.trendDown': `снижается`,
@@ -1459,7 +1459,7 @@
         'analyzer.empty': `Введите текст для проверки.`,
         'analyzer.close': `Закрыть`,
         'method.title': `КАК ЭТО РАБОТАЕТ`,
-        'method.intro': `<strong>Часы Судного дня (Doomsday Clock)</strong> — проект журнала <em>Bulletin of the Atomic Scientists</em>, учреждённый в 1947 году создателями первой атомной бомбы. Полночь символизирует катастрофу цивилизации, а оставшиеся секунды — уровень угрозы.`,
+        'method.intro': `<strong>«Часы Судного дня» (Doomsday Clock)</strong> — образ, придуманный журналом <em>Bulletin of the Atomic Scientists</em>: полночь символизирует катастрофу цивилизации. Здесь он используется как визуальная шкала для собственной прозрачной модели, которая считает <strong>динамическую оценку угроз по мировым новостям</strong> (индекс 0–100).`,
         'method.principle': `<strong>Главный принцип: каждая новость либо двигает стрелку к полуночи, либо от неё.</strong>`,
         'method.liEscalation': `<strong>Угроза (эскалация) — «+»:</strong> война, испытания ракет, кибератаки, таяние ледников, вспышки болезней. Такая новость <em>приближает</em> полночь.`,
         'method.liDeescalation': `<strong>Разрядка — «−»:</strong> перемирие, договор о разоружении, инспекции МАГАТЭ, снижение выбросов. Такая новость <em>отодвигает</em> стрелку назад.`,
@@ -1510,9 +1510,9 @@
         'ai.cardBadge': `🤖 ИИ`
       },
       en: {
-        'app.documentTitle': `Doomsday Clock — Threat Monitor`,
+        'app.documentTitle': `Doomsday Clock — dynamic threat assessment from world news`,
         'app.title': `DOOMSDAY CLOCK`,
-        'app.subtitle': `DOOMSDAY CLOCK // CIVILIZATION THREAT MONITOR`,
+        'app.subtitle': `DOOMSDAY CLOCK // DYNAMIC THREAT ASSESSMENT FROM WORLD NEWS`,
         'header.audio': `Sound`,
         'header.audioTitle': `Toggle sound`,
         'header.install': `📥 Install app`,
@@ -1526,7 +1526,7 @@
         'clock.active': `● ACTIVE`,
         'clock.updated': `Updated: just now`,
         'clock.basis': `For reference — Bulletin: {base} s | Shift relative to it: {shift} s`,
-        'clock.disclaimer': `Threat monitor · dynamic assessment of threats from world news`,
+        'clock.disclaimer': `Doomsday Clock · dynamic threat assessment from world news`,
         'assessment.label': `Threat index: {index} / 100 · {trend}`,
         'assessment.trendUp': `rising`,
         'assessment.trendDown': `falling`,
@@ -1633,7 +1633,7 @@
         'analyzer.empty': `Enter some text to check.`,
         'analyzer.close': `Close`,
         'method.title': `HOW IT WORKS`,
-        'method.intro': `<strong>The Doomsday Clock</strong> is a project of the <em>Bulletin of the Atomic Scientists</em>, founded in 1947 by the creators of the first atomic bomb. Midnight symbolizes the collapse of civilization; the seconds remaining show the level of danger.`,
+        'method.intro': `The <strong>Doomsday Clock</strong> is an image coined by the <em>Bulletin of the Atomic Scientists</em>: midnight symbolizes the collapse of civilization. Here it is used as a visual scale for our own transparent model, which computes a <strong>dynamic threat assessment from world news</strong> (index 0–100).`,
         'method.principle': `<strong>Core idea: every news item either moves the hand toward midnight or away from it.</strong>`,
         'method.liEscalation': `<strong>Threat (escalation) — “+”:</strong> war, missile tests, cyberattacks, melting glaciers, disease outbreaks. Such news <em>moves</em> midnight closer.`,
         'method.liDeescalation': `<strong>De-escalation — “−”:</strong> a ceasefire, an arms-control treaty, IAEA inspections, lower emissions. Such news <em>pushes the hand back</em>.`,
@@ -1684,9 +1684,9 @@
         'ai.cardBadge': `🤖 AI`
       },
       zh: {
-        'app.documentTitle': `末日时钟 — 威胁监测`,
+        'app.documentTitle': `末日时钟 — 世界新闻动态威胁评估`,
         'app.title': `末日时钟`,
-        'app.subtitle': `末日时钟 // 文明威胁监测`,
+        'app.subtitle': `末日时钟 // 世界新闻动态威胁评估`,
         'header.audio': `声音`,
         'header.audioTitle': `开启或关闭声音`,
         'header.install': `📥 安装应用`,
@@ -1700,7 +1700,7 @@
         'clock.active': `● 运行中`,
         'clock.updated': `刚刚更新`,
         'clock.basis': `参考 Bulletin：{base} 秒 ｜ 相对偏移：{shift} 秒`,
-        'clock.disclaimer': `威胁监测 · 基于世界新闻的动态威胁评估`,
+        'clock.disclaimer': `末日时钟 · 基于世界新闻的动态威胁评估`,
         'assessment.label': `威胁指数：{index} / 100 · {trend}`,
         'assessment.trendUp': `上升`,
         'assessment.trendDown': `下降`,
@@ -1807,7 +1807,7 @@
         'analyzer.empty': `请输入要检测的文本。`,
         'analyzer.close': `关闭`,
         'method.title': `工作原理`,
-        'method.intro': `<strong>末日时钟（Doomsday Clock）</strong>由第一颗原子弹的创造者于 1947 年创办，现为《<em>原子科学家公报</em>》的项目。午夜象征文明崩溃，剩余秒数表示威胁程度。`,
+        'method.intro': `<strong>末日时钟（Doomsday Clock）</strong>是《<em>原子科学家公报</em>》创造的意象：午夜象征文明崩溃。这里它被用作我们自己透明模型的可视化刻度，该模型计算<strong>基于世界新闻的动态威胁评估</strong>（指数 0–100）。`,
         'method.principle': `<strong>核心原则：每条新闻要么把指针推向午夜，要么把它推离午夜。</strong>`,
         'method.liEscalation': `<strong>威胁（升级）——“+”：</strong>战争、导弹试验、网络攻击、冰川融化、疾病暴发。此类新闻会<em>拉近</em>午夜。`,
         'method.liDeescalation': `<strong>缓和——“−”：</strong>停火、裁军条约、国际原子能机构核查、减排。此类新闻会<em>把指针推回去</em>。`,
