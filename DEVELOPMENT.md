@@ -276,6 +276,33 @@ reliability, status, direction, category, updates[], resolvedBy, resolvedAt }`.
   «улучшает» её. Слой пока не подключён к персистентному серверному пайплайну
   (см. `QA-REPORT.md`).
 
+## P2: реестр кризисов (crisis-registry.mjs)
+
+Персистентный JSON-реестр: события обновляют записи, а не пересчитываются из
+верхушки ленты каждый запуск.
+
+- `applyEventsToRegistry(registry, items, asOf, options)` — нормализует события
+  (будущие по всем штампам исключаются), группирует по `clusterId` (авторитетен),
+  иначе по `eventKey`/id/URL/заголовку; дедуплицирует update; считает
+  `firstSeen`/`lastSeen` по времени публикации/происшествия (не по `availableAt`
+  повторного сбора), `peakMagnitude`, `currentMagnitude`, `conflict`,
+  `stale` после 7 дней; `resolves` закрывает цель, если она не новее закрытия;
+  более новое событие переоткрывает закрытый кризис.
+- `sanitizeRegistry`, `normalizeCrisisRecord` — битый JSON/пустые записи
+  безопасны, лимит 200, сортировка/дедуп по `id`.
+- `registryCrisisStates(registry, asOf)` — состояния, совместимые по смыслу с
+  `buildCrisisStates` (active/stale/resolved/conflict, null для conflict).
+- `registryToClockItems(registry)` — активные/устаревшие кризисы превращаются в
+  синтетические новости для `computeClock` (обратная величина `severity` →
+  `aiScore`), resolved/conflict исключаются. Выпавший из ленты кризис остаётся
+  в реестре и продолжает влиять на снимок.
+- `registrySummary(registry)` — счётчики по статусам для наблюдаемости.
+- Подключение: `shared-history-service.refreshSharedHistory` принимает
+  `loadRegistry/saveRegistry`; `shared-history-netlify` хранит реестр в Blobs
+  ключом `doomsday-crisis-registry-v1` (store `doomsday-history`);
+  `history-snapshot` возвращает `registryCounts`. Без registry-адаптеров
+  поведение прежнее (снимок из текущей ленты).
+
 ## История показаний
 
 - Снимок показания создаётся из результата `computeClock` и привязан к его `asOf`:
@@ -364,10 +391,13 @@ node calibration.mjs --json    # то же в JSON
     при одинаковом `asOf`, сортировка/лимит;
   - `appendSharedSnapshot`.
 - `shared-history-service.mjs`:
-  - `refreshSharedHistory({ load, save, fetchItems, now })` — оркестрация
-    fetch→build→load→append→save, без привязки к Netlify (Blobs/Function
-    подключаются тонким адаптером); пустой сбор (`items=[]`) возвращает
-    `skipped: true`, `reason: 'empty_fetch'` и не перезаписывает историю;
+  - `refreshSharedHistory({ load, save, fetchItems, now, loadRegistry, saveRegistry })` —
+    оркестрация fetch→build→load→append→save, без привязки к Netlify
+    (Blobs/Function подключаются тонким адаптером); при переданных
+    registry-адаптерах события обновляют реестр кризисов, а снимок строится из
+    `registryToClockItems(registry)`; пустой сбор (`items=[]`) возвращает
+    `skipped: true`, `reason: 'empty_fetch'` и не перезаписывает ни историю, ни
+    реестр;
   - `buildSharedHistoryPayload(history)` — публичный read-only JSON для клиента
     (`schemaVersion`, `modelVersion`, `updatedAt`, `snapshots`).
 
@@ -376,7 +406,9 @@ node calibration.mjs --json    # то же в JSON
   с fallback RSS → AllOrigins → прямой Reddit; упавший источник не ломает остальные.
 - `shared-history-netlify.mjs`: `createBlobsHistoryAdapter(store)` (get/set,
   JSON-payload `{schemaVersion, modelVersion, updatedAt, snapshots}`),
-  `runScheduledSharedHistory({ store, fetchImpl, now })` — плановый снимок в Blobs.
+  `createBlobsRegistryAdapter(store)` (ключ `doomsday-crisis-registry-v1`),
+  `runScheduledSharedHistory({ store, fetchImpl, now })` — плановый снимок и
+  реестр в Blobs.
 
 - `netlify/functions/history-snapshot.mjs` + `package.json`: Scheduled Function
   (`*/30 * * * *`, store `doomsday-history`, `@netlify/blobs`); обёртка не
@@ -392,9 +424,14 @@ node calibration.mjs --json    # то же в JSON
   текущей `MODEL_VERSION`), `refreshSharedHistoryView()`; при ошибке сети/URL
   молча остаётся локальная история; график и тренд используют объединённый вид.
 
-Осталось для S1+: задеплоить `netlify.toml`/функции на сайт
-`doomsday-clock-ai` (см. `DEPLOY.md`), проверить общую историю и ИИ-прокси в
-проде (деплой — только после явного «да» и входа в Netlify).
+Деплой S1+ выполнен 18.12.2026 (после явного «да»): бэкенд на
+`doomsday-clock-ai` — `history`, `history-snapshot`, `score`; Blobs store
+`doomsday-history` (`doomsday-history-v1` + `doomsday-crisis-registry-v1`);
+`GET /.netlify/functions/history` → 200 JSON, `score OPTIONS` → 204. Первый
+снимок создан тем же кодом (`index=62.4`, 20 новостей/4 значимых). Плановый
+`history-snapshot` — каждые 30 минут (первый автоматический запуск ещё
+наблюдается). Статический фронтенд на GitHub Pages ещё не опубликован —
+push/релиз только по отдельному «да».
 
 ## Проверка модели
 
@@ -454,7 +491,10 @@ node calibration.mjs
   direction/severity/category, confidence null при неизвестности;
 - `event-layer.mjs`: хранимые записи событий, источники, обновления, отсутствие
   новостей не закрывает событие; будущее исключается по всем штампам, resolved
-  обнуляет direction (итого тесты 79/79);
+  обнуляет direction (итого тесты 85/85);
+- P2 `crisis-registry.mjs`: персистентный реестр кризисов, `resolves`/переоткрытие,
+  `registryToClockItems`, сохранение в Netlify Blobs (`doomsday-crisis-registry-v1`)
+  и питание снимка общей истории из реестра;
 - единое правило будущего (`eventIsFuture`) для часов/кризисов/event-layer;
   затухание событий без даты по `availableAt`; свежий представитель кластера
   важнее веса старого источника; `seconds` для разрядки до `baseSeconds+60`;
@@ -466,9 +506,9 @@ node calibration.mjs
   только у разрядки, TTL кэша 7 дней, null/id-less ответы пропускаются;
 - безопасность клиента: удаление новости без inline-onclick, экранирование
   ключевых слов, внешние ссылки только `http(s)`;
-- мутационное тестирование: `mutation-test.mjs` — 23 мутанта по 5 модулям
+- мутационное тестирование: `mutation-test.mjs` — 25 мутантов по 6 модулям
   (`model.js`, `shared-history-service`, `score.js`, `event-layer`,
-  `server-feeds`), 23/23 убито;
+  `server-feeds`, `crisis-registry`), 25/25 убито;
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
   20/20 синтетика и 30/30 исторические направления, сторона индекса 50/50,
   нейтральные не дают индекса, вложенные слова угрозы внутри фразы разрядки
@@ -514,6 +554,8 @@ shared-history-service.mjs оркестрация снимка: refreshSharedHis
 server-feeds.mjs серверные парсеры лент (rss2json/Reddit) и fetchServerFeedEvents
 shared-history-netlify.mjs адаптер Netlify Blobs (get/set) и runScheduledSharedHistory
 event-layer.mjs  слой хранимых событий: normalizeEventRecord, applyEventRecord, buildEventRecords
+crisis-registry.mjs P2-реестр кризисов: applyEventsToRegistry, registryCrisisStates,
+                registryToClockItems, registrySummary, sanitizeRegistry
 benchmark.mjs   бенчмарк модели и наивных баз на метках калибровки
 mutation-test.mjs мини-мутатор model.js (18 смысловых мутантов, отчёт killed/survived/timeout)
 heldout.mjs     прогон отложенного набора (heldout-v1/v2; --fixture=...)
