@@ -417,6 +417,18 @@ test('mutation-test: мутанты уникальны и каждый нахо�
   assert.ok(MUTANTS.length >= 15);
 });
 
+test('деплой: netlify.toml, обёртка score и URL общей истории согласованы', () => {
+  const toml = fs.readFileSync(path.join(ROOT, 'netlify.toml'), 'utf8');
+  assert.match(toml, /functions\s*=\s*"netlify\/functions"/);
+  assert.match(toml, /publish\s*=\s*"ai-proxy\/public"/);
+  const html = fs.readFileSync(HTML_PATH, 'utf8');
+  assert.ok(html.includes("SHARED_HISTORY_URL = 'https://doomsday-clock-ai.netlify.app/.netlify/functions/history'"));
+  const wrapper = requireFromHere(path.join(ROOT, 'netlify', 'functions', 'score.js'));
+  assert.equal(typeof wrapper.handler, 'function');
+  const direct = requireFromHere(path.join(ROOT, 'ai-proxy', 'netlify', 'functions', 'score.js'));
+  assert.equal(wrapper.handler, direct.handler, 'обёртка указывает на тот же обработчик');
+});
+
 test('calibration/bulletin-reference.json: 28 справочных точек, структура и последняя 85с', () => {
   const ref = JSON.parse(fs.readFileSync(path.join(ROOT, 'calibration', 'bulletin-reference.json'), 'utf8'));
   assert.equal(ref.kind, 'bulletin-reference-only');

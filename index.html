@@ -1130,9 +1130,10 @@
     const AI_TIMEOUT_MS = 25000;     // через сколько считать посредник недоступным
     const AI_CATEGORIES = ['nuclear', 'conflict', 'climate', 'technology', 'biology'];
 
-    // Общая история (S1+): после деплоя Netlify Function сюда вписывается URL
-    // публичного read-only endpoint. Пусто — используется только локальная история.
-    const SHARED_HISTORY_URL = '';
+    // Общая история (S1+): публичный read-only endpoint на существующем
+    // Netlify-сайте. Если функция ещё не задеплоена/недоступна, клиент молча
+    // остаётся на локальной истории (fallback).
+    const SHARED_HISTORY_URL = 'https://doomsday-clock-ai.netlify.app/.netlify/functions/history';
 
     // Посредник настроен? Пока в адресе стоит заглушка — ИИ считаем выключенным.
     function aiConfigured() {

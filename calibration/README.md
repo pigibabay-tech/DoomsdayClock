@@ -19,6 +19,13 @@ node calibration.mjs --json
 словарную модель с наивными базовыми линиями на тех же метках: `majority-class`,
 `always-escalation`, `always-deescalation`, `always-neutral`, `lexicon-simple`.
 
+Отложенные наборы (не для настройки, фиксируются до прогона):
+- `node heldout.mjs` — `heldout-v1.json` (первый прогон 11/15; после общих
+  правок словаря 15/15 — набор использован для настройки);
+- `node heldout.mjs --fixture=calibration/heldout-v2.json` — `heldout-v2.json`
+  (первый прогон 15/15, 100%). Оба набора составлены разработчиком; это не
+  независимый скрытый набор.
+
 ## Датасеты
 
 - `cases.json` — 20 нейтральных синтетических формулировок (10 эскалация,

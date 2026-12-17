@@ -1,0 +1,9 @@
+# Единый деплой из корня проекта на существующий сайт doomsday-clock-ai:
+# функции score (ИИ-прокси), history (read-only общая история) и
+# history-snapshot (плановый снимок в Netlify Blobs).
+[build]
+  functions = "netlify/functions"
+  publish = "ai-proxy/public"
+
+# Scheduled Function (расписание задаётся в самой функции: */30 * * * *).
+# Хранилище — Netlify Blobs store 'doomsday-history' (создаётся автоматически).

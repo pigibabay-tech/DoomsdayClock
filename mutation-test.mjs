@@ -126,7 +126,8 @@ const COPY_ITEMS = [
   'model.js', 'index.html', 'model-harness.mjs', 'model.test.mjs',
   'shared-history.mjs', 'shared-history-service.mjs', 'shared-history-netlify.mjs',
   'server-feeds.mjs', 'event-layer.mjs', 'benchmark.mjs', 'sw.js', 'manifest.json',
-  'calibration', 'ai-proxy/netlify/functions/score.js', 'package.json'
+  'calibration', 'ai-proxy/netlify/functions/score.js', 'package.json',
+  'netlify.toml', 'netlify/functions/score.js', 'mutation-test.mjs'
 ];
 
 function copyProject(dest) {

@@ -374,14 +374,16 @@ node calibration.mjs --json    # то же в JSON
 - Scheduled Function `history-snapshot.mjs` пишет снимок в Blobs; отдельная
   read-only функция `history.mjs` отдаёт публичный JSON для клиента
   (`SHARED_HISTORY_URL` после деплоя = `https://<site>.netlify.app/.netlify/functions/history`).
-- Клиент (`index.html`): `SHARED_HISTORY_URL` (пустой до деплоя), только чтение
+- Клиент (`index.html`): `SHARED_HISTORY_URL` указывает на
+  `https://doomsday-clock-ai.netlify.app/.netlify/functions/history`
+  (до деплоя функции запрос молча падает в fallback), только чтение
   `fetchSharedHistory(url)`, `viewHistoryList()` (локальная + общая история
   текущей `MODEL_VERSION`), `refreshSharedHistoryView()`; при ошибке сети/URL
   молча остаётся локальная история; график и тренд используют объединённый вид.
 
-Осталось для S1+: задеплоить Scheduled Function/Blobs, заполнить
-`SHARED_HISTORY_URL`, проверить общую историю в проде (деплой — только по
-отдельному «да»).
+Осталось для S1+: задеплоить `netlify.toml`/функции на сайт
+`doomsday-clock-ai` (см. `DEPLOY.md`), проверить общую историю и ИИ-прокси в
+проде (деплой — только после явного «да» и входа в Netlify).
 
 ## Проверка модели
 
@@ -440,11 +442,11 @@ node calibration.mjs
   закрытие кризиса разрядкой) и ИИ-контракт `aiScore/aiCategory` →
   direction/severity/category, confidence null при неизвестности;
 - `event-layer.mjs`: хранимые записи событий, источники, обновления, отсутствие
-  новостей не закрывает событие (итого тесты 69/69);
+  новостей не закрывает событие (итого тесты 71/71);
 - ИИ-контракт: прокси `ai-proxy/netlify/functions/score.js` возвращает
   `direction/magnitude/confidence/eventKey/resolves` (score согласован со
   знаком direction), клиент применяет поля к новости; `aiConfidence` учитывается
-  в `normalizeEvent` (итого 69 тестов);
+  в `normalizeEvent` (итого 71 тестов);
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
   20/20 синтетика и 30/30 исторические направления, сторона индекса 50/50,
   нейтральные не дают индекса, вложенные слова угрозы внутри фразы разрядки
@@ -492,7 +494,10 @@ shared-history-netlify.mjs адаптер Netlify Blobs (get/set) и runSchedule
 event-layer.mjs  слой хранимых событий: normalizeEventRecord, applyEventRecord, buildEventRecords
 benchmark.mjs   бенчмарк модели и наивных баз на метках калибровки
 mutation-test.mjs мини-мутатор model.js (18 смысловых мутантов, отчёт killed/survived/timeout)
-heldout.mjs     прогон отложенного набора calibration/heldout-v1.json (один раз)
+heldout.mjs     прогон отложенного набора (heldout-v1/v2; --fixture=...)
+netlify.toml    единый деплой из корня: functions=netlify/functions, publish=ai-proxy/public
+netlify/functions/score.js обёртка на ai-proxy/netlify/functions/score.js для общего деплоя
+DEPLOY.md       инструкция деплоя общей истории (нужны вход Netlify и явное «да»)
 MODEL-SPEC.md   спецификация модели v1.0 и критерии успеха QA (уровни 0–1)
 QA-REPORT.md    промежуточный QA-отчёт (честно: что проверено и что нет)
 netlify/functions/history-snapshot.mjs Netlify Scheduled Function (раз в 30 мин, пишет снимок)
