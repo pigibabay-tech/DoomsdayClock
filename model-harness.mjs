@@ -79,7 +79,7 @@ export function loadModel() {
     constants: evaluate(`({
       BASE_SECONDS, ITEM_DELTA_CAP, ITEM_DELTA_SOFT, NEWS_HALF_LIFE_DAYS,
       CLOCK_SOFTNESS, RANGE_TOWARD, RANGE_AWAY, CONFIDENCE_ITEMS,
-      SIGNIFICANT_DELTA, SOURCE_WEIGHT_DEFAULT
+      SIGNIFICANT_DELTA, SOURCE_WEIGHT_DEFAULT, MODEL_VERSION
     })`),
     scenarioKeys: evaluate('Object.keys(SCENARIOS)'),
     scenario: (key) => evaluate(`SCENARIOS[${JSON.stringify(key)}]`),

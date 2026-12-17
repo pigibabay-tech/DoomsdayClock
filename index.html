@@ -1250,6 +1250,11 @@
     const EVENT_SCHEMA_VERSION = 1;
     const EVENT_PRECISIONS = ['exact', 'date', 'unknown'];
 
+    // Версия модели для истории/калибровки: v1 — старая шкала от Bulletin,
+    // v2 — независимый симметричный индекс угрозы 0…100. При смене формулы
+    // версию поднимать, чтобы не смешивать несопоставимые снимки.
+    const MODEL_VERSION = 2;
+
     // Пороги DEFCON под реальный достижимый диапазон симметричной модели
     // (~59…111 секунд): 1 ≤65, 2 ≤75, 3 ≤90, 4 ≤100, 5 >100.
     // Все пять уровней достижимы, базис 85 остаётся в DEFCON 3.
@@ -3478,6 +3483,7 @@
 
       return {
         schemaVersion: 1,
+        modelVersion: MODEL_VERSION,
         asOf: result.asOf,
         status: status,
         index: index,
@@ -3536,7 +3542,11 @@
       const status = entry.status === 'ok' || entry.status === 'insufficient_data' ||
         entry.status === 'no_data'
         ? entry.status : (index === null ? 'no_data' : 'ok');
+      const mvRaw = Number(entry.modelVersion);
+      const modelVersion = Number.isInteger(mvRaw) && mvRaw > 0
+        ? mvRaw : (index !== null ? MODEL_VERSION : 1);
       return {
+        modelVersion: modelVersion,
         asOf: new Date(time).toISOString(),
         seconds: Math.round(seconds),
         shift: Number.isFinite(shift) ? Math.round(shift * 10) / 10 : 0,
@@ -3576,7 +3586,8 @@
         && a.confidence === b.confidence
         && a.index === b.index
         && a.direction === b.direction
-        && a.status === b.status;
+        && a.status === b.status
+        && a.modelVersion === b.modelVersion;
     }
 
     function snapshotFromClockResult(result, baseSeconds) {
@@ -3592,7 +3603,8 @@
         totalCount: result.totalCount,
         index: assessment ? assessment.index : null,
         direction: assessment ? assessment.direction : 0,
-        status: assessment ? assessment.status : 'no_data'
+        status: assessment ? assessment.status : 'no_data',
+        modelVersion: assessment ? assessment.modelVersion : MODEL_VERSION
       });
     }
 
@@ -3605,7 +3617,8 @@
       const minDelta = typeof opts.minDelta === 'number' &&
         Number.isFinite(opts.minDelta) && opts.minDelta >= 0 ? opts.minDelta : 1;
       const list = sanitizeHistory(history || [], HISTORY_LIMIT)
-        .filter((s) => typeof s.index === 'number' && Number.isFinite(s.index));
+        .filter((s) => s.modelVersion === MODEL_VERSION &&
+          typeof s.index === 'number' && Number.isFinite(s.index));
       if (list.length === 0) {
         return {
           status: 'no_data', direction: 0, delta: 0,

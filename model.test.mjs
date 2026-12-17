@@ -929,6 +929,19 @@ test('snapshotFromClockResult: снимок берёт значения из р�
   assert.equal(snap.index, assessment.index);
   assert.equal(snap.direction, assessment.direction);
   assert.equal(snap.status, assessment.status);
+  assert.equal(snap.modelVersion, C.MODEL_VERSION);
+  assert.equal(assessment.modelVersion, C.MODEL_VERSION);
+});
+
+test('computeThreatTrend: снимки другой версии модели не смешиваются с текущей', () => {
+  const oldVersion = model.computeThreatTrend([
+    historySnapshot('2026-12-18T10:00:00.000Z', 80, { index: 10, modelVersion: 1 }),
+    historySnapshot('2026-12-19T10:00:00.000Z', 78, { index: 55, modelVersion: 2 }),
+    historySnapshot('2026-12-20T10:00:00.000Z', 76, { index: 60, modelVersion: 2 })
+  ]);
+  assert.equal(oldVersion.status, 'ok');
+  assert.equal(oldVersion.fromIndex, 55);
+  assert.equal(oldVersion.toIndex, 60);
 });
 
 test('computeThreatTrend: растёт/снижается по истории индекса, уважает окно и нехватку данных', () => {
