@@ -500,6 +500,7 @@ netlify/functions/score.js обёртка на ai-proxy/netlify/functions/score.
 DEPLOY.md       инструкция деплоя общей истории (нужны вход Netlify и явное «да»)
 MODEL-SPEC.md   спецификация модели v1.0 и критерии успеха QA (уровни 0–1)
 QA-REPORT.md    промежуточный QA-отчёт (честно: что проверено и что нет)
+P2-RESEARCH.md  черновик исследовательской повестки P2 (не реализация)
 netlify/functions/history-snapshot.mjs Netlify Scheduled Function (раз в 30 мин, пишет снимок)
 netlify/functions/history.mjs публичный read-only GET общей истории (CORS, кэш 60с)
 package.json    зависимости/скрипты для Netlify Function (@netlify/blobs); не сборка
