@@ -185,6 +185,7 @@ DEFCON 5. Все пять уровней достижимы на 0…100.
 | `confidence` | `0…1`, если задано; по умолчанию `null` (неизвестно, не ноль) |
 | `halfLifeDays` | положительное число или `NEWS_HALF_LIFE_DAYS` (14) |
 | `clusterId` / `version` | id кластера (trim) или `null`; версия — целое > 0, иначе `1` |
+| `eventKey` | необязательный ключ события от ИИ/сервера (trim) или `null`; входит в ключи дедупликации наравне с id/URL/заголовком |
 | `status` | `active` (по умолчанию) или `resolved` (явное завершение; `resolved:true` тоже понимается) |
 
 Явные `direction`/`severity` из входа сохраняются (если валидны), иначе считаются
@@ -348,6 +349,9 @@ node calibration.mjs --json    # то же в JSON
   (`*/30 * * * *`, store `doomsday-history`, `@netlify/blobs`); обёртка не
   импортируется тестами (пакет не установлен локально), логика покрыта через
   `shared-history-netlify.mjs`.
+- Scheduled Function `history-snapshot.mjs` пишет снимок в Blobs; отдельная
+  read-only функция `history.mjs` отдаёт публичный JSON для клиента
+  (`SHARED_HISTORY_URL` после деплоя = `https://<site>.netlify.app/.netlify/functions/history`).
 - Клиент (`index.html`): `SHARED_HISTORY_URL` (пустой до деплоя), только чтение
   `fetchSharedHistory(url)`, `viewHistoryList()` (локальная + общая история
   текущей `MODEL_VERSION`), `refreshSharedHistoryView()`; при ошибке сети/URL
@@ -409,7 +413,10 @@ node calibration.mjs
   load→fetch→build→save с инъекцией зависимостей;
 - `server-feeds` + `shared-history-netlify` + Netlify wrapper: парсеры
   RSS/Reddit, fallback источников, Blobs-адаптер, плановый прогон снимка и
-  клиентское чтение общей истории с fallback (тесты 59/59);
+  клиентское чтение общей истории с fallback;
+- `eventKey` в дедупликации (пересказы с общим ключом) и ИИ-контракт
+  `aiScore/aiCategory` → direction/severity/category, confidence null при
+  неизвестности (тесты 61/61);
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
   20/20 синтетика и 30/30 исторические направления, нейтральные не дают индекса,
   вложенные слова угрозы внутри фразы разрядки поглощаются;
@@ -452,7 +459,8 @@ shared-history-service.mjs оркестрация снимка: refreshSharedHis
                 load/save/fetchItems) и buildSharedHistoryPayload
 server-feeds.mjs серверные парсеры лент (rss2json/Reddit) и fetchServerFeedEvents
 shared-history-netlify.mjs адаптер Netlify Blobs (get/set) и runScheduledSharedHistory
-netlify/functions/history-snapshot.mjs Netlify Scheduled Function (раз в 30 мин)
+netlify/functions/history-snapshot.mjs Netlify Scheduled Function (раз в 30 мин, пишет снимок)
+netlify/functions/history.mjs публичный read-only GET общей истории (CORS, кэш 60с)
 package.json    зависимости/скрипты для Netlify Function (@netlify/blobs); не сборка
 model-harness.mjs Node-харнес: загружает model.js и inline-скрипт в vm-контекст
 model.test.mjs  Node-тесты расчётной модели (без браузера и сети)

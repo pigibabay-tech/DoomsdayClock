@@ -426,6 +426,9 @@
       const cluster = item.clusterId !== undefined && item.clusterId !== null
         ? String(item.clusterId).trim() : '';
       if (cluster) keys.push('cluster:' + cluster);
+      const eventKey = item.eventKey !== undefined && item.eventKey !== null
+        ? String(item.eventKey).trim() : '';
+      if (eventKey) keys.push('eventKey:' + eventKey);
       const url = canonicalNewsUrl(item.link || item.url);
       if (url) keys.push('url:' + url);
       const title = normalizeTitleKey(item.title);
@@ -554,6 +557,9 @@
       const clusterRaw = item.clusterId !== undefined && item.clusterId !== null
         ? String(item.clusterId).trim() : '';
       const clusterId = clusterRaw || null;
+      const eventKeyRaw = item.eventKey !== undefined && item.eventKey !== null
+        ? String(item.eventKey).trim() : '';
+      const eventKey = eventKeyRaw || null;
 
       const versionRaw = Number(item.version);
       const version = Number.isInteger(versionRaw) && versionRaw > 0
@@ -587,6 +593,7 @@
         confidence: confidence,
         halfLifeDays: halfLifeDays,
         clusterId: clusterId,
+        eventKey: eventKey,
         version: version,
         status: status,
         date: legacyDate

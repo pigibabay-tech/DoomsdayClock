@@ -538,6 +538,39 @@ test('computeClock: дубль по id/url/clusterId/title не считаетс
   assert.equal(byUrlVariants.significantCount, single.significantCount);
 });
 
+test('ИИ-контракт: aiScore/aiCategory задают direction/severity/category события', () => {
+  const positive = model.normalizeEvent({
+    id: 'ai-pos', title: 'Нейтральный заголовок', summary: '', date: '2026-12-15',
+    aiScore: 4, aiCategory: 'nuclear'
+  });
+  const negative = model.normalizeEvent({
+    id: 'ai-neg', title: 'Нейтральный заголовок', summary: '', date: '2026-12-15',
+    aiScore: -4, aiCategory: 'conflict'
+  });
+  assert.equal(positive.direction, 1);
+  assert.ok(positive.severity > 0.9 && positive.severity <= 1);
+  assert.equal(positive.category, 'nuclear');
+  assert.equal(negative.direction, -1);
+  assert.ok(negative.severity > 0.9 && negative.severity <= 1);
+  assert.equal(negative.category, 'conflict');
+  assert.equal(positive.confidence, null, 'неизвестная уверенность остаётся null, не 0');
+});
+
+test('eventKey: общий eventKey склеивает пересказы в один кластер', () => {
+  const a = escalationItem({ id: 'ek-1', title: 'Война', summary: '', link: 'https://example.test/ek1', eventKey: '  evt-42  ' });
+  const b = escalationItem({ id: 'ek-2', title: 'Война', summary: '', link: 'https://example.test/ek2', eventKey: 'evt-42' });
+  // Заголовок короткий (не дедуплицируется по названию), общий только eventKey.
+  assert.equal(model.computeClock([a, b], 85, AS_OF).duplicateCount, 1);
+  const one = model.computeClock([a], 85, AS_OF);
+  const both = model.computeClock([a, b], 85, AS_OF);
+  const reversed = model.computeClock([b, a], 85, AS_OF);
+  assert.equal(both.seconds, one.seconds);
+  assert.equal(both.shift, one.shift);
+  assert.equal(both.significantCount, one.significantCount);
+  assert.equal(reversed.seconds, both.seconds);
+  assert.equal(model.normalizeEvent(a).eventKey, 'evt-42');
+});
+
 test('computeClock: одинаковые короткие заголовки не склеиваются по названию', () => {
   const first = escalationItem({ id: 'short-1', title: 'Война', link: 'https://example.test/1' });
   const second = escalationItem({ id: 'short-2', title: 'Война', link: 'https://example.test/2', date: '2026-12-10' });
@@ -954,6 +987,7 @@ test('normalizeEvent: схема v1 без ломки старых полей и
   assert.equal(ev.confidence, null);
   assert.equal(ev.halfLifeDays, 14);
   assert.equal(ev.clusterId, null);
+  assert.equal(ev.eventKey, null);
   assert.equal(ev.version, 1);
   assert.equal(ev.status, 'active');
   assert.deepEqual(plain(model.normalizeEvent(ev)), ev);
