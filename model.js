@@ -1,0 +1,977 @@
+/* DoomsdayClock — чистая модель (классический скрипт без сборки).
+ * Загружается до inline-скрипта в index.html; используется Node-харнесом и калибровкой.
+ * Здесь нет DOM, сети и localStorage — только константы и чистые функции. */
+
+    const THREAT_CATEGORIES = {
+      nuclear: {
+        id: 'nuclear',
+        name: "Ядерная угроза и ОМП",
+        icon: "☢️",
+        color: "#ff334b",
+        weight: 2.5,
+        escalationKeywords: [
+          "nuclear", "warhead", "icbm", "enrichment", "uranium", "plutonium", "tactical nuke",
+          "atomic", "missile test", "nuclear test", "deterrence", "sarmat", "yars", "hypersonic", "proliferation",
+          "ядерн", "боеголов", "мбр", "обогащени", "уран", "плутони", "тактическ", "полигон",
+          "сдерживани", "сармат", "ярс", "триад", "атомн", "ракет", "баллистическ",
+          "боеготовност", "ядерн удар", "ядерн испытани"
+        ],
+        deescalationKeywords: [
+          "disarmament", "iaea", "non-proliferation", "nuclear treaty", "new start", "inspection",
+          "разоружени", "магатэ", "снв", "нераспространени", "инспекци", "денуклеаризаци"
+        ],
+        // Договоры и инспекции: их нарушение — эскалация, даже если рядом стоит
+        // слово «соглашение». Обычная разрядка («разоружение») сюда не входит.
+        treatyKeywords: [
+          "non-proliferation", "nuclear treaty", "new start", "inspection",
+          "снв", "нераспространени", "инспекци"
+        ]
+      },
+      conflict: {
+        id: 'conflict',
+        name: "Геополитические конфликты",
+        icon: "⚔️",
+        color: "#ff9800",
+        weight: 1.5,
+        escalationKeywords: [
+          "war", "warfare", "invasion", "airstrike", "offensive", "mobilization", "tank", "drone",
+          "casualties", "martial law", "frontline", "escalation", "skirmish", "missile", "combat",
+          "attack", "strike", "military", "troops", "clashes", "shelling",
+          "coup", "protest", "unrest", "riot", "terror",
+          "войн", "вторжени", "наступлени", "мобилизаци", "военное положени", "авиаудар", "беспилотник",
+          "дрон", "эскалаци", "обстрел", "фронт", "ракетн", "боевые действия", "нато",
+          "блокад", "перехват", "столкновени", "удар", "атак", "погиб", "жертв", "kill",
+          // Официальная лексика, которой раньше не было в словаре вовсе.
+          "спецопераци", "сво", "военн операци", "специальн военн", "вооруженн конфликт",
+          "переворот", "путч", "протест", "беспорядк", "оккуп", "боеготовност",
+          "теракт", "повстанц", "мятеж"
+        ],
+        deescalationKeywords: [
+          "ceasefire", "peace talks", "truce", "peace treaty", "diplomacy", "prisoner exchange",
+          "demilitarized", "negotiations", "перемири", "мирн", "дипломати", "обмен пленными",
+          "демилитаризаци", "переговор", "соглашени",
+          "деэскалаци", "разрядк", "прекращени огня"
+        ],
+        // Перемирие, переговоры, соглашения: «разрыв», «срыв», «выход», «отказ»
+        // рядом с ними — это эскалация, а не разрядка.
+        treatyKeywords: [
+          "ceasefire", "peace talks", "truce", "peace treaty", "negotiations",
+          "перемири", "переговор", "соглашени", "прекращени огня"
+        ]
+      },
+      climate: {
+        id: 'climate',
+        name: "Климатический кризис",
+        icon: "🌱",
+        color: "#00e676",
+        weight: 2.0,
+        escalationKeywords: [
+          "climate", "global warming", "heatwave", "glacier melt", "drought", "emissions", "wildfire",
+          "tipping point", "permafrost", "sea level", "acidification", "catastrophe", "antarctica",
+          "cyclone", "flood", "hurricane", "typhoon", "storm",
+          "климат", "потепление", "рекордная жара", "таяние ледник", "засух", "выброс", "пожар",
+          "мерзлот", "уровень океан", "наводнени", "экологическ", "ледник",
+          "антарктид", "арктик", "гренланди", "тайфун", "ураган"
+        ],
+        deescalationKeywords: [
+          "renewable", "emissions cut", "green energy", "reforestation", "climate pact", "paris agreement",
+          "возобновляем", "сокращение выбросов", "зеленая энергетик", "лесовосстановлени", "климатическ пакт",
+          "снижение выбросов", "энергопереход"
+        ],
+        treatyKeywords: [
+          "climate pact", "paris agreement", "климатическ пакт"
+        ]
+      },
+      technology: {
+        id: 'technology',
+        name: "ИИ и разрушительные технологии",
+        icon: "🤖",
+        color: "#00d2ff",
+        weight: 2.0,
+        escalationKeywords: [
+          "ai", "artificial intelligence", "superintelligence", "agi", "autonomous weapon", "cyberattack",
+          "grid hack", "deepfake", "zero-day", "malware", "bioweapon", "infrastructure attack",
+          "cyber", "hack",
+          "ии", "искусственный интеллект", "сверхинтеллект", "автономное оружие", "кибератак",
+          "взлом энергосистем", "уязвимост", "боевой робот", "дипфейк",
+          "блэкаут", "эксплойт", "энергосистем", "scada", "отключени"
+        ],
+        deescalationKeywords: [
+          "ai safety", "ai regulation", "cyber treaty", "ethical ai", "tech pact",
+          "безопасность ии", "регулирование ии", "киберпакт", "этичный ии", "мораторий"
+        ],
+        treatyKeywords: [
+          "cyber treaty", "tech pact", "киберпакт", "мораторий"
+        ]
+      },
+      biology: {
+        id: 'biology',
+        name: "Биобезопасность и пандемии",
+        icon: "☣️",
+        color: "#ea80fc",
+        weight: 1.5,
+        escalationKeywords: [
+          "pandemic", "bird flu", "h5n1", "gain of function", "pathogen", "virus outbreak", "biohazard",
+          "laboratory leak", "contagion", "mutation", "ebola", "outbreak", "epidemic",
+          "пандеми", "птичий грипп", "биологическое оружие", "патоген", "вспышк", "вирус",
+          "лабораторн утечк", "мутаци", "эпидеми"
+        ],
+        deescalationKeywords: [
+          "vaccine", "who treaty", "containment", "cure", "eradication",
+          "вакцин", "пакт воз", "локализаци", "ликвидация эпидеми", "противовирусн"
+        ],
+        treatyKeywords: [
+          "who treaty", "пакт воз"
+        ]
+      }
+    };
+
+    // Официальное положение часов (Bulletin of the Atomic Scientists).
+    // На 27.01.2026 — 85 секунд до полуночи. Обновляется раз в год.
+    const BASE_SECONDS = 85;
+
+    /* ===== Константы модели часов =====
+     * Подобраны замерами на живой ленте (снимок 12.12.2026, 26 новостей).
+     * Держим все в одном месте, чтобы калибровать, не читая формулы.
+     */
+    const ITEM_DELTA_CAP = 2.2;      // максимум вклада одной новости, секунды
+    const ITEM_DELTA_SOFT = 4;       // «мягкость» сжатия: больше — плавнее отклик
+    const NEWS_HALF_LIFE_DAYS = 14;  // полураспад свежести (важен для смеси старых и свежих)
+    const CLOCK_SOFTNESS = 6;        // чувствительность общих часов: больше — спокойнее
+    // Базовая политика симметрична: движение к полуночи и от неё равноправно.
+    // Асимметрия — кандидат для калибровки, а не скрытый множитель.
+    const RANGE_TOWARD = 60;         // максимум сдвига К полуночи, секунды
+    const RANGE_AWAY = 60;           // максимум сдвига ОТ полуночи, секунды
+    const CONFIDENCE_ITEMS = 4;      // сколько значимых новостей дают «уверенность» 50%
+    const SIGNIFICANT_DELTA = 0.2;   // порог значимости вклада новости, секунды
+    const TITLE_DEDUP_MIN_LENGTH = 20; // короткие заголовки не склеиваем по названию
+
+    // Схема события v1 (расширяет поля новости, старые поля сохраняются).
+    const EVENT_SCHEMA_VERSION = 1;
+    const EVENT_PRECISIONS = ['exact', 'date', 'unknown'];
+
+    // Версия модели для истории/калибровки: v1 — старая шкала от Bulletin,
+    // v2 — независимый симметричный индекс угрозы 0…100. При смене формулы
+    // версию поднимать, чтобы не смешивать несопоставимые снимки.
+    const MODEL_VERSION = 2;
+
+    // DEFCON считается по независимому индексу угрозы 0…100 (не по секундам
+    // Bulletin): ≥80 → 1, ≥65 → 2, ≥50 → 3, ≥40 → 4, <40 → 5; нет данных → null.
+    const DEFCON_INDEX_THRESHOLDS = [80, 65, 50, 40];
+
+    /* ===== Маркеры направления =====
+     * Словарь ключевых слов сам по себе не знает НАПРАВЛЕНИЯ: «прекращение
+     * обстрелов» и «прекращение договора» выглядят одинаково. Эти два списка
+     * дают модели понятие «что происходит с угрозой»:
+     *
+     *   STOP  — угрозу гасят (окончание, отвод, прекращение, снижение…);
+     *   BREAK — договорённость ломают (разрыв, нарушение, выход, срыв…).
+     *
+     * Правила (см. analyzeArticle):
+     *   1) STOP + слова-угрозы  → угроза гасится: это разрядка, а не эскалация
+     *      («Отвод войск с фронта», «Прекращение ядерных испытаний»);
+     *   2) BREAK + слово-договор → договор ломается: это эскалация, а не разрядка
+     *      («Разрыв перемирия», «Выход из договора о нераспространении»).
+     * «отказ» стоит в обоих списках: «отказ от испытаний» — разрядка,
+     * «отказ от переговоров» — срыв переговоров (разбирается по слову-договору).
+     */
+    const STOP_MARKERS = [
+      "прекращени", "прекращен", "окончани", "окончан", "завершени", "завершен",
+      "остановк", "остановл", "остановлен", "отвод", "отход", "вывод", "сняти",
+      "деэскалаци", "разрядк", "снижени", "замирени", "прекращени огня", "отказ",
+      "запрет", "запрещени", "моратори",
+      // «cease» здесь НЕТ намеренно: оно совпало бы с «ceasefire» (перемирие —
+      // это слово-договор, а не маркер остановки) и переворачивало бы смысл.
+      "end", "ends", "ended", "ending", "stop", "stops", "stopped", "halt",
+      "halts", "halted", "withdraw", "pullout", "lift", "reduce", "reduces",
+      "reduced", "de-escalat", "deescalat"
+    ];
+    const BREAK_MARKERS = [
+      "разрыв", "разорв", "нарушени", "нарушен", "срыв", "сорван", "провал",
+      "провален", "возобновл", "возобновлен", "вышл", "выход", "отказ",
+      "приостанов", "заморозк", "прерван",
+      // «break» заменено на точные формы: «break» совпало бы с «breakthrough»
+      // («прорыв в переговорах» — это хорошо, а не срыв).
+      "breakdown", "broke", "breaks", "violat", "collaps", "resum", "suspend",
+      "exit", "fail", "scrap", "abandon"
+    ];
+
+    // Отрицания: «war does NOT stop» — это не остановка войны, а её продолжение.
+    // Маркер, перед которым стоит отрицание, сработавшим не считается.
+    const NEGATION_WORDS = ["not", "no", "never", "without", "не", "ни", "без"];
+
+    // Вес источника. Ключ — sourceKey: подпись источника локализована
+    // («Новости ООН» / «UN News» / «联合国新闻») и для этого не годится.
+    const SOURCE_WEIGHTS = {
+      'feed.label.un': 1.25,         // официальная лента ООН
+      'feed.label.bbc': 1.12,        // крупное агентство
+      'feed.label.reddit': 0.68      // пользовательский контент
+    };
+    const SOURCE_WEIGHT_DEFAULT = 0.95;
+    const AI_SCORE_SOFT = 2.5;       // мягкость перевода оценки ИИ в секунды
+    function normalizeText(text) {
+      return (text || "").toLowerCase().replace(/ё/g, "е");
+    }
+    function keywordParts(keyword) {
+      return normalizeText(keyword).split(/[^a-zа-я0-9]+/).filter(Boolean);
+    }
+    function wordMatches(word, part) {
+      return part.length >= 4 ? word.startsWith(part) : word === part;
+    }
+    function hasKeyword(words, keyword) {
+      return keywordSpans(words, keyword).length > 0;
+    }
+    function keywordSpans(words, keyword) {
+      const parts = keywordParts(keyword);
+      const spans = [];
+      if (parts.length === 0) return spans;
+      if (parts.length === 1) {
+        words.forEach((word, idx) => {
+          if (wordMatches(word, parts[0])) spans.push([idx, idx]);
+        });
+        return spans;
+      }
+      for (let i = 0; i + parts.length <= words.length; i++) {
+        let matched = true;
+        for (let j = 0; j < parts.length; j++) {
+          if (!wordMatches(words[i + j], parts[j])) { matched = false; break; }
+        }
+        if (matched) spans.push([i, i + parts.length - 1]);
+      }
+      return spans;
+    }
+    function spansOverlap(a, b) {
+      return a[0] <= b[1] && b[0] <= a[1];
+    }
+    function markerMatch(words, keyword) {
+      const parts = keywordParts(keyword);
+      if (parts.length === 0) return false;
+      for (let i = 0; i + parts.length <= words.length; i++) {
+        let matched = true;
+        for (let j = 0; j < parts.length; j++) {
+          if (!wordMatches(words[i + j], parts[j])) { matched = false; break; }
+        }
+        if (!matched) continue;
+
+        let negated = false;
+        for (let k = 1; k <= 2; k++) {
+          const w = words[i - k];
+          if (w && NEGATION_WORDS.includes(w)) { negated = true; break; }
+        }
+        if (!negated) return true;
+      }
+      return false;
+    }
+    function hasAnyMarker(words, markers) {
+      return markers.some((m) => markerMatch(words, m));
+    }
+    function analyzeArticle(title, summary = "") {
+      const words = normalizeText(title + " " + summary).split(/[^a-zа-я0-9]+/).filter(Boolean);
+
+      const hasStop = hasAnyMarker(words, STOP_MARKERS);
+      const hasBreak = hasAnyMarker(words, BREAK_MARKERS);
+
+      let bestCategory = null;
+      let maxCatScore = 0;
+      let totalScore = 0;
+      const detectedKeywords = [];
+
+      for (const [catKey, cat] of Object.entries(THREAT_CATEGORIES)) {
+        const deMatches = cat.deescalationKeywords
+          .map((kw) => ({ kw, spans: keywordSpans(words, kw) }))
+          .filter((m) => m.spans.length > 0);
+        const longDeSpans = [];
+        deMatches.forEach((m) => m.spans.forEach((span) => {
+          longDeSpans.push({ span, len: span[1] - span[0] + 1 });
+        }));
+        // Слова-угрозы, вложенные в более длинную фразу разрядки
+        // («климат» внутри «климатический пакт», «выброс» внутри
+        // «сокращение выбросов», «ai» внутри «ai safety»), не считаем
+        // отдельной эскалацией — фраза разрядки поглощает их.
+        const escHits = cat.escalationKeywords
+          .map((kw) => ({ kw, spans: keywordSpans(words, kw) }))
+          .filter((m) => m.spans.length > 0)
+          .filter((m) => !m.spans.some((escSpan) => {
+            const escLen = escSpan[1] - escSpan[0] + 1;
+            return longDeSpans.some((d) => d.len > escLen && spansOverlap(escSpan, d.span));
+          }))
+          .map((m) => m.kw);
+        const deHits = deMatches.map((m) => m.kw);
+        const treatyHits = (cat.treatyKeywords || []).filter((kw) => hasKeyword(words, kw));
+
+        let esc = escHits.length;
+        let de = deHits.length;
+
+        // Правило 1: угрозу гасят. Слова-угрозы перестают быть эскалацией
+        // и начинают работать на разрядку.
+        let stopped = false;
+        if (hasStop && esc > 0) {
+          de += esc;
+          esc = 0;
+          stopped = true;
+        }
+
+        // Правило 2: договор ломают. Слово-договор перестаёт быть разрядкой
+        // и начинает работать на эскалацию.
+        let broken = false;
+        if (hasBreak && treatyHits.length > 0 && de > 0) {
+          esc += de;
+          de = 0;
+          broken = true;
+        }
+
+        // Прозрачность: помечаем слова так, как они реально сработали.
+        escHits.forEach((kw) => {
+          const mark = stopped ? "✓ " : "";
+          if (!detectedKeywords.includes(mark + kw)) detectedKeywords.push(mark + kw);
+        });
+        deHits.forEach((kw) => {
+          const mark = broken ? "" : "✓ ";
+          if (!detectedKeywords.includes(mark + kw)) detectedKeywords.push(mark + kw);
+        });
+
+        // Вклад категории: эскалация «+», разрядка «−» симметрично.
+        const catScore = cat.weight * (esc - de);
+        totalScore += catScore;
+
+        if (Math.abs(catScore) > maxCatScore) {
+          maxCatScore = Math.abs(catScore);
+          bestCategory = catKey;
+        }
+      }
+
+      // Нелинейное сжатие: вклад одной новости ограничен ±ITEM_DELTA_CAP секундами.
+      // Не округляем здесь: округление одно — в computeClock после веса источника
+      // (иначе словарь округлялся дважды, а ИИ один раз).
+      const itemDeltaSec = ITEM_DELTA_CAP * Math.tanh(totalScore / ITEM_DELTA_SOFT);
+
+      return {
+        // null — «не определена»: ни одно ключевое слово не сработало.
+        // Подставлять сюда conflict нельзя: это выглядело бы как настоящий
+        // вывод модели, хотя на деле она просто ничего не поняла.
+        category: detectedKeywords.length ? (bestCategory || 'conflict') : null,
+        netScore: totalScore,
+        itemDeltaSec: itemDeltaSec,
+        keywords: detectedKeywords.slice(0, 4)
+      };
+    }
+    function normalizeAsOf(asOf) {
+      if (asOf instanceof Date && !isNaN(asOf.getTime())) return asOf.toISOString();
+      if (typeof asOf === 'number' && Number.isFinite(asOf)) return new Date(asOf).toISOString();
+      if (typeof asOf === 'string') {
+        const parsed = Date.parse(asOf);
+        if (!isNaN(parsed)) return new Date(parsed).toISOString();
+      }
+      return new Date().toISOString();
+    }
+    function newsTimestampMs(item) {
+      if (!item) return null;
+      let time = item.date ? Date.parse(item.date) : NaN;
+      if (!Number.isFinite(time) && item.publishedAt) time = Date.parse(item.publishedAt);
+      return Number.isFinite(time) ? time : null;
+    }
+    function newsAgeDays(item, asOf) {
+      const time = newsTimestampMs(item);
+      if (time === null) return null;
+      const nowMs = typeof asOf === 'number' ? asOf : Date.parse(normalizeAsOf(asOf));
+      if (!Number.isFinite(nowMs)) return null;
+      if (time > nowMs) return null;
+      return (nowMs - time) / 86400000;
+    }
+    function defconLevelForIndex(index) {
+      if (typeof index !== 'number' || !Number.isFinite(index)) return null;
+      for (let i = 0; i < DEFCON_INDEX_THRESHOLDS.length; i++) {
+        if (index >= DEFCON_INDEX_THRESHOLDS[i]) return i + 1;
+      }
+      return 5;
+    }
+    function canonicalNewsUrl(rawUrl) {
+      const value = String(rawUrl || '').trim();
+      if (!value) return '';
+      try {
+        const u = new URL(value);
+        const drop = [];
+        u.searchParams.forEach((_, key) => {
+          if (/^(utm_.*|fbclid|gclid|yclid|mc_cid|mc_eid|igshid)$/i.test(key)) drop.push(key);
+        });
+        drop.forEach((key) => u.searchParams.delete(key));
+        u.hash = '';
+        let pathname = (u.pathname || '/').replace(/\/{2,}/g, '/').replace(/\/+$/, '');
+        if (!pathname) pathname = '/';
+        const host = u.hostname.replace(/^www\./i, '') + (u.port ? ':' + u.port : '');
+        const pairs = [];
+        u.searchParams.forEach((paramValue, key) => pairs.push([key, paramValue]));
+        pairs.sort((a, b) => {
+          if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1;
+          if (a[1] !== b[1]) return a[1] < b[1] ? -1 : 1;
+          return 0;
+        });
+        const search = pairs.length
+          ? '?' + pairs.map(([key, paramValue]) =>
+            encodeURIComponent(key) + '=' + encodeURIComponent(paramValue)).join('&')
+          : '';
+        return host + pathname + search;
+      } catch (e) {
+        return value.replace(/#.*$/, '').replace(/\?.*$/, '').replace(/\/+$/, '').toLowerCase();
+      }
+    }
+    function normalizeTitleKey(title) {
+      return normalizeText(title).replace(/[^\p{L}\p{N}]+/gu, '');
+    }
+    function newsIdentityKeys(item) {
+      if (!item || typeof item !== 'object') return [];
+      const keys = [];
+      const id = item.id !== undefined && item.id !== null ? String(item.id).trim() : '';
+      if (id) keys.push('id:' + id);
+      const cluster = item.clusterId !== undefined && item.clusterId !== null
+        ? String(item.clusterId).trim() : '';
+      if (cluster) keys.push('cluster:' + cluster);
+      const url = canonicalNewsUrl(item.link || item.url);
+      if (url) keys.push('url:' + url);
+      const title = normalizeTitleKey(item.title);
+      // Очень короткие заголовки («Война», «Обзор») слишком легко совпадают
+      // у разных событий — по названию склеиваем только достаточно длинные.
+      if (title.length >= TITLE_DEDUP_MIN_LENGTH) keys.push('title:' + title);
+      return keys;
+    }
+    function newsClusterKeys(item) {
+      if (!item || typeof item !== 'object') return [];
+      const cluster = item.clusterId !== undefined && item.clusterId !== null
+        ? String(item.clusterId).trim() : '';
+      if (cluster) return ['cluster:' + cluster];
+      return newsIdentityKeys(item).filter((key) => key.indexOf('cluster:') !== 0);
+    }
+    function mergeNewsItems(existingList, fetchedItems) {
+      const existing = Array.isArray(existingList) ? existingList : [];
+      const existingKeys = new Set();
+      existing.forEach((item) => {
+        newsIdentityKeys(item).forEach((key) => existingKeys.add(key));
+      });
+      const addedItems = [];
+      (Array.isArray(fetchedItems) ? fetchedItems : []).forEach((item) => {
+        if (!item || typeof item !== 'object') return;
+        const keys = newsIdentityKeys(item);
+        const isDuplicate = keys.some((key) => existingKeys.has(key));
+        if (!isDuplicate) addedItems.push(item);
+        keys.forEach((key) => existingKeys.add(key));
+      });
+      return {
+        addedItems: addedItems,
+        newsList: addedItems.concat(existing)
+      };
+    }
+    function normalizeEventTime(value) {
+      if (value === null || value === undefined || value === '') {
+        return { value: null, precision: 'unknown' };
+      }
+      const tag = Object.prototype.toString.call(value);
+      if (tag === '[object Date]') {
+        const ms = value.getTime();
+        return Number.isFinite(ms)
+          ? { value: new Date(ms).toISOString(), precision: 'exact' }
+          : { value: null, precision: 'unknown' };
+      }
+      if (typeof value === 'number') {
+        return Number.isFinite(value)
+          ? { value: new Date(value).toISOString(), precision: 'exact' }
+          : { value: null, precision: 'unknown' };
+      }
+      const raw = String(value).trim();
+      if (!raw) return { value: null, precision: 'unknown' };
+
+      // Дата без времени: YYYY-MM-DD (с проверкой, что день существует).
+      if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+        const ms = Date.parse(raw + 'T00:00:00Z');
+        if (!Number.isFinite(ms)) return { value: null, precision: 'unknown' };
+        const iso = new Date(ms).toISOString();
+        if (iso.slice(0, 10) !== raw) return { value: null, precision: 'unknown' };
+        return { value: raw, precision: 'date' };
+      }
+
+      // Формат rss2json: «YYYY-MM-DD HH:MM:SS» (считаем UTC).
+      const feedMatch = raw.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}(?::\d{2})?)$/);
+      if (feedMatch) {
+        const timePart = feedMatch[2].length === 5 ? feedMatch[2] + ':00' : feedMatch[2];
+        const ms = Date.parse(feedMatch[1] + 'T' + timePart + 'Z');
+        if (Number.isFinite(ms)) {
+          return { value: new Date(ms).toISOString(), precision: 'exact' };
+        }
+        return { value: null, precision: 'unknown' };
+      }
+
+      const ms = Date.parse(raw);
+      if (Number.isFinite(ms)) {
+        return { value: new Date(ms).toISOString(), precision: 'exact' };
+      }
+      return { value: null, precision: 'unknown' };
+    }
+    function normalizeEvent(item, options) {
+      if (!item || typeof item !== 'object') return null;
+      const opts = options || {};
+      const hasOwn = (key) => Object.prototype.hasOwnProperty.call(item, key);
+
+      const publishedSource = hasOwn('publishedAt') &&
+        item.publishedAt !== null && item.publishedAt !== undefined && item.publishedAt !== ''
+        ? item.publishedAt : item.date;
+      const pub = normalizeEventTime(publishedSource);
+      const occ = normalizeEventTime(item.occurredAt);
+
+      const availableSource = hasOwn('availableAt') &&
+        item.availableAt !== null && item.availableAt !== undefined && item.availableAt !== ''
+        ? item.availableAt : opts.availableAt;
+      const avail = normalizeEventTime(availableSource);
+
+      const precision = EVENT_PRECISIONS.indexOf(item.precision) >= 0
+        ? item.precision
+        : (pub.precision !== 'unknown' ? pub.precision : occ.precision);
+
+      const contrib = itemContribution(item);
+      const computedDirection = contrib.delta > 0 ? 1 : (contrib.delta < 0 ? -1 : 0);
+      const direction = item.direction === -1 || item.direction === 0 || item.direction === 1
+        ? item.direction : computedDirection;
+      let severity;
+      if (typeof item.severity === 'number' && Number.isFinite(item.severity) && item.severity >= 0) {
+        severity = Math.min(1, item.severity);
+      } else {
+        severity = Math.abs(contrib.delta) / ITEM_DELTA_CAP;
+        if (!Number.isFinite(severity) || severity < 0) severity = 0;
+        severity = Math.min(1, severity);
+      }
+      severity = Math.round(severity * 1000) / 1000;
+
+      const status = item.status === 'resolved' || item.resolved === true
+        ? 'resolved' : 'active';
+
+      let confidence = null;
+      if (typeof item.confidence === 'number' && Number.isFinite(item.confidence)) {
+        confidence = Math.max(0, Math.min(1, item.confidence));
+      }
+
+      const halfLifeDays = typeof item.halfLifeDays === 'number' &&
+        Number.isFinite(item.halfLifeDays) && item.halfLifeDays > 0
+        ? item.halfLifeDays : NEWS_HALF_LIFE_DAYS;
+
+      const clusterRaw = item.clusterId !== undefined && item.clusterId !== null
+        ? String(item.clusterId).trim() : '';
+      const clusterId = clusterRaw || null;
+
+      const versionRaw = Number(item.version);
+      const version = Number.isInteger(versionRaw) && versionRaw > 0
+        ? versionRaw : EVENT_SCHEMA_VERSION;
+
+      const url = typeof item.url === 'string' && item.url.trim()
+        ? item.url.trim()
+        : (typeof item.link === 'string' ? item.link.trim() : '');
+      const source = item.source !== undefined && item.source !== null
+        ? item.source : (item.sourceKey || '');
+      const quote = typeof item.quote === 'string' ? item.quote : '';
+
+      let legacyDate = item.date;
+      if (legacyDate === undefined || legacyDate === null || legacyDate === '') {
+        legacyDate = pub.value ? String(pub.value).slice(0, 10) : null;
+      }
+
+      return Object.assign({}, item, {
+        schemaVersion: EVENT_SCHEMA_VERSION,
+        occurredAt: occ.value,
+        publishedAt: pub.value,
+        availableAt: avail.value,
+        precision: precision,
+        source: source,
+        url: url,
+        link: item.link !== undefined ? item.link : (url || ''),
+        quote: quote,
+        category: item.category || contrib.category || null,
+        severity: severity,
+        direction: direction,
+        confidence: confidence,
+        halfLifeDays: halfLifeDays,
+        clusterId: clusterId,
+        version: version,
+        status: status,
+        date: legacyDate
+      });
+    }
+    function normalizeEvents(items, options) {
+      if (!Array.isArray(items)) return [];
+      return items.map((item) => normalizeEvent(item, options)).filter(Boolean);
+    }
+    function eventCrisisKey(event) {
+      if (event.clusterId) return 'cluster:' + event.clusterId;
+      const keys = newsIdentityKeys(event);
+      return keys.length ? keys[0] : 'event:' + (event.id || event.url || event.title || 'unknown');
+    }
+    function eventTimestampMs(event) {
+      const candidates = [event.availableAt, event.publishedAt, event.occurredAt];
+      for (let i = 0; i < candidates.length; i++) {
+        const parsed = normalizeEventTime(candidates[i]);
+        if (parsed.value) {
+          const ms = Date.parse(parsed.value);
+          if (Number.isFinite(ms)) return ms;
+        }
+      }
+      return null;
+    }
+    function buildCrisisStates(events, asOf, options) {
+      const opts = options || {};
+      const asOfIso = normalizeAsOf(asOf);
+      const asOfMs = Date.parse(asOfIso);
+      const staleAfterDays = typeof opts.staleDays === 'number' &&
+        Number.isFinite(opts.staleDays) && opts.staleDays > 0
+        ? opts.staleDays : 7;
+
+      const entries = [];
+      (Array.isArray(events) ? events : []).forEach((raw, index) => {
+        if (!raw || typeof raw !== 'object') return;
+        const ev = normalizeEvent(raw);
+        if (!ev) return;
+        // Будущие даты не должны влиять на состояние на момент asOf.
+        const evTimeMs = eventTimestampMs(ev);
+        if (evTimeMs !== null && evTimeMs > asOfMs) return;
+        entries.push({ ev: ev, index: index, keys: newsClusterKeys(ev) });
+      });
+
+      // Кластеры по всем ключам идентичности (id, clusterId, URL, длинный
+      // заголовок), транзитивно — так же, как в computeClock.
+      const parent = entries.map((_, i) => i);
+      const findRoot = (i) => {
+        let root = i;
+        while (parent[root] !== root) root = parent[root];
+        while (parent[i] !== root) {
+          const next = parent[i];
+          parent[i] = root;
+          i = next;
+        }
+        return root;
+      };
+      const unionRoots = (a, b) => {
+        const ra = findRoot(a);
+        const rb = findRoot(b);
+        if (ra !== rb) parent[rb] = ra;
+      };
+      const keyOwner = new Map();
+      entries.forEach((entry, idx) => {
+        entry.keys.forEach((key) => {
+          if (keyOwner.has(key)) unionRoots(idx, keyOwner.get(key));
+          else keyOwner.set(key, idx);
+        });
+      });
+      const groups = new Map();
+      entries.forEach((entry, idx) => {
+        const root = findRoot(idx);
+        if (!groups.has(root)) groups.set(root, []);
+        groups.get(root).push(entry);
+      });
+
+      const states = [];
+      groups.forEach((groupEntries) => {
+        const evs = groupEntries.map((e) => e.ev);
+        const indices = groupEntries.map((e) => e.index).sort((a, b) => a - b);
+        const allKeys = [];
+        groupEntries.forEach((entry) => entry.keys.forEach((key) => {
+          if (allKeys.indexOf(key) === -1) allKeys.push(key);
+        }));
+        const clusterKeys = allKeys.filter((key) => key.indexOf('cluster:') === 0).sort();
+        const otherKeys = allKeys.filter((key) => key.indexOf('cluster:') !== 0).sort();
+        const id = clusterKeys.length ? clusterKeys[0]
+          : (otherKeys.length ? otherKeys[0]
+            : 'event:' + (evs[0].id || evs[0].url || evs[0].title || 'unknown'));
+
+        const maxVersion = Math.max.apply(null, evs.map((e) => e.version || 1));
+        const latestEntries = groupEntries.filter((e) => (e.ev.version || 1) === maxVersion);
+        const latest = latestEntries.map((e) => e.ev);
+        const latestEventIndices = latestEntries.map((e) => e.index).sort((a, b) => a - b);
+        const times = evs.map((e) => eventTimestampMs(e)).filter((ms) => ms !== null);
+        const firstMs = times.length ? Math.min.apply(null, times) : null;
+        const lastMs = times.length ? Math.max.apply(null, times) : null;
+        const ageDays = lastMs !== null ? Math.max(0, (asOfMs - lastMs) / 86400000) : null;
+
+        const statuses = new Set(latest.map((e) => e.status || 'active'));
+        const directions = new Set(latest.map((e) => e.direction));
+        let status;
+        let direction = null;
+        let severity = null;
+
+        if (statuses.has('resolved') && statuses.has('active')) {
+          status = 'conflict';
+        } else if (statuses.has('resolved')) {
+          status = 'resolved';
+          direction = 0;
+          severity = 0;
+        } else if (directions.size > 1) {
+          status = 'conflict';
+        } else {
+          direction = latest[0].direction;
+          severity = Math.max.apply(null, latest.map((e) =>
+            typeof e.severity === 'number' ? e.severity : 0));
+          status = (ageDays !== null && ageDays >= staleAfterDays) ? 'stale' : 'active';
+        }
+
+        states.push({
+          id: id,
+          status: status,
+          resolved: status === 'resolved',
+          stale: status === 'stale',
+          version: maxVersion,
+          direction: direction,
+          severity: severity,
+          firstSeen: firstMs === null ? null : new Date(firstMs).toISOString(),
+          lastSeen: lastMs === null ? null : new Date(lastMs).toISOString(),
+          asOf: asOfIso,
+          ageDays: ageDays === null ? null : Math.round(ageDays * 1000) / 1000,
+          staleAfterDays: staleAfterDays,
+          eventCount: evs.length,
+          eventIds: evs.map((e) => e.id).filter((id) => id !== undefined && id !== null),
+          eventIndices: indices,
+          latestEventIndices: latestEventIndices
+        });
+      });
+
+      states.sort((a, b) => (a.id < b.id ? -1 : (a.id > b.id ? 1 : 0)));
+      return states;
+    }
+    function sourceWeight(item) {
+      if (!item) return SOURCE_WEIGHT_DEFAULT;
+      return SOURCE_WEIGHTS[item.sourceKey] || SOURCE_WEIGHT_DEFAULT;
+    }
+    function aiDelta(score) {
+      return ITEM_DELTA_CAP * Math.tanh(score / AI_SCORE_SOFT);
+    }
+    function itemContribution(item) {
+      if (typeof item.aiScore === 'number' && !isNaN(item.aiScore)) {
+        return { delta: aiDelta(item.aiScore), category: item.aiCategory || null, keywords: [], source: 'ai' };
+      }
+      const a = analyzeArticle(item.title, item.summary);
+      return { delta: a.itemDeltaSec, category: a.category, keywords: a.keywords, source: 'dict' };
+    }
+    function computeClock(items, baseSeconds, asOf) {
+      const asOfIso = normalizeAsOf(asOf);
+      const asOfMs = Date.parse(asOfIso);
+
+      const vectorTotals = {
+        nuclear: { sumDelta: 0, count: 0 },
+        conflict: { sumDelta: 0, count: 0 },
+        climate: { sumDelta: 0, count: 0 },
+        technology: { sumDelta: 0, count: 0 },
+        biology: { sumDelta: 0, count: 0 }
+      };
+
+      // 1. Оцениваем каждую новость (ИИ, если доступен, иначе словарь),
+      //    применяем вес источника, запоминаем возраст. Входные объекты не
+      //    меняем; в результат кладём только индекс исходного элемента.
+      const analyzed = [];
+      (items || []).forEach((item, index) => {
+        if (!item || typeof item !== 'object') return;
+
+        const keys = newsIdentityKeys(item);
+        const itemWeight = sourceWeight(item);
+        const contrib = itemContribution(item);
+        const rawDelta = contrib.delta;
+        const delta = Math.round(rawDelta * itemWeight * 10) / 10;
+        const ageDays = newsAgeDays(item, asOfMs);
+        const newsTimeMs = newsTimestampMs(item);
+        const future = newsTimeMs !== null && newsTimeMs > asOfMs;
+
+        analyzed.push({
+          index: index,
+          duplicate: false,
+          excluded: false,
+          future: future,
+          crisisStatus: null,
+          category: item.category || contrib.category || null,
+          rawDelta: rawDelta,
+          delta: delta,
+          deltaSource: contrib.source,
+          keywords: contrib.keywords || [],
+          ageDays: ageDays,
+          sourceWeightValue: itemWeight,
+          keys: keys,
+          significant: false,
+          weight: 0,
+          weightedDelta: 0
+        });
+      });
+
+      // 1b. Слой состояний кризисов: кластеры по id/clusterId/URL/длинному
+      //     заголовку, версии, resolved/conflict, stale. Представитель
+      //     активного/устаревшего кластера выбирается детерминированно среди
+      //     последней версии (не зависит от порядка ленты): значимая важнее
+      //     нейтральной, затем вес источника, |вклад|, свежесть, стабильный ключ.
+      const crisisStates = buildCrisisStates(items, asOfIso);
+      const analyzedByIndex = new Map();
+      analyzed.forEach((a) => analyzedByIndex.set(a.index, a));
+
+      const betterRepresentative = (a, b) => {
+        const aSig = Math.abs(a.delta) >= SIGNIFICANT_DELTA;
+        const bSig = Math.abs(b.delta) >= SIGNIFICANT_DELTA;
+        if (aSig !== bSig) return aSig;
+        if (a.sourceWeightValue !== b.sourceWeightValue) {
+          return a.sourceWeightValue > b.sourceWeightValue;
+        }
+        const aAbs = Math.abs(a.delta);
+        const bAbs = Math.abs(b.delta);
+        if (aAbs !== bAbs) return aAbs > bAbs;
+        if (a.delta !== b.delta) return a.delta > b.delta;
+        const aAge = a.ageDays === null ? Infinity : a.ageDays;
+        const bAge = b.ageDays === null ? Infinity : b.ageDays;
+        if (aAge !== bAge) return aAge < bAge;
+        const aKey = a.keys.join('|');
+        const bKey = b.keys.join('|');
+        if (aKey !== bKey) return aKey < bKey;
+        const aFingerprint = [a.category, a.deltaSource, a.rawDelta, (a.keywords || []).join(',')].join('|');
+        const bFingerprint = [b.category, b.deltaSource, b.rawDelta, (b.keywords || []).join(',')].join('|');
+        if (aFingerprint !== bFingerprint) return aFingerprint < bFingerprint;
+        // Только полностью идентичные по разбору элементы — порядок не важен.
+        return a.index < b.index;
+      };
+
+      crisisStates.forEach((state) => {
+        const crisisIndices = state.eventIndices || [];
+        crisisIndices.forEach((idx) => {
+          const entry = analyzedByIndex.get(idx);
+          if (entry) entry.crisisStatus = state.status;
+        });
+        if (state.status === 'resolved' || state.status === 'conflict') {
+          crisisIndices.forEach((idx) => {
+            const entry = analyzedByIndex.get(idx);
+            if (entry) entry.excluded = true;
+          });
+          return;
+        }
+        const latest = (state.latestEventIndices || crisisIndices)
+          .map((idx) => analyzedByIndex.get(idx)).filter(Boolean);
+        if (latest.length === 0) return;
+        let best = latest[0];
+        for (let i = 1; i < latest.length; i++) {
+          if (betterRepresentative(latest[i], best)) best = latest[i];
+        }
+        crisisIndices.forEach((idx) => {
+          const entry = analyzedByIndex.get(idx);
+          if (entry) entry.duplicate = entry !== best;
+        });
+      });
+
+      analyzed.forEach((a) => {
+        if (a.future) {
+          a.excluded = true;
+          a.crisisStatus = 'future';
+        }
+        delete a.keys;
+        delete a.sourceWeightValue;
+      });
+
+      // 2. Вес свежести: абсолютный полураспад от asOf — старые новости
+      //    слабеют сами по себе, даже если новых поступлений нет. Нейтральные
+      //    и незначимые новости в расчёт не входят.
+      const significantItems = analyzed.filter(
+        (a) => !a.duplicate && !a.excluded && Math.abs(a.delta) >= SIGNIFICANT_DELTA
+      );
+
+      // 3. Средневзвешенный вклад — ТОЛЬКО по значимым уникальным новостям.
+      let weightedSum = 0;
+      let significantWeight = 0;
+      let significantCount = 0;
+
+      significantItems.forEach((a) => {
+        const weight = a.ageDays === null
+          ? 1
+          : Math.pow(0.5, a.ageDays / NEWS_HALF_LIFE_DAYS);
+        const weightedDelta = a.delta * weight;
+
+        a.significant = true;
+        a.weight = weight;
+        a.weightedDelta = weightedDelta;
+
+        weightedSum += weightedDelta;
+        significantWeight += weight;
+        significantCount++;
+
+        if (vectorTotals[a.category]) {
+          vectorTotals[a.category].sumDelta += weightedDelta;
+          vectorTotals[a.category].count++;
+        }
+      });
+
+      const avgDelta = significantWeight > 0 ? weightedSum / significantWeight : 0;
+
+      // 4. Уверенность: чем меньше значимых новостей, тем сильнее оценка
+      //    подтягивается к официальному базису. Одна новость не должна
+      //    сдвигать стрелку на десятки секунд.
+      const confidence = significantWeight / (significantWeight + CONFIDENCE_ITEMS);
+
+      // 5. Нелинейный сдвиг: к полуночи «легче» (RANGE_TOWARD),
+      //    обратно — сложнее (RANGE_AWAY).
+      const maxRange = avgDelta >= 0 ? RANGE_TOWARD : RANGE_AWAY;
+      const shift = Math.tanh(avgDelta / CLOCK_SOFTNESS) * maxRange * confidence;
+      const roundedShift = Math.round(shift * 10) / 10;
+      const seconds = Math.round(baseSeconds - roundedShift);
+
+      return {
+        shift: roundedShift,
+        seconds: seconds,
+        vectorTotals: vectorTotals,
+        significantCount: significantCount,
+        totalCount: analyzed.filter((a) => !a.duplicate && !a.excluded).length,
+        duplicateCount: analyzed.filter((a) => a.duplicate).length,
+        excludedCount: analyzed.filter((a) => a.excluded).length,
+        confidence: confidence,
+        avgDelta: avgDelta,
+        asOf: asOfIso,
+        crisisStates: crisisStates,
+        items: analyzed
+      };
+    }
+    function assessmentFromClockResult(result) {
+      if (!result || typeof result !== 'object') return null;
+      const crisisStates = result.crisisStates || [];
+      const crisisCounts = { active: 0, stale: 0, resolved: 0, conflict: 0 };
+      crisisStates.forEach((state) => {
+        if (crisisCounts[state.status] !== undefined) crisisCounts[state.status]++;
+      });
+      const hasData = result.totalCount > 0;
+      const hasSignal = result.significantCount > 0;
+      let status = 'ok';
+      if (!hasData) status = 'no_data';
+      else if (!hasSignal) status = 'insufficient_data';
+
+      let index = null;
+      let direction = 0;
+      if (hasSignal) {
+        const maxAvg = ITEM_DELTA_CAP * Math.max(SOURCE_WEIGHT_DEFAULT,
+          ...Object.values(SOURCE_WEIGHTS));
+        const scale = Math.tanh(maxAvg / CLOCK_SOFTNESS);
+        let normalized = Math.tanh((result.avgDelta || 0) / CLOCK_SOFTNESS) / scale;
+        normalized = Math.max(-1, Math.min(1, normalized));
+        index = Math.round((50 + 50 * normalized * (result.confidence || 0)) * 10) / 10;
+        direction = result.avgDelta > 0 ? 1 : (result.avgDelta < 0 ? -1 : 0);
+      }
+
+      return {
+        schemaVersion: 1,
+        modelVersion: MODEL_VERSION,
+        asOf: result.asOf,
+        status: status,
+        index: index,
+        direction: direction,
+        confidence: Math.round((result.confidence || 0) * 1000) / 1000,
+        significantCount: result.significantCount,
+        totalCount: result.totalCount,
+        excludedCount: result.excludedCount || 0,
+        crisisCounts: crisisCounts
+      };
+    }
+    function computeThreatAssessment(items, asOf) {
+      return assessmentFromClockResult(computeClock(items, BASE_SECONDS, asOf));
+    }
+
+    if (typeof module !== 'undefined' && module.exports) {
+      module.exports = {
+        THREAT_CATEGORIES, BASE_SECONDS, ITEM_DELTA_CAP, ITEM_DELTA_SOFT,
+        NEWS_HALF_LIFE_DAYS, CLOCK_SOFTNESS, RANGE_TOWARD, RANGE_AWAY,
+        CONFIDENCE_ITEMS, SIGNIFICANT_DELTA, MODEL_VERSION, EVENT_SCHEMA_VERSION,
+        analyzeArticle, normalizeEventTime, normalizeEvent, normalizeEvents,
+        buildCrisisStates, sourceWeight, aiDelta, itemContribution,
+        computeClock, assessmentFromClockResult, computeThreatAssessment,
+        defconLevelForIndex, mergeNewsItems, newsIdentityKeys
+      };
+    }

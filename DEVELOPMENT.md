@@ -319,6 +319,11 @@ node --test model.test.mjs
 node calibration.mjs
 ```
 
+`model-harness.mjs` сначала исполняет `model.js`, затем inline-скрипт
+`index.html` в том же vm-контексте. `require('./model.js')` из Node возвращает
+чистые функции/константы без браузера и DOM. `sw.js` кэширует `model.js`
+(`CACHE_NAME = doomsday-clock-v9`).
+
 Харнес вытаскивает inline-скрипт из `index.html` в изолированный `vm`-контекст
 с минимальными заглушками браузера и проверяет инварианты:
 
@@ -383,8 +388,11 @@ node calibration.mjs
 ## Структура репозитория
 
 ```
-index.html      вся логика и разметка приложения (HTML + CSS + JS)
-model-harness.mjs Node-харнес: загружает inline-скрипт в vm-контекст
+model.js        чистая модель (константы, analyzeArticle, события, кризисы,
+                computeClock, индекс/тренд/оценка); классический скрипт с
+                экспортом для Node через module.exports, без DOM/сети
+index.html      разметка и интерфейс приложения (HTML + CSS + JS), грузит model.js
+model-harness.mjs Node-харнес: загружает model.js и inline-скрипт в vm-контекст
 model.test.mjs  Node-тесты расчётной модели (без браузера и сети)
 calibration.mjs прогон калибровки направлений v0
 calibration/    синтетический набор формулировок для калибровки v0

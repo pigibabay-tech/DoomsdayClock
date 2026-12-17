@@ -23,10 +23,12 @@ function createStorage() {
 
 export function loadModel() {
   const html = fs.readFileSync(HTML_PATH, 'utf8');
+  const modelPath = path.join(ROOT, 'model.js');
+  const modelSource = fs.readFileSync(modelPath, 'utf8');
   const scripts = Array.from(html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g))
     .map((m) => m[1]);
-  const source = scripts.find((s) => s.includes('function computeClock'));
-  assert.ok(source, 'в index.html должен быть inline-скрипт с computeClock');
+  const source = scripts.find((s) => s.includes('function recomputeClock'));
+  assert.ok(source, 'в index.html должен быть inline-скрипт с recomputeClock');
 
   const storage = createStorage();
   const sandbox = {
@@ -53,6 +55,7 @@ export function loadModel() {
   };
 
   vm.createContext(sandbox);
+  vm.runInContext(modelSource, sandbox, { filename: 'model.js' });
   vm.runInContext(source, sandbox, { filename: 'index.html#inline-script' });
 
   const evaluate = (code) => vm.runInContext(code, sandbox);

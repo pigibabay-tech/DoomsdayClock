@@ -8,12 +8,13 @@
  * которая дублировала логику из index.html и никогда не вызывалась.
  */
 
-const CACHE_NAME = 'doomsday-clock-v8';
+const CACHE_NAME = 'doomsday-clock-v9';
 
 // Оболочка приложения, доступная офлайн.
 const APP_SHELL = [
   './',
   './index.html',
+  './model.js',
   './manifest.json'
 ];
 
