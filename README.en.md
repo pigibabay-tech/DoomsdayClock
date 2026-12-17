@@ -5,8 +5,9 @@ An online "Doomsday Clock" monitor: it shows how many symbolic seconds remain un
 
 **A threat monitor and dynamic assessment of threats from world news.**
 
-A static site in HTML/CSS/JS: no build step, no server. Runs in the browser and as
-an installable PWA with an offline mode.
+A static site in HTML/CSS/JS: no build step. Runs in the browser and as an
+installable PWA with an offline mode; Netlify functions are used only for AI
+scoring and (once deployed) shared reading history.
 
 - Live version: https://pigibabay-tech.github.io/DoomsdayClock/
 - Version: 1.5.0 (December 2026)
@@ -22,8 +23,9 @@ an installable PWA with an offline mode.
 - News scoring by a language model; a keyword dictionary as a fallback.
 - Interface and news in Russian, English and Chinese.
 - A "Text analyzer" for checking a single phrase against the model.
-- Reading history and a mini-chart of changes (stored separately in each user's
-  browser and not synced across devices).
+- Reading history and a mini-chart of changes: local browser history is the
+  fallback; when the read-only shared server history is available, the merged
+  history of the current model version is shown.
 - PWA installation, offline mode.
 
 ## How to use it
@@ -45,9 +47,11 @@ calculation still work.
 - **Five threat vectors** — bars per category; each one shows how many seconds it
   moved the hand.
 - **Reading history** — a mini-chart of the threat index: each point is a saved
-  index value, the latest one is highlighted in red. The history is stored only in this browser (each device
-  has its own), is not synced across devices and is cleared with site data.
-  Fictional scenarios are not added to the history.
+  index value, the latest one is highlighted in red. Local history is stored in
+  this browser and cleared with site data; when the read-only shared server
+  history is available it is merged with local history, and on network failure
+  the local history is used. Snapshots from an older model version are not mixed
+  with the current one. Fictional scenarios are not added to the history.
 - **News list** — the events currently taken into account.
 
 ### Interface language
