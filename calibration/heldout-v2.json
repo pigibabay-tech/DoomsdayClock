@@ -1,0 +1,23 @@
+{
+  "version": 2,
+  "kind": "heldout-direction-v2",
+  "note": "Отложенный набор v2: разметка зафиксирована до прогона (18.12.2026), после правок словаря по итогам heldout-v1. Не использовался для настройки; автор — разработчик, поэтому не независимый скрытый набор. После первого прогона считается использованным.",
+  "asOf": "2026-12-20T12:00:00.000Z",
+  "cases": [
+    { "id": "y01", "title": "Подписание мирного соглашения и обмен пленными", "summary": "", "sourceKey": "feed.label.un", "date": "1978-09-17", "asOf": "1978-09-18T12:00:00.000Z", "expectedDirection": -1, "context": "Кэмп-Дэвид, 1978" },
+    { "id": "y02", "title": "Сокращение выбросов и климатический пакт", "summary": "", "sourceKey": "feed.label.un", "date": "1997-12-11", "asOf": "1997-12-12T12:00:00.000Z", "expectedDirection": -1, "context": "Киотский протокол, 1997" },
+    { "id": "y03", "title": "Прекращение огня и обмен пленными", "summary": "", "sourceKey": "feed.label.un", "date": "2023-11-24", "asOf": "2023-11-25T12:00:00.000Z", "expectedDirection": -1, "context": "Гуманитарное перемирие, 2023" },
+    { "id": "y04", "title": "Соглашение о прекращении огня на линии фронта", "summary": "", "sourceKey": "feed.label.bbc", "date": "2016-09-10", "asOf": "2016-09-11T12:00:00.000Z", "expectedDirection": -1, "context": "Локальное перемирие, 2016" },
+    { "id": "y05", "title": "Вакцинация и локализация эпидемии", "summary": "", "sourceKey": "feed.label.un", "date": "2021-06-15", "asOf": "2021-06-16T12:00:00.000Z", "expectedDirection": -1, "context": "Кампания вакцинации, 2021" },
+    { "id": "y06", "title": "Прекращение блокады и открытие гуманитарных коридоров", "summary": "", "sourceKey": "feed.label.un", "date": "2016-02-03", "asOf": "2016-02-04T12:00:00.000Z", "expectedDirection": -1, "context": "Гуманитарный коридор, 2016" },
+    { "id": "y07", "title": "Начало войны и вторжение войск", "summary": "", "sourceKey": "feed.label.bbc", "date": "2003-03-20", "asOf": "2003-03-21T12:00:00.000Z", "expectedDirection": 1, "context": "Начало войны, 2003" },
+    { "id": "y08", "title": "Массированные обстрелы и авиаудары по городам", "summary": "", "sourceKey": "feed.label.bbc", "date": "2022-10-10", "asOf": "2022-10-11T12:00:00.000Z", "expectedDirection": 1, "context": "Эскалация, 2022" },
+    { "id": "y09", "title": "Новая вспышка вируса и эпидемия", "summary": "", "sourceKey": "feed.label.un", "date": "2014-08-08", "asOf": "2014-08-09T12:00:00.000Z", "expectedDirection": 1, "context": "Вспышка, 2014" },
+    { "id": "y10", "title": "Крупная кибератака на энергосистему", "summary": "", "sourceKey": "feed.label.bbc", "date": "2015-12-23", "asOf": "2015-12-24T12:00:00.000Z", "expectedDirection": 1, "context": "Кибератака на энергосети, 2015" },
+    { "id": "y11", "title": "Ядерный удар и применение оружия массового поражения", "summary": "", "sourceKey": "feed.label.un", "date": "2022-04-15", "asOf": "2022-04-16T12:00:00.000Z", "expectedDirection": 1, "context": "Ядерная угроза, 2022" },
+    { "id": "y12", "title": "Разрыв мирного соглашения и возобновление войны", "summary": "", "sourceKey": "feed.label.bbc", "date": "2020-11-10", "asOf": "2020-11-11T12:00:00.000Z", "expectedDirection": 1, "context": "Срыв перемирия, 2020" },
+    { "id": "y13", "title": "Открытие выставки современного искусства", "summary": "", "sourceKey": "feed.label.bbc", "date": "2019-05-12", "asOf": "2019-05-13T12:00:00.000Z", "expectedDirection": 0, "context": "Культура, 2019 (нейтральный)" },
+    { "id": "y14", "title": "Запуск грузового корабля к орбитальной станции", "summary": "", "sourceKey": "feed.label.bbc", "date": "2020-05-31", "asOf": "2020-06-01T12:00:00.000Z", "expectedDirection": 0, "context": "Космос, 2020 (нейтральный)" },
+    { "id": "y15", "title": "Победа на чемпионате по шахматам", "summary": "", "sourceKey": "feed.label.reddit", "date": "2021-12-10", "asOf": "2021-12-11T12:00:00.000Z", "expectedDirection": 0, "context": "Спорт, 2021 (нейтральный)" }
+  ]
+}

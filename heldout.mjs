@@ -9,12 +9,17 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const requireFromHere = createRequire(import.meta.url);
 const model = requireFromHere(path.join(ROOT, 'model.js'));
-const FIXTURE = path.join(ROOT, 'calibration', 'heldout-v1.json');
+const DEFAULT_FIXTURE = 'calibration/heldout-v1.json';
 
 const sign = (v) => (v > 0 ? 1 : (v < 0 ? -1 : 0));
 
-export function runHeldout() {
-  const fixture = JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
+export function runHeldout(fixtureRel = DEFAULT_FIXTURE) {
+  const fixturePath = path.resolve(ROOT, fixtureRel);
+  if (fixturePath !== path.join(ROOT, 'calibration') &&
+      !fixturePath.startsWith(path.join(ROOT, 'calibration') + path.sep)) {
+    throw new Error('fixture must be inside calibration/');
+  }
+  const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
   const asOf = fixture.asOf || new Date().toISOString();
   const rows = fixture.cases.map((c) => {
     const item = {
@@ -62,7 +67,9 @@ export function runHeldout() {
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  const res = runHeldout();
+  const fixtureArg = process.argv.find((a) => a.startsWith('--fixture='));
+  const fixtureRel = fixtureArg ? fixtureArg.slice('--fixture='.length) : DEFAULT_FIXTURE;
+  const res = runHeldout(fixtureRel);
   if (process.argv.includes('--json')) {
     console.log(JSON.stringify({ modelVersion: model.MODEL_VERSION, result: res }, null, 2));
   } else {
