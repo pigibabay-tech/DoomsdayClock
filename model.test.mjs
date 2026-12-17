@@ -280,6 +280,18 @@ test('shared-history-service: цикл load→fetch→build→save и payload д
   assert.equal(payload.updatedAt, '2026-12-20T12:00:00.000Z');
   assert.equal(payload.snapshots.length, 1);
 
+  const savedBefore = JSON.stringify(stored);
+  const empty = await refreshSharedHistory({
+    ...service,
+    fetchItems: async () => [],
+    now: () => '2026-12-20T12:30:00.000Z'
+  });
+  assert.equal(empty.skipped, true);
+  assert.equal(empty.reason, 'empty_fetch');
+  assert.equal(empty.count, 1, 'пустой сбор не добавляет и не вытесняет историю');
+  assert.equal(empty.snapshot.status, 'no_data');
+  assert.equal(JSON.stringify(stored), savedBefore, 'история в хранилище не перезаписана');
+
   await assert.rejects(
     () => refreshSharedHistory({ ...service, fetchItems: null }),
     /fetchItems required/

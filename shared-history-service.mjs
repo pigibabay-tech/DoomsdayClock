@@ -23,9 +23,23 @@ export async function refreshSharedHistory({
     ? now()
     : (now || new Date().toISOString());
   const items = await fetchItems(asOf);
-  const snapshot = buildSharedSnapshot(Array.isArray(items) ? items : [], asOf);
+  const fetched = Array.isArray(items) ? items : [];
+  const snapshot = buildSharedSnapshot(fetched, asOf);
   if (!snapshot) throw new Error('bad_items');
   const existing = sanitizeSharedHistory(await load(), limit);
+  // Пустой сбор (все ленты упали/ничего не вернули) не перезаписывает общую
+  // историю: иначе серия no_data-снимков вытеснила бы валидные показания.
+  if (fetched.length === 0) {
+    return {
+      schemaVersion: SHARED_HISTORY_SCHEMA_VERSION,
+      modelVersion: SHARED_MODEL_VERSION,
+      snapshot,
+      history: existing,
+      count: existing.length,
+      skipped: true,
+      reason: 'empty_fetch'
+    };
+  }
   const history = appendSharedSnapshot(existing, snapshot, limit);
   await save(history);
   return {
@@ -33,7 +47,8 @@ export async function refreshSharedHistory({
     modelVersion: SHARED_MODEL_VERSION,
     snapshot,
     history,
-    count: history.length
+    count: history.length,
+    skipped: false
   };
 }
 

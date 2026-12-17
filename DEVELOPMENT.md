@@ -355,8 +355,9 @@ node calibration.mjs --json    # то же в JSON
   - `appendSharedSnapshot`.
 - `shared-history-service.mjs`:
   - `refreshSharedHistory({ load, save, fetchItems, now })` — оркестрация
-    load→fetch→build→append→save, без привязки к Netlify (Blobs/Function
-    подключаются тонким адаптером);
+    fetch→build→load→append→save, без привязки к Netlify (Blobs/Function
+    подключаются тонким адаптером); пустой сбор (`items=[]`) возвращает
+    `skipped: true`, `reason: 'empty_fetch'` и не перезаписывает историю;
   - `buildSharedHistoryPayload(history)` — публичный read-only JSON для клиента
     (`schemaVersion`, `modelVersion`, `updatedAt`, `snapshots`).
 
