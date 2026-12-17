@@ -307,8 +307,25 @@ export function sanitizeRegistry(value, limit = CRISIS_REGISTRY_LIMIT) {
   };
 }
 
+// Время записи события для реестра — время публикации/происшествия, а не
+// момент повторного сбора ленты (availableAt), иначе один и тот же материал
+// обновлял бы lastSeen при каждом запуске и никогда не становился stale.
+function eventRecordTimeMs(ev) {
+  const order = [ev.publishedAt, ev.occurredAt, ev.date, ev.availableAt];
+  for (let i = 0; i < order.length; i++) {
+    const raw = order[i];
+    if (raw === null || raw === undefined || raw === '') continue;
+    let ms = Date.parse(String(raw));
+    if (!Number.isFinite(ms) && /^\d{4}-\d{2}-\d{2}$/.test(String(raw))) {
+      ms = Date.parse(String(raw) + 'T00:00:00Z');
+    }
+    if (Number.isFinite(ms)) return ms;
+  }
+  return null;
+}
+
 function eventUpdate(ev) {
-  const time = model.eventTimestampMs(ev);
+  const time = eventRecordTimeMs(ev);
   return normalizeUpdate({
     at: time === null ? null : new Date(time).toISOString(),
     eventId: ev.id !== undefined && ev.id !== null ? String(ev.id) : null,
@@ -339,7 +356,7 @@ function crisisIdForEvent(ev) {
 }
 
 function eventSortKey(ev) {
-  const time = model.eventTimestampMs(ev);
+  const time = eventRecordTimeMs(ev);
   return [
     time === null ? '' : new Date(time).toISOString(),
     ev.id !== undefined && ev.id !== null ? String(ev.id) : '',

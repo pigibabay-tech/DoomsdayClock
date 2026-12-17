@@ -756,12 +756,14 @@ test('crisis-registry: registryToClockItems даёт вклад активных
 test('crisis-registry: запись создаётся событиями, дубли не добавляются, порядок не влияет', () => {
   const e1 = {
     id: 'reg-1', title: 'Испытание ядерной ракеты', summary: '', clusterId: 'reg-crisis',
-    date: '2026-12-10', availableAt: '2026-12-10T12:00:00Z', sourceKey: 'feed.label.un',
+    date: '2026-12-10', publishedAt: '2026-12-10T12:00:00Z',
+    availableAt: '2026-12-10T12:00:00Z', sourceKey: 'feed.label.un',
     source: 'UN News', severity: 0.8, aiScore: 4, aiCategory: 'conflict'
   };
   const e2 = {
     id: 'reg-2', title: 'Сообщение об испытании ракеты', summary: '', clusterId: 'reg-crisis',
-    date: '2026-12-10', availableAt: '2026-12-10T13:00:00Z', sourceKey: 'feed.label.bbc',
+    date: '2026-12-10', publishedAt: '2026-12-10T13:00:00Z',
+    availableAt: '2026-12-10T13:00:00Z', sourceKey: 'feed.label.bbc',
     source: 'BBC World', severity: 0.6, aiScore: 3, aiCategory: 'conflict'
   };
   const e1Dup = { ...e1, sourceKey: 'feed.label.un' };
@@ -783,8 +785,12 @@ test('crisis-registry: запись создаётся событиями, ду�
   assert.equal(rec.peakMagnitude, 0.8);
   assert.equal(rec.currentMagnitude, 0.8, 'в одной версии берётся максимальная тяжесть');
 
-  const repeat = plain(applyEventsToRegistry(a, [e1Dup], '2026-12-13T12:00:00Z'));
-  assert.equal(repeat.crises[0].updates.length, 2, 'повтор не добавляет update');
+  const repeat = plain(applyEventsToRegistry(a, [
+    { ...e1Dup, availableAt: '2026-12-11T12:00:00Z' }
+  ], '2026-12-13T12:00:00Z'));
+  assert.equal(repeat.crises[0].updates.length, 2, 'повторный сбор не добавляет update');
+  assert.equal(repeat.crises[0].lastSeen, '2026-12-10T13:00:00.000Z',
+    'availableAt повторного сбора не омолаживает запись');
 });
 
 test('crisis-registry: запись сохраняется без новых событий (лента выпала), затем stale', () => {
@@ -812,12 +818,14 @@ test('crisis-registry: запись сохраняется без новых с�
 test('crisis-registry: resolves закрывает цель, новая эскалация переоткрывает, старая разрядка не закрывает', () => {
   const target = {
     id: 'reg-target', title: 'Испытание ядерной ракеты', summary: '', clusterId: 'reg-target-crisis',
-    date: '2026-12-10', availableAt: '2026-12-10T12:00:00Z', sourceKey: 'feed.label.un',
+    date: '2026-12-10', publishedAt: '2026-12-10T12:00:00Z',
+    availableAt: '2026-12-10T12:00:00Z', sourceKey: 'feed.label.un',
     severity: 0.8, aiScore: 4, aiCategory: 'conflict'
   };
   const resolver = {
     id: 'reg-deesc', title: 'Подписание мирного соглашения', summary: '', clusterId: 'reg-deesc-crisis',
-    date: '2026-12-11', availableAt: '2026-12-11T12:00:00Z', sourceKey: 'feed.label.un',
+    date: '2026-12-11', publishedAt: '2026-12-11T12:00:00Z',
+    availableAt: '2026-12-11T12:00:00Z', sourceKey: 'feed.label.un',
     severity: 0.7, aiScore: -4, aiCategory: 'conflict', resolves: 'reg-target-crisis'
   };
   const closed = plain(applyEventsToRegistry({ crises: [] }, [target, resolver], '2026-12-12T12:00:00Z'));
@@ -844,7 +852,10 @@ test('crisis-registry: resolves закрывает цель, новая эска
   assert.equal(targetAfter.resolvedBy, null);
   assert.equal(targetAfter.resolvedAt, null);
 
-  const newerTarget = { ...target, id: 'reg-target-new', date: '2026-12-12', availableAt: '2026-12-12T12:00:00Z' };
+  const newerTarget = {
+    ...target, id: 'reg-target-new', date: '2026-12-12',
+    publishedAt: '2026-12-12T12:00:00Z', availableAt: '2026-12-12T12:00:00Z'
+  };
   const oldResolver = { ...resolver, id: 'reg-old-deesc', date: '2026-12-11', availableAt: '2026-12-11T12:00:00Z' };
   const notClosed = plain(applyEventsToRegistry({ crises: [] }, [oldResolver, newerTarget], '2026-12-13T12:00:00Z'));
   assert.equal(notClosed.crises.find((c) => c.id === 'cluster:reg-target-crisis').status, 'active');
