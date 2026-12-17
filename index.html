@@ -1007,7 +1007,7 @@
       <ul>
         <li data-i18n-html="method.liEscalation"><strong>Угроза (эскалация) — «+»:</strong> война, испытания ракет, кибератаки, таяние ледников, вспышки болезней. Такая новость <em>приближает</em> полночь.</li>
         <li data-i18n-html="method.liDeescalation"><strong>Разрядка — «−»:</strong> перемирие, договор о разоружении, инспекции МАГАТЭ, снижение выбросов. Такая новость <em>отодвигает</em> стрелку назад.</li>
-        <li data-i18n-html="method.liWeight"><strong>Разрядка весит в 1.5 раза больше</strong> угрозы: «хорошую» новость отыграть сложнее, чем «плохую» — как в реальности.</li>
+        <li data-i18n-html="method.liWeight"><strong>Эскалация и разрядка в словаре весят одинаково.</strong> Скрытого усиления разрядки больше нет; асимметрия модели — отдельный параметр для калибровки.</li>
       </ul>
       <p data-i18n-html="method.ai">
         <strong>🤖 По умолчанию новости оценивает ИИ.</strong> Так честнее: языковая модель понимает смысл, а словарь ключевых слов — нет.
@@ -1026,7 +1026,7 @@
         Подробности — как всё устроено, какие есть ограничения и как поднять свой посредник — в <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README проекта на GitHub</a>.
       </p>
       <p data-i18n-html="method.totals">
-        <strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад <strong>только значимых новостей</strong> (свежие влияют сильнее, старые затухают за ~14 дней). Нейтральные новости картину не разбавляют, а когда значимых новостей мало, оценка подтягивается к официальному базису — поэтому одна новость не может сдвинуть стрелку на десятки секунд. Результат ограничен: к полуночи — до 60 секунд, обратно — до 120; он отнимается от официального базиса.
+        <strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад <strong>только значимых новостей</strong> (свежие влияют сильнее, старые затухают за ~14 дней). Нейтральные новости картину не разбавляют, а когда значимых новостей мало, оценка подтягивается к нейтральному центру — поэтому одна новость не может сдвинуть стрелку на десятки секунд. Основной показатель — собственный индекс угрозы; условная шкала секунд симметрично ограничена 60 секундами в обе стороны от справочной отметки Bulletin.
       </p>
       <p data-i18n-html="method.confidence">
         <strong>«Уверенность»</strong> — мера достаточности данных, а не вероятность катастрофы: чем меньше значимых новостей, тем ближе оценка к официальному базису.
@@ -1038,13 +1038,13 @@
         <strong>Запасной вариант — словарь.</strong> Если ИИ выключен или недоступен, новость оценивается по ключевым словам по 5 векторам угроз:
       </p>
       <ul>
-        <li data-i18n-html="method.liScore">по каждому вектору: <em>число слов угрозы − 1.5 × число слов разрядки</em>;</li>
+        <li data-i18n-html="method.liScore">по каждому вектору: <em>число слов угрозы − число слов разрядки</em>;</li>
         <li data-i18n-html="method.liDirection">направление события: маркеры остановки превращают слова угрозы в разрядку, а маркеры нарушения рядом со словом-договором — наоборот;</li>
         <li data-i18n-html="method.liWeights">умножаем на вес вектора (ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5);</li>
         <li data-i18n-html="method.liCap">складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±2.2 секунды</strong>. Отдельно учитывается вес источника: ООН 1.25, BBC 1.12, Reddit 0.68.</li>
       </ul>
       <p data-i18n-html="method.basis">
-        <strong>Официальный базис — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года).
+        <strong>Справочная отметка Bulletin — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года). Она используется только для условной шкалы секунд, а не для индекса угрозы.
       </p>
       <p data-i18n-html="method.translation">
         <strong>Перевод:</strong> заголовки и описания из иноязычных лент автоматически переводятся на выбранный язык интерфейса. Переведённая карточка помечена значком «🌐 перевод», а в окне новости показан оригинальный текст для сверки. На расчёт перевод не влияет — часы всегда считаются по исходному тексту.
@@ -3833,14 +3833,15 @@
       const emptyEl = document.getElementById('historyEmpty');
       const all = sanitizeHistory(state.history || [], HISTORY_LIMIT);
       const list = all.slice(-HISTORY_CHART_POINTS);
+      const indexPoints = list.filter((s) => typeof s.index === 'number' && Number.isFinite(s.index));
 
       if (metaEl) {
         metaEl.textContent = t('history.meta', {
           n: all.length,
-          time: list.length ? formatSnapshotTime(list[list.length - 1].asOf) : '—'
+          time: all.length ? formatSnapshotTime(all[all.length - 1].asOf) : '—'
         });
       }
-      if (emptyEl) emptyEl.style.display = list.length ? 'none' : 'flex';
+      if (emptyEl) emptyEl.style.display = indexPoints.length ? 'none' : 'flex';
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
@@ -3856,7 +3857,7 @@
       }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cssW, cssH);
-      if (list.length === 0) return;
+      if (indexPoints.length === 0) return;
 
       const padL = 48;
       const padR = 14;
@@ -3865,8 +3866,6 @@
       const plotW = cssW - padL - padR;
       const plotH = cssH - padT - padB;
 
-      const indexPoints = list.filter((s) => typeof s.index === 'number' && Number.isFinite(s.index));
-      if (indexPoints.length === 0) return;
       const values = indexPoints.map((s) => s.index);
       let minVal = Math.min.apply(null, values);
       let maxVal = Math.max.apply(null, values);
@@ -3880,8 +3879,8 @@
       }
 
       const yOf = (value) => padT + (1 - (value - minVal) / (maxVal - minVal)) * plotH;
-      const t0 = Date.parse(list[0].asOf);
-      const t1 = Date.parse(list[list.length - 1].asOf);
+      const t0 = Date.parse(indexPoints[0].asOf);
+      const t1 = Date.parse(indexPoints[indexPoints.length - 1].asOf);
       const points = indexPoints.map((snap, idx) => {
         const time = Date.parse(snap.asOf);
         let x;
