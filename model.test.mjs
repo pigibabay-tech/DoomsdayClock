@@ -149,20 +149,21 @@ test('analyzeArticle: направление учитывает маркеры �
   assert.ok(stopped.itemDeltaSec < 0, 'остановка войны — разрядка');
 });
 
-test('defconLevelForSeconds: все уровни достижимы в рабочем диапазоне 59…111', () => {
-  assert.equal(model.defconLevelForSeconds(59), 1);
-  assert.equal(model.defconLevelForSeconds(65), 1);
-  assert.equal(model.defconLevelForSeconds(66), 2);
-  assert.equal(model.defconLevelForSeconds(75), 2);
-  assert.equal(model.defconLevelForSeconds(76), 3);
-  assert.equal(model.defconLevelForSeconds(85), 3);
-  assert.equal(model.defconLevelForSeconds(90), 3);
-  assert.equal(model.defconLevelForSeconds(91), 4);
-  assert.equal(model.defconLevelForSeconds(100), 4);
-  assert.equal(model.defconLevelForSeconds(101), 5);
-  assert.equal(model.defconLevelForSeconds(111), 5);
+test('defconLevelForIndex: все уровни достижимы в 0…100, нет данных ≠ DEFCON 5', () => {
+  assert.equal(model.defconLevelForIndex(100), 1);
+  assert.equal(model.defconLevelForIndex(80), 1);
+  assert.equal(model.defconLevelForIndex(79.9), 2);
+  assert.equal(model.defconLevelForIndex(65), 2);
+  assert.equal(model.defconLevelForIndex(64.9), 3);
+  assert.equal(model.defconLevelForIndex(61.2), 3);
+  assert.equal(model.defconLevelForIndex(50), 3);
+  assert.equal(model.defconLevelForIndex(49.9), 4);
+  assert.equal(model.defconLevelForIndex(40), 4);
+  assert.equal(model.defconLevelForIndex(39.9), 5);
+  assert.equal(model.defconLevelForIndex(0), 5);
+  assert.equal(model.defconLevelForIndex(null), null);
   const levels = new Set();
-  for (let s = 59; s <= 111; s++) levels.add(model.defconLevelForSeconds(s));
+  for (let i = 0; i <= 100; i++) levels.add(model.defconLevelForIndex(i));
   assert.deepEqual(Array.from(levels).sort(), [1, 2, 3, 4, 5]);
 });
 
@@ -1290,7 +1291,7 @@ test('честность UI: дисклеймер, скрытые сценари
     'method.confidence', 'method.updated',
     'assessment.label', 'assessment.trendUp', 'assessment.trendDown',
     'assessment.trendFlat', 'assessment.trendNew', 'assessment.noData',
-    'assessment.insufficient', 'assessment.crises'
+    'assessment.insufficient', 'assessment.crises', 'defcon.unknown'
   ]) {
     assert.ok(ru.includes(key), `RU: нет ключа ${key}`);
     assert.ok(en.includes(key), `EN: нет ключа ${key}`);

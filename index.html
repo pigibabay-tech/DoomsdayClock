@@ -1255,10 +1255,9 @@
     // версию поднимать, чтобы не смешивать несопоставимые снимки.
     const MODEL_VERSION = 2;
 
-    // Пороги DEFCON под реальный достижимый диапазон симметричной модели
-    // (~59…111 секунд): 1 ≤65, 2 ≤75, 3 ≤90, 4 ≤100, 5 >100.
-    // Все пять уровней достижимы, базис 85 остаётся в DEFCON 3.
-    const DEFCON_THRESHOLDS = [65, 75, 90, 100];
+    // DEFCON считается по независимому индексу угрозы 0…100 (не по секундам
+    // Bulletin): ≥80 → 1, ≥65 → 2, ≥50 → 3, ≥40 → 4, <40 → 5; нет данных → null.
+    const DEFCON_INDEX_THRESHOLDS = [80, 65, 50, 40];
 
     /* ===== Маркеры направления =====
      * Словарь ключевых слов сам по себе не знает НАПРАВЛЕНИЯ: «прекращение
@@ -1569,6 +1568,7 @@
         'history.aria': `График истории показаний часов`,
         'telemetry.title': `ТЕЛЕМЕТРИЯ 5 ВЕКТОРОВ УГРОЗ`,
         'defcon.5': `СТАБИЛЬНЫЙ`,
+        'defcon.unknown': `НЕТ ДАННЫХ`,
         'defcon.4': `ПОВЫШЕННАЯ НАПРЯЖЕННОСТЬ`,
         'defcon.3': `ВЫСОКИЙ (БОЕГОТОВНОСТЬ)`,
         'defcon.2': `КРИТИЧЕСКИЙ (ПРЕДПОРОГОВЫЙ)`,
@@ -1742,6 +1742,7 @@
         'history.aria': `Clock reading history chart`,
         'telemetry.title': `5 THREAT VECTORS TELEMETRY`,
         'defcon.5': `STABLE`,
+        'defcon.unknown': `NO DATA`,
         'defcon.4': `ELEVATED TENSION`,
         'defcon.3': `HIGH (HIGH ALERT)`,
         'defcon.2': `CRITICAL (PRE-THRESHOLD)`,
@@ -1915,6 +1916,7 @@
         'history.aria': `时钟读数历史图表`,
         'telemetry.title': `五大威胁领域遥测`,
         'defcon.5': `稳定`,
+        'defcon.unknown': `无数据`,
         'defcon.4': `紧张加剧`,
         'defcon.3': `高度警戒`,
         'defcon.2': `危急（临界）`,
@@ -2667,9 +2669,10 @@
       return (nowMs - time) / 86400000;
     }
 
-    function defconLevelForSeconds(seconds) {
-      for (let i = 0; i < DEFCON_THRESHOLDS.length; i++) {
-        if (seconds <= DEFCON_THRESHOLDS[i]) return i + 1;
+    function defconLevelForIndex(index) {
+      if (typeof index !== 'number' || !Number.isFinite(index)) return null;
+      for (let i = 0; i < DEFCON_INDEX_THRESHOLDS.length; i++) {
+        if (index >= DEFCON_INDEX_THRESHOLDS[i]) return i + 1;
       }
       return 5;
     }
@@ -4003,20 +4006,22 @@
       const levelEl = document.getElementById('threatLevelBadge');
       const deltaMetaEl = document.getElementById('clockDeltaMeta');
 
-      const defcon = defconLevelForSeconds(state.currentSeconds);
+      const defcon = state.assessment && state.assessment.status === 'ok'
+        ? defconLevelForIndex(state.assessment.index) : null;
       const defconStyles = {
         1: { labelKey: 'defcon.1', bg: '#4a0f16', color: '#ff334b' },
         2: { labelKey: 'defcon.2', bg: '#421808', color: '#ff7537' },
         3: { labelKey: 'defcon.3', bg: '#3d3209', color: '#fad165' },
         4: { labelKey: 'defcon.4', bg: '#13233b', color: '#4a86e8' },
-        5: { labelKey: 'defcon.5', bg: '#1b3a2a', color: '#00e676' }
+        5: { labelKey: 'defcon.5', bg: '#1b3a2a', color: '#00e676' },
+        unknown: { labelKey: 'defcon.unknown', bg: '#1f2328', color: '#8b949e' }
       };
-      const defconStyle = defconStyles[defcon];
+      const defconStyle = defconStyles[defcon === null ? 'unknown' : defcon];
       const levelText = t(defconStyle.labelKey);
       const defconBg = defconStyle.bg;
       const defconColor = defconStyle.color;
 
-      defconEl.textContent = `DEFCON ${defcon}`;
+      defconEl.textContent = defcon === null ? 'DEFCON —' : `DEFCON ${defcon}`;
       defconEl.style.background = defconBg;
       defconEl.style.borderColor = defconColor;
       defconEl.style.color = defconColor;

@@ -126,13 +126,14 @@ reason is in the news window. Technical details are in
 
 ### DEFCON and threat level
 
-| Seconds to midnight | DEFCON | Level |
+| Threat index | DEFCON | Level |
 |---|---|---|
-| ≤ 65 s | 1 | Catastrophic (collapse) |
-| ≤ 75 s | 2 | Critical (pre-threshold) |
-| ≤ 90 s | 3 | High (high alert) |
-| ≤ 100 s | 4 | Elevated tension |
-| > 100 s | 5 | Stable |
+| ≥ 80 | 1 | Catastrophic (collapse) |
+| 65…79.9 | 2 | Critical (pre-threshold) |
+| 50…64.9 | 3 | High (high alert) |
+| 40…49.9 | 4 | Elevated tension |
+| < 40 | 5 | Stable |
+| no significant data | — | No data (not “stable”) |
 
 ## Limitations
 

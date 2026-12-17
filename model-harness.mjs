@@ -72,7 +72,7 @@ export function loadModel() {
     buildCrisisStates: sandbox.buildCrisisStates,
     newsDateLabel: sandbox.newsDateLabel,
     newsAgeDays: sandbox.newsAgeDays,
-    defconLevelForSeconds: sandbox.defconLevelForSeconds,
+    defconLevelForIndex: sandbox.defconLevelForIndex,
     computeThreatAssessment: sandbox.computeThreatAssessment,
     assessmentFromClockResult: sandbox.assessmentFromClockResult,
     computeThreatTrend: sandbox.computeThreatTrend,
