@@ -4,6 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { loadModel, HTML_PATH, ROOT } from './model-harness.mjs';
+import {
+  buildSharedSnapshot,
+  sanitizeSharedHistory,
+  mergeSharedHistory,
+  appendSharedSnapshot
+} from './shared-history.mjs';
+import { refreshSharedHistory, buildSharedHistoryPayload } from './shared-history-service.mjs';
 
 const requireFromHere = createRequire(import.meta.url);
 
@@ -198,6 +205,75 @@ test('calibration: синтетический и исторический наб
     }
   }
   assert.ok(total >= 30, 'в калибровочной базе v0 должно быть не меньше 30 случаев');
+});
+
+test('shared-history: снимок для всех, версия модели и слияние с локальной историей', () => {
+  const empty = buildSharedSnapshot([], '2026-12-20T12:00:00.000Z');
+  assert.equal(empty.schemaVersion, 1);
+  assert.equal(empty.modelVersion, 2);
+  assert.equal(empty.status, 'no_data');
+  assert.equal(empty.index, null);
+  assert.deepEqual(plain(empty.crisisCounts), { active: 0, stale: 0, resolved: 0, conflict: 0 });
+
+  const snap = buildSharedSnapshot([
+    { id: 'sh-1', title: 'Испытание ядерной ракеты', date: '2026-12-15', sourceKey: 'feed.label.un' }
+  ], '2026-12-20T12:00:00.000Z');
+  assert.equal(snap.status, 'ok');
+  assert.ok(snap.index > 50);
+  assert.equal(snap.direction, 1);
+  assert.equal(snap.crisisCounts.active, 1);
+  assert.equal(snap.modelVersion, 2);
+
+  const t1 = '2026-12-18T10:00:00.000Z';
+  const t2 = '2026-12-19T10:00:00.000Z';
+  const local = [
+    historySnapshot(t1, 80, { index: 50, modelVersion: 2 }),
+    historySnapshot('2026-12-17T10:00:00.000Z', 70, { index: 40, modelVersion: 1 })
+  ];
+  const shared = [historySnapshot(t2, 76, { index: 60, modelVersion: 2 })];
+  const merged = mergeSharedHistory(local, shared);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].asOf, t1);
+  assert.equal(merged[1].asOf, t2);
+  assert.equal(merged[1].index, 60);
+  assert.ok(merged.every((s) => s.modelVersion === 2));
+  assert.equal(sanitizeSharedHistory(local).length, 1);
+
+  const appended = appendSharedSnapshot([], snap);
+  assert.equal(appended.length, 1);
+  assert.equal(appended[0].index, snap.index);
+});
+
+test('shared-history-service: цикл load→fetch→build→save и payload для клиента', async () => {
+  let stored = [];
+  const calls = [];
+  const service = {
+    load: async () => { calls.push('load'); return stored; },
+    save: async (history) => { calls.push('save'); stored = history; },
+    fetchItems: async () => { calls.push('fetch'); return [
+      { id: 'srv-1', title: 'Испытание ядерной ракеты', date: '2026-12-15', sourceKey: 'feed.label.un' }
+    ]; },
+    now: () => '2026-12-20T12:00:00.000Z'
+  };
+  const first = await refreshSharedHistory(service);
+  assert.deepEqual(calls, ['fetch', 'load', 'save']);
+  assert.equal(first.count, 1);
+  assert.equal(first.snapshot.status, 'ok');
+  assert.ok(first.snapshot.index > 50);
+
+  const second = await refreshSharedHistory({ ...service, now: () => '2026-12-20T12:05:00.000Z' });
+  assert.equal(second.count, 1, 'такое же показание не добавляет дубль');
+
+  const payload = buildSharedHistoryPayload(stored);
+  assert.equal(payload.schemaVersion, 1);
+  assert.equal(payload.modelVersion, 2);
+  assert.equal(payload.updatedAt, '2026-12-20T12:00:00.000Z');
+  assert.equal(payload.snapshots.length, 1);
+
+  await assert.rejects(
+    () => refreshSharedHistory({ ...service, fetchItems: null }),
+    /fetchItems required/
+  );
 });
 
 test('calibration/bulletin-reference.json: 28 справочных точек, структура и последняя 85с', () => {

@@ -318,6 +318,29 @@ node calibration.mjs --json    # то же в JSON
   взаимно гасились; теперь более длинная фраза разрядки поглощает вложенное
   слово угрозы.
 
+## Общая история (S1+, контракт)
+
+Чистый слой для будущей серверной общей истории (без сети/деплоя):
+
+- `shared-history.mjs`:
+  - `buildSharedSnapshot(items, asOf, baseSeconds)` — снимок через `computeClock` /
+    `snapshotFromClockResult` + `crisisCounts`, `schemaVersion = 1`,
+    `modelVersion`;
+  - `sanitizeSharedHistory` — только снимки текущей `MODEL_VERSION`;
+  - `mergeSharedHistory(local, shared)` — слияние с приоритетом общей истории
+    при одинаковом `asOf`, сортировка/лимит;
+  - `appendSharedSnapshot`.
+- `shared-history-service.mjs`:
+  - `refreshSharedHistory({ load, save, fetchItems, now })` — оркестрация
+    load→fetch→build→append→save, без привязки к Netlify (Blobs/Function
+    подключаются тонким адаптером);
+  - `buildSharedHistoryPayload(history)` — публичный read-only JSON для клиента
+    (`schemaVersion`, `modelVersion`, `updatedAt`, `snapshots`).
+
+Осталось для S1+: Netlify Scheduled Function + Blobs адаптер, серверная загрузка
+лент через общий парсер, клиентское чтение общей истории с локальным fallback и
+деплой (по отдельному «да»).
+
 ## Проверка модели
 
 Тесты расчётной модели запускаются без браузера и без сети (Node 22+):
@@ -365,6 +388,9 @@ node calibration.mjs
   `computeThreatAssessment`: `no_data`/`insufficient_data` не притворяются
   спокойствием, индекс растёт при эскалации и падает при разрядке, сырьё
   симметрично (`RANGE_TOWARD = RANGE_AWAY = 60`);
+- `shared-history`/`shared-history-service`: снимок для всех (schema/modelVersion,
+  index/status/crisisCounts), слияние локальной и общей истории, цикл
+  load→fetch→build→save с инъекцией зависимостей;
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
   20/20 синтетика и 30/30 исторические направления, нейтральные не дают индекса,
   вложенные слова угрозы внутри фразы разрядки поглощаются;
@@ -401,6 +427,10 @@ model.js        чистая модель (константы, analyzeArticle, �
                 классический скрипт с экспортом для Node через module.exports,
                 без DOM/сети
 index.html      разметка и интерфейс приложения (HTML + CSS + JS), грузит model.js
+shared-history.mjs контракт общей истории: buildSharedSnapshot, sanitizeSharedHistory,
+                mergeSharedHistory, appendSharedSnapshot
+shared-history-service.mjs оркестрация снимка: refreshSharedHistory (с инъекцией
+                load/save/fetchItems) и buildSharedHistoryPayload
 model-harness.mjs Node-харнес: загружает model.js и inline-скрипт в vm-контекст
 model.test.mjs  Node-тесты расчётной модели (без браузера и сети)
 calibration.mjs прогон калибровки направлений v0
