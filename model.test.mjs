@@ -538,6 +538,41 @@ test('viewHistoryList: локальный fallback прорежен до шаг�
   assert.deepEqual(out, [52, 54], 'остаётся самый свежий снимок в каждом 30-минутном окне');
 });
 
+test('client shared history: кэш последней общей истории и повтор запроса при сбое', async () => {
+  const fresh = loadModel();
+  const tShared = '2026-12-19T10:00:00.000Z';
+  const out = plain(await fresh.evaluate(`(async () => {
+    const sharedSnap = ${JSON.stringify(historySnapshot(tShared, 76, { index: 60, modelVersion: 2 }))};
+    saveSharedHistoryCache([sharedSnap]);
+    const fromCache = loadSharedHistoryCache();
+    state.sharedHistory = fromCache;
+    let calls = 0;
+    fetch = async () => {
+      calls++;
+      if (calls === 1) throw new Error('network down');
+      return { ok: true, json: async () => ({ schemaVersion: 1, modelVersion: 2, snapshots: [sharedSnap] }) };
+    };
+    const ok = await refreshSharedHistoryView(1);
+    const callsAfterRetry = calls;
+    const storedLen = JSON.parse(localStorage.getItem(SHARED_HISTORY_CACHE_KEY) || '[]').length;
+    // Сбой при уже закэшированной истории не очищает график.
+    fetch = async () => { throw new Error('offline'); };
+    const failed = await refreshSharedHistoryView(1);
+    return {
+      cacheLen: fromCache.length, callsAfterRetry, ok, failed, storedLen,
+      viewLen: viewHistoryList().length,
+      sharedAfterFail: state.sharedHistory.length
+    };
+  })()`));
+  assert.equal(out.cacheLen, 1, 'кэш общей истории читается из localStorage');
+  assert.equal(out.callsAfterRetry, 2, 'после сбоя запрос повторяется');
+  assert.equal(out.ok, true);
+  assert.equal(out.storedLen, 1, 'успешный ответ сохраняется в кэш');
+  assert.equal(out.failed, false);
+  assert.equal(out.viewLen, 1, 'при недоступном сервере остаётся закэшированная общая история');
+  assert.equal(out.sharedAfterFail, 1);
+});
+
 test('client: fetchWithTimeout возвращает ответ и прерывает зависший запрос', async () => {
   const fresh = loadModel();
   const out = await fresh.evaluate(`(async () => {
@@ -621,7 +656,7 @@ test('деплой: netlify.toml, обёртка score и URL общей ист�
   assert.equal(manifest.version, '1.5.0');
   assert.equal(pkg.version, '1.5.0');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v14'"));
+  assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v15'"));
   assert.ok(fs.existsSync(path.join(ROOT, 'RELEASE-NOTES.md')));
 });
 

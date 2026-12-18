@@ -102,7 +102,8 @@ from cue words and therefore sometimes errs.
 The overall position is computed as follows:
 
 - only significant items count — neutral ones do not dilute the picture;
-- fresh news counts more, older news fades by itself over time;
+- fresh news counts more, and the weight of older news halves every 14 days
+  (a 14-day half-life);
 - with few significant items the estimate is pulled toward the neutral centre;
 - in the baseline policy escalation and de-escalation are equal; asymmetry is a
   separate calibration parameter, not a hidden multiplier;
