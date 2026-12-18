@@ -950,7 +950,7 @@
         <canvas id="historyCanvas" class="history-canvas" width="1000" height="180" role="img" aria-label="График истории показаний часов" data-i18n-aria="history.aria"></canvas>
         <div class="history-empty" id="historyEmpty" data-i18n="history.empty">Снимков пока нет — история появится после расчёта часов.</div>
       </div>
-      <div class="history-hint" data-i18n="history.hint">Каждая точка — сохранённый индекс угрозы в этом браузере; история не синхронизируется между устройствами.</div>
+      <div class="history-hint" data-i18n="history.hint">Каждая точка — замер индекса угрозы 0–100. Онлайн — общая история (сервер, раз в 30 минут); без сети — сохранённая в браузере.</div>
     </div>
 
     <div class="card">
@@ -1034,6 +1034,13 @@
       <p data-i18n-html="method.updated">
         <strong>«Обновлено»</strong> — время последнего пересчёта показаний по текущему списку новостей; оно не означает, что новости только что вышли.
       </p>
+      <p data-i18n-html="method.historyTitle"><strong>График истории показаний</strong></p>
+      <ul>
+        <li data-i18n-html="method.historyWhy"><strong>Зачем:</strong> циферблат показывает, где мы сейчас, а график — куда движется индекс угрозы: растёт, падает или держится на месте.</li>
+        <li data-i18n-html="method.historyWhat"><strong>Что означает:</strong> каждая точка — сохранённый индекс угрозы (0–100), посчитанный по ленте новостей на тот момент. Выше 50 — область эскалации, ниже 50 — разрядки, 50 — нейтральный центр.</li>
+        <li data-i18n-html="method.historyScale"><strong>Почему шкала всегда 0–100:</strong> мелкие колебания остаются мелкими — график не растягивает их на весь экран.</li>
+        <li data-i18n-html="method.historySource"><strong>Откуда данные:</strong> общая история — замеры на сервере раз в 30 минут, одинаковые показания не дублируются. График одинаков на всех устройствах и не зависит от того, как часто обновляется страница. Без сети показывается запасная история, сохранённая в браузере: она тоже ведётся с шагом в 30 минут и только при изменении показания.</li>
+      </ul>
       <p data-i18n-html="method.howTitle">
         <strong>Запасной вариант — словарь.</strong> Если ИИ выключен или недоступен, новость оценивается по ключевым словам по 5 векторам угроз:
       </p>
@@ -1111,6 +1118,9 @@
     // История показаний: последние снимки храним локально в браузере.
     const HISTORY_KEY = 'doomsday-clock-history-v1';
     const HISTORY_CHART_POINTS = 60;
+    // Локальная история — запасная (для офлайна): пишем и показываем не чаще
+    // раза в 30 минут, чтобы обновления страницы не добавляли шумные точки.
+    const LOCAL_HISTORY_MIN_INTERVAL_MS = 30 * 60 * 1000;
 
     /* ===== ИИ-анализ новостей (необязательный слой) =====
      * По умолчанию включён. Каждый заголовок оценивает языковая модель по
@@ -1368,7 +1378,7 @@
         'clock.updatedHint': `Время последнего пересчёта часов по текущему списку новостей.`,
         'history.title': `ИСТОРИЯ ПОКАЗАНИЙ`,
         'history.empty': `Снимков пока нет — история появится после расчёта часов.`,
-        'history.hint': `Каждая точка — сохранённый индекс угрозы в этом браузере; история не синхронизируется между устройствами.`,
+        'history.hint': `Каждая точка — замер индекса угрозы 0–100. Онлайн — общая история (сервер, раз в 30 минут); без сети — сохранённая в браузере.`,
         'history.meta': `Снимков: {n} · последнее изменение: {time}`,
         'history.aria': `График истории показаний часов`,
         'telemetry.title': `ТЕЛЕМЕТРИЯ 5 ВЕКТОРОВ УГРОЗ`,
@@ -1473,6 +1483,11 @@
         'method.basis': `<strong>Справочная отметка Bulletin — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года). Она используется только для условной шкалы секунд, а не для индекса угрозы.`,
         'method.confidence': `<strong>«Уверенность»</strong> — мера достаточности данных, а не вероятность катастрофы: чем меньше значимых новостей, тем ближе оценка к официальному базису.`,
         'method.updated': `<strong>«Обновлено»</strong> — время последнего пересчёта показаний по текущему списку новостей; оно не означает, что новости только что вышли.`,
+        'method.historyTitle': `<strong>График истории показаний</strong>`,
+        'method.historyWhy': `<strong>Зачем:</strong> циферблат показывает, где мы сейчас, а график — куда движется индекс угрозы: растёт, падает или держится на месте.`,
+        'method.historyWhat': `<strong>Что означает:</strong> каждая точка — сохранённый индекс угрозы (0–100), посчитанный по ленте новостей на тот момент. Выше 50 — область эскалации, ниже 50 — разрядки, 50 — нейтральный центр.`,
+        'method.historyScale': `<strong>Почему шкала всегда 0–100:</strong> мелкие колебания остаются мелкими — график не растягивает их на весь экран.`,
+        'method.historySource': `<strong>Откуда данные:</strong> общая история — замеры на сервере раз в 30 минут, одинаковые показания не дублируются. График одинаков на всех устройствах и не зависит от того, как часто обновляется страница. Без сети показывается запасная история, сохранённая в браузере: она тоже ведётся с шагом в 30 минут и только при изменении показания.`,
         'method.ai': `<strong>🤖 По умолчанию новости оценивает ИИ.</strong> Языковая модель понимает смысл, а словарь ключевых слов — нет.`,
         'method.aiStep1': `приложение отправляет заголовки новостей на оценку языковой модели;`,
         'method.aiStep2': `модель оценивает каждую новость по шкале от <strong>−5</strong> (сильная разрядка) до <strong>+5</strong> (катастрофа), определяет вектор угрозы и коротко объясняет оценку;`,
@@ -1542,7 +1557,7 @@
         'clock.updatedHint': `Time of the latest recalculation of the clock from the current news list.`,
         'history.title': `READING HISTORY`,
         'history.empty': `No snapshots yet — history will appear after the clock is calculated.`,
-        'history.hint': `Each point is a saved threat index in this browser; history is not synced across devices.`,
+        'history.hint': `Each point is a threat-index reading from 0 to 100. Online — shared history (server, every 30 minutes); offline — the copy saved in this browser.`,
         'history.meta': `Snapshots: {n} · last change: {time}`,
         'history.aria': `Clock reading history chart`,
         'telemetry.title': `5 THREAT VECTORS TELEMETRY`,
@@ -1647,6 +1662,11 @@
         'method.basis': `<strong>The Bulletin reference mark is 85 seconds to midnight</strong> (set by the Bulletin on 27 January 2026). It is used only for the conditional seconds scale, not for the threat index.`,
         'method.confidence': `<strong>“Confidence”</strong> is a measure of how much data there is, not a probability of catastrophe: with fewer significant items, the estimate stays closer to the official baseline.`,
         'method.updated': `<strong>“Updated”</strong> is the time of the latest recalculation from the current news list; it does not mean the news was just published.`,
+        'method.historyTitle': `<strong>Reading history chart</strong>`,
+        'method.historyWhy': `<strong>Why:</strong> the dial shows where we are now, and the chart shows where the threat index is heading: rising, falling or holding steady.`,
+        'method.historyWhat': `<strong>What it means:</strong> each point is a saved threat index (0–100) computed from the news feed at that moment. Above 50 is the escalation zone, below 50 is de-escalation, 50 is the neutral centre.`,
+        'method.historyScale': `<strong>Why the scale is always 0–100:</strong> small fluctuations stay small — the chart does not stretch them across the whole screen.`,
+        'method.historySource': `<strong>Where the data comes from:</strong> shared history is measured on the server every 30 minutes, and identical readings are not duplicated. The chart is the same on every device and does not depend on how often the page is refreshed. Offline, the fallback history saved in the browser is shown: it is also recorded at 30-minute steps and only when the reading changes.`,
         'method.ai': `<strong>🤖 By default, AI scores the news.</strong> A language model understands meaning, a keyword dictionary does not.`,
         'method.aiStep1': `the app sends news headlines to a language model for scoring;`,
         'method.aiStep2': `the model scores each story on a scale from <strong>−5</strong> (strong de-escalation) to <strong>+5</strong> (catastrophe), assigns a threat vector and briefly explains the score;`,
@@ -1716,7 +1736,7 @@
         'clock.updatedHint': `根据当前新闻列表最后一次重新计算时钟的时间。`,
         'history.title': `读数历史`,
         'history.empty': `暂无快照——计算时钟后将显示历史。`,
-        'history.hint': `每个点代表此浏览器中保存的一次威胁指数；历史不会在设备间同步。`,
+        'history.hint': `每个点是一次 0–100 的威胁指数读数。在线时显示共享历史（服务器每 30 分钟更新）；离线时显示此浏览器保存的记录。`,
         'history.meta': `快照：{n} · 最近变化：{time}`,
         'history.aria': `时钟读数历史图表`,
         'telemetry.title': `五大威胁领域遥测`,
@@ -1821,6 +1841,11 @@
         'method.basis': `<strong>Bulletin 参考点为距午夜 85 秒</strong>（《原子科学家公报》于 2026 年 1 月 27 日设定）。它只用于条件性的秒数刻度，不用于威胁指数。`,
         'method.confidence': `<strong>“置信度”</strong>是数据充分程度的度量，不是灾难概率：重要新闻越少，估计越接近官方基准。`,
         'method.updated': `<strong>“更新时间”</strong>是根据当前新闻列表最后一次重新计算的时间；并不表示新闻刚刚发布。`,
+        'method.historyTitle': `<strong>读数历史图表</strong>`,
+        'method.historyWhy': `<strong>为什么需要：</strong>表盘显示现在的位置，图表显示威胁指数的走向：上升、下降还是保持平稳。`,
+        'method.historyWhat': `<strong>含义：</strong>每个点是根据当时新闻计算并保存的威胁指数（0–100）。高于 50 为升级区，低于 50 为缓和区，50 为中性中心。`,
+        'method.historyScale': `<strong>为什么刻度始终是 0–100：</strong>小幅波动仍然显示为小幅波动——图表不会把它们拉伸到整个屏幕。`,
+        'method.historySource': `<strong>数据来源：</strong>共享历史由服务器每 30 分钟测量一次，相同读数不会重复记录。图表在所有设备上相同，也不取决于刷新页面的频率。离线时显示保存在浏览器中的备用历史：同样以 30 分钟为间隔，且仅在读数变化时记录。`,
         'method.ai': `<strong>🤖 默认由 AI 为新闻评分。</strong>语言模型能理解含义，而关键词词典不能。`,
         'method.aiStep1': `应用把新闻标题发送给语言模型评分；`,
         'method.aiStep2': `模型按从 <strong>−5</strong>（强烈缓和）到 <strong>+5</strong>（灾难）的尺度为每条新闻打分，判定威胁领域并简短说明理由；`,
@@ -2723,11 +2748,32 @@
       }
     }
 
+    // Прореживает локальную историю до одного снимка в 30 минут (самый свежий
+    // в окне). Старые записи, накопленные до троттлинга, тоже перестают дрожать.
+    function thinLocalHistory(history, minIntervalMs) {
+      const gap = Number.isFinite(minIntervalMs) && minIntervalMs > 0
+        ? minIntervalMs : LOCAL_HISTORY_MIN_INTERVAL_MS;
+      const sorted = sanitizeHistory(history, HISTORY_LIMIT);
+      const kept = [];
+      for (let i = sorted.length - 1; i >= 0; i--) {
+        const cur = sorted[i];
+        if (kept.length === 0) { kept.push(cur); continue; }
+        const newer = kept[kept.length - 1];
+        if (Date.parse(newer.asOf) - Date.parse(cur.asOf) >= gap) kept.push(cur);
+      }
+      return kept.reverse();
+    }
+
     function viewHistoryList() {
-      const local = sanitizeHistory(state.history || [], HISTORY_LIMIT);
-      const shared = sanitizeHistory(state.sharedHistory || [], HISTORY_LIMIT);
-      const merged = local.concat(shared).filter((s) => s.modelVersion === MODEL_VERSION);
-      return sanitizeHistory(merged, HISTORY_LIMIT);
+      // Основной источник — общая серверная история (одинакова на всех
+      // устройствах, обновляется по расписанию). Локальная — запасной вариант,
+      // когда сервер недоступен; её тоже прореживаем до шага в 30 минут.
+      const shared = sanitizeHistory(state.sharedHistory || [], HISTORY_LIMIT)
+        .filter((s) => s.modelVersion === MODEL_VERSION);
+      if (shared.length > 0) return shared;
+      const local = sanitizeHistory(state.history || [], HISTORY_LIMIT)
+        .filter((s) => s.modelVersion === MODEL_VERSION);
+      return thinLocalHistory(local);
     }
 
     async function refreshSharedHistoryView() {
@@ -2761,9 +2807,21 @@
 
       if (!state.activeScenario) {
         const snapshot = snapshotFromClockResult(result, state.baseSeconds);
-        const nextHistory = appendHistorySnapshot(state.history || [], snapshot, HISTORY_LIMIT);
-        state.history = nextHistory;
-        saveHistory(nextHistory);
+        const local = state.history || [];
+        const last = local[local.length - 1];
+        const elapsed = last ? Date.parse(asOf) - Date.parse(last.asOf) : Infinity;
+        // Локальный снимок — запасная история для офлайна: пишем не чаще
+        // раза в 30 минут и только когда показание изменилось, чтобы
+        // обновление страницы не плодило точки.
+        const shouldAppend = snapshot && (!last || (
+          !snapshotsShareReading(last, snapshot) &&
+          (!Number.isFinite(elapsed) || elapsed >= LOCAL_HISTORY_MIN_INTERVAL_MS)
+        ));
+        if (shouldAppend) {
+          const nextHistory = appendHistorySnapshot(local, snapshot, HISTORY_LIMIT);
+          state.history = nextHistory;
+          saveHistory(nextHistory);
+        }
       }
 
       updateUI(result.vectorTotals);
@@ -2933,17 +2991,10 @@
       const plotW = cssW - padL - padR;
       const plotH = cssH - padT - padB;
 
-      const values = indexPoints.map((s) => s.index);
-      let minVal = Math.min.apply(null, values);
-      let maxVal = Math.max.apply(null, values);
-      if (minVal === maxVal) {
-        minVal = Math.max(0, minVal - 15);
-        maxVal = Math.min(100, maxVal + 15);
-      } else {
-        const pad = Math.max(2, (maxVal - minVal) * 0.12);
-        minVal = Math.max(0, minVal - pad);
-        maxVal = Math.min(100, maxVal + pad);
-      }
+      // Фиксированная шкала 0–100: колебания видно в реальном масштабе, без
+      // автоподгона под минимум/максимум последних точек.
+      const minVal = 0;
+      const maxVal = 100;
 
       const yOf = (value) => padT + (1 - (value - minVal) / (maxVal - minVal)) * plotH;
       const t0 = Date.parse(indexPoints[0].asOf);

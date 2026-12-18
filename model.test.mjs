@@ -492,7 +492,7 @@ test('shared-history-netlify: адаптер Blobs и плановый прог�
   assert.equal((await regAdapter.load()).crises.length, 1);
 });
 
-test('client shared history: чтение общей истории и fallback на локальную', async () => {
+test('client shared history: общая история — основной источник, локальная — fallback', async () => {
   const fresh = loadModel();
   const tLocal = '2026-12-18T10:00:00.000Z';
   const tShared = '2026-12-19T10:00:00.000Z';
@@ -504,21 +504,38 @@ test('client shared history: чтение общей истории и fallback 
     fetch = async () => ({ ok: true, json: async () => ({ schemaVersion: 1, modelVersion: 2, snapshots: [sharedSnap] }) });
     const loaded = await fetchSharedHistory('https://example.test/history');
     state.sharedHistory = loaded;
-    const merged = viewHistoryList();
+    const primary = viewHistoryList();
     const ok = await refreshSharedHistoryView();
     fetch = async () => { throw new Error('offline'); };
     const failed = await fetchSharedHistory('https://example.test/history');
     state.sharedHistory = [];
     const localOnly = viewHistoryList();
     return {
-      loadedLen: loaded.length, mergedAsOf: merged.map((s) => s.asOf),
-      ok, failed, localOnlyLen: localOnly.length
+      loadedLen: loaded.length, primaryAsOf: primary.map((s) => s.asOf),
+      ok, failed, localOnlyAsOf: localOnly.map((s) => s.asOf)
     };
   })()`));
   assert.equal(out.loadedLen, 1);
-  assert.equal(out.mergedAsOf.length, 2);
-  assert.equal(out.mergedAsOf[1], tShared);
-  assert.equal(out.localOnlyLen, 1);
+  assert.deepEqual(out.primaryAsOf, [tShared], 'при доступной общей истории локальная в график не подмешивается');
+  assert.equal(out.ok, true);
+  assert.equal(out.failed, null);
+  assert.deepEqual(out.localOnlyAsOf, [tLocal], 'без сервера — запасная локальная история');
+});
+
+test('viewHistoryList: локальный fallback прорежен до шага 30 минут', () => {
+  const fresh = loadModel();
+  const out = plain(fresh.evaluate(`(() => {
+    state.sharedHistory = [];
+    state.history = [
+      ${JSON.stringify(historySnapshot('2026-12-20T10:00:00.000Z', 80, { index: 50 }))},
+      ${JSON.stringify(historySnapshot('2026-12-20T10:01:00.000Z', 79, { index: 51 }))},
+      ${JSON.stringify(historySnapshot('2026-12-20T10:02:00.000Z', 78, { index: 52 }))},
+      ${JSON.stringify(historySnapshot('2026-12-20T10:35:00.000Z', 77, { index: 53 }))},
+      ${JSON.stringify(historySnapshot('2026-12-20T10:36:00.000Z', 76, { index: 54 }))}
+    ];
+    return viewHistoryList().map((s) => s.index);
+  })()`));
+  assert.deepEqual(out, [52, 54], 'остаётся самый свежий снимок в каждом 30-минутном окне');
 });
 
 test('client: fetchWithTimeout возвращает ответ и прерывает зависший запрос', async () => {
@@ -604,7 +621,7 @@ test('деплой: netlify.toml, обёртка score и URL общей ист�
   assert.equal(manifest.version, '1.5.0');
   assert.equal(pkg.version, '1.5.0');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v13'"));
+  assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v14'"));
   assert.ok(fs.existsSync(path.join(ROOT, 'RELEASE-NOTES.md')));
 });
 
@@ -2232,6 +2249,55 @@ test('recomputeClock: пишет реальный снимок в историю
   assert.equal(afterScenario.history[0].seconds, real.current);
 });
 
+test('recomputeClock: локальный снимок пишется не чаще раза в 30 минут и только при изменении', () => {
+  const fresh = loadModel();
+  const out = plain(fresh.evaluate(`(() => {
+    updateUI = function () {};
+    state.aiEnabled = false;
+    state.lang = 'ru';
+    const RealDate = Date;
+    let now = '2026-12-20T10:00:00.000Z';
+    Date = class extends RealDate {
+      constructor(...args) { if (args.length === 0) super(now); else super(...args); }
+      static now() { return RealDate.parse(now); }
+    };
+    const base = {
+      id: 'ev-history-1', title: 'Испытание ядерной ракеты', summary: '',
+      date: '2026-12-19', link: 'https://example.test/history-1',
+      clusterId: 'c-history-1', version: 1
+    };
+    state.newsList = normalizeEvents([base]);
+    recomputeClock();
+    const first = state.history.length;
+    // Через 5 минут показание изменилось, но 30 минут ещё не прошло — точку не пишем.
+    now = '2026-12-20T10:05:00.000Z';
+    state.newsList = normalizeEvents([{
+      ...base, id: 'ev-history-2', title: 'Подписано перемирие и договор о разоружении',
+      link: 'https://example.test/history-2', clusterId: 'c-history-2'
+    }]);
+    recomputeClock();
+    const afterFive = state.history.length;
+    // Через 31 минуту — показание изменилось, точка добавляется.
+    now = '2026-12-20T10:31:00.000Z';
+    recomputeClock();
+    const afterGap = state.history.length;
+    // Ещё через 40 минут — добавляется ещё одна точка (не чаще раза в 30 минут).
+    now = '2026-12-20T11:11:00.000Z';
+    recomputeClock();
+    const afterMore = state.history.length;
+    const times = state.history.map((s) => s.asOf);
+    return { first, afterFive, afterGap, afterMore, times };
+  })()`));
+  assert.equal(out.first, 1);
+  assert.equal(out.afterFive, 1, 'в пределах 30 минут локальный снимок не добавляется');
+  assert.equal(out.afterGap, 2, 'после 30 минут при изменении показания — добавляется');
+  assert.equal(out.afterMore, 3, 'следующий снимок — только через новый 30-минутный интервал');
+  for (let i = 1; i < out.times.length; i++) {
+    assert.ok(Date.parse(out.times[i]) - Date.parse(out.times[i - 1]) >= 30 * 60 * 1000,
+      'точки локальной истории идут не чаще раза в 30 минут');
+  }
+});
+
 test('renderHistoryChart: рисует точки и линию, обновляет метаданные и пустое состояние', () => {
   const fresh = loadModel();
   const t1 = '2026-12-20T10:00:00.000Z';
@@ -2342,6 +2408,10 @@ test('i18n: ключи истории есть во всех языках и н�
   assert.deepEqual(en, ru);
   assert.deepEqual(zh, ru);
   for (const key of ['history.title', 'history.empty', 'history.hint', 'history.meta', 'history.aria']) {
+    assert.ok(ru.includes(key), `нет ключа ${key}`);
+  }
+  for (const key of ['method.historyTitle', 'method.historyWhy', 'method.historyWhat',
+    'method.historyScale', 'method.historySource']) {
     assert.ok(ru.includes(key), `нет ключа ${key}`);
   }
 });
