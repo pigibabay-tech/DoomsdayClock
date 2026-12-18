@@ -1010,7 +1010,7 @@
         <li data-i18n-html="method.liWeight"><strong>Эскалация и разрядка в словаре весят одинаково.</strong> Скрытого усиления разрядки больше нет; асимметрия модели — отдельный параметр для калибровки.</li>
       </ul>
       <p data-i18n-html="method.ai">
-        <strong>🤖 По умолчанию новости оценивает ИИ.</strong> Так честнее: языковая модель понимает смысл, а словарь ключевых слов — нет.
+        <strong>🤖 По умолчанию новости оценивает ИИ.</strong> Языковая модель понимает смысл, а словарь ключевых слов — нет.
       </p>
       <ol>
         <li data-i18n-html="method.aiStep1">приложение отправляет заголовки новостей на оценку языковой модели;</li>
@@ -1020,7 +1020,7 @@
         <li data-i18n-html="method.aiStep5">в карточке рядом со значком 🤖 показана короткая причина от модели, а в окне новости — она же целиком.</li>
       </ol>
       <p data-i18n-html="method.aiFallback">
-        <strong>Если ИИ недоступен</strong> (нет сети или исчерпана квота), приложение <em>молча</em> переходит на словарь и честно пишет об этом под циферблатом: «работает алгоритм, точность ниже». Часы при этом не ломаются.
+        <strong>Если ИИ недоступен</strong> (нет сети или исчерпана квота), приложение <em>молча</em> переходит на словарь и показывает об этом под циферблатом: «работает алгоритм, точность ниже». Часы при этом не ломаются.
       </p>
       <p data-i18n-html="method.aiMore">
         Подробности — как всё устроено, какие есть ограничения и как поднять свой посредник — в <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README проекта на GitHub</a>.
@@ -1473,13 +1473,13 @@
         'method.basis': `<strong>Справочная отметка Bulletin — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года). Она используется только для условной шкалы секунд, а не для индекса угрозы.`,
         'method.confidence': `<strong>«Уверенность»</strong> — мера достаточности данных, а не вероятность катастрофы: чем меньше значимых новостей, тем ближе оценка к официальному базису.`,
         'method.updated': `<strong>«Обновлено»</strong> — время последнего пересчёта показаний по текущему списку новостей; оно не означает, что новости только что вышли.`,
-        'method.ai': `<strong>🤖 По умолчанию новости оценивает ИИ.</strong> Так честнее: языковая модель понимает смысл, а словарь ключевых слов — нет.`,
+        'method.ai': `<strong>🤖 По умолчанию новости оценивает ИИ.</strong> Языковая модель понимает смысл, а словарь ключевых слов — нет.`,
         'method.aiStep1': `приложение отправляет заголовки новостей на оценку языковой модели;`,
         'method.aiStep2': `модель оценивает каждую новость по шкале от <strong>−5</strong> (сильная разрядка) до <strong>+5</strong> (катастрофа), определяет вектор угрозы и коротко объясняет оценку;`,
         'method.aiStep3': `модель понимает то, чего не умеет словарь: <em>направление</em> («отвод войск» — разрядка, «разрыв перемирия» — эскалация), <em>масштаб</em> (число жертв, охват) и разницу между событием и упоминанием («обсуждают удар» — это ещё не удар);`,
         'method.aiStep4': `дальше оценка идёт по той же формуле, что и у словаря, — поэтому часы считаются одинаково, меняется только оценка новости;`,
         'method.aiStep5': `в карточке рядом со значком 🤖 показана короткая причина от модели, а в окне новости — она же целиком.`,
-        'method.aiFallback': `<strong>Если ИИ недоступен</strong> (нет сети или исчерпана квота), приложение <em>молча</em> переходит на словарь и честно пишет об этом под циферблатом: «работает алгоритм, точность ниже». Часы при этом не ломаются.`,
+        'method.aiFallback': `<strong>Если ИИ недоступен</strong> (нет сети или исчерпана квота), приложение <em>молча</em> переходит на словарь и показывает об этом под циферблатом: «работает алгоритм, точность ниже». Часы при этом не ломаются.`,
         'method.aiMore': `Подробнее о том, как всё устроено и какие есть ограничения, — в <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README проекта на GitHub</a>.`,
         'method.translation': `<strong>Перевод:</strong> заголовки и описания из иноязычных лент автоматически переводятся на выбранный язык интерфейса. Переведённая карточка помечена значком «🌐 перевод», а в окне новости показан оригинальный текст для сверки. На расчёт перевод не влияет — часы всегда считаются по исходному тексту.`,
         'method.example': `<strong>Пример:</strong> новость «подписано перемирие и договор о разоружении» содержит слова разрядки → её вклад <em>отрицательный</em>, и часов до полуночи становится больше. А новость «испытание ракеты» содержит слова угрозы → вклад <em>положительный</em>, и часы идут вперёд.`,
@@ -1647,13 +1647,13 @@
         'method.basis': `<strong>The Bulletin reference mark is 85 seconds to midnight</strong> (set by the Bulletin on 27 January 2026). It is used only for the conditional seconds scale, not for the threat index.`,
         'method.confidence': `<strong>“Confidence”</strong> is a measure of how much data there is, not a probability of catastrophe: with fewer significant items, the estimate stays closer to the official baseline.`,
         'method.updated': `<strong>“Updated”</strong> is the time of the latest recalculation from the current news list; it does not mean the news was just published.`,
-        'method.ai': `<strong>🤖 By default, AI scores the news.</strong> That is more honest: a language model understands meaning, a keyword dictionary does not.`,
+        'method.ai': `<strong>🤖 By default, AI scores the news.</strong> A language model understands meaning, a keyword dictionary does not.`,
         'method.aiStep1': `the app sends news headlines to a language model for scoring;`,
         'method.aiStep2': `the model scores each story on a scale from <strong>−5</strong> (strong de-escalation) to <strong>+5</strong> (catastrophe), assigns a threat vector and briefly explains the score;`,
         'method.aiStep3': `the model understands what the dictionary cannot: <em>direction</em> ("troops withdrawn" — de-escalation, "ceasefire broken" — escalation), <em>scale</em> (death toll, reach) and the difference between an event and a mention ("a strike is discussed" is not a strike);`,
         'method.aiStep4': `then the score goes through the same formula as the dictionary — so the clock is computed identically, only the item's score changes;`,
         'method.aiStep5': `in the card, next to the 🤖 icon, a short reason from the model is shown; the news window shows it in full.`,
-        'method.aiFallback': `<strong>If AI is unavailable</strong> (no network or quota exhausted), the app <em>silently</em> falls back to the dictionary and says so honestly under the dial: "the algorithm is running, accuracy is lower". The clock never breaks.`,
+        'method.aiFallback': `<strong>If AI is unavailable</strong> (no network or quota exhausted), the app <em>silently</em> falls back to the dictionary and shows this under the dial: "the algorithm is running, accuracy is lower". The clock never breaks.`,
         'method.aiMore': `More on how it all works and what the limitations are — in the <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">project README on GitHub</a>.`,
         'method.translation': `<strong>Translation:</strong> headlines and descriptions from foreign-language feeds are translated automatically into your selected language. Translated cards are marked “🌐 translated”, and the original text is shown in the news window for comparison. Translation never affects the calculation — the clock is always computed from the original text.`,
         'method.example': `<strong>Example:</strong> the headline “ceasefire and disarmament treaty signed” contains de-escalation words → its contribution is <em>negative</em>, and more seconds remain. A “missile test” headline contains threat words → its contribution is <em>positive</em>, and the clock moves forward.`,
@@ -1821,13 +1821,13 @@
         'method.basis': `<strong>Bulletin 参考点为距午夜 85 秒</strong>（《原子科学家公报》于 2026 年 1 月 27 日设定）。它只用于条件性的秒数刻度，不用于威胁指数。`,
         'method.confidence': `<strong>“置信度”</strong>是数据充分程度的度量，不是灾难概率：重要新闻越少，估计越接近官方基准。`,
         'method.updated': `<strong>“更新时间”</strong>是根据当前新闻列表最后一次重新计算的时间；并不表示新闻刚刚发布。`,
-        'method.ai': `<strong>🤖 默认由 AI 为新闻评分。</strong>这更诚实：语言模型能理解含义，而关键词词典不能。`,
+        'method.ai': `<strong>🤖 默认由 AI 为新闻评分。</strong>语言模型能理解含义，而关键词词典不能。`,
         'method.aiStep1': `应用把新闻标题发送给语言模型评分；`,
         'method.aiStep2': `模型按从 <strong>−5</strong>（强烈缓和）到 <strong>+5</strong>（灾难）的尺度为每条新闻打分，判定威胁领域并简短说明理由；`,
         'method.aiStep3': `模型能理解词典做不到的事：<em>方向</em>（「撤军」是缓和，「撕毁停火」是升级）、<em>规模</em>（死亡人数、影响范围），以及事件与提及的区别（「讨论打击」并不等于打击）；`,
         'method.aiStep4': `随后评分走与词典相同的公式——因此时钟算法一致，只是新闻评分改变；`,
         'method.aiStep5': `卡片中 🤖 图标旁显示模型的简短理由，新闻窗口中显示完整理由。`,
-        'method.aiFallback': `<strong>若 AI 不可用</strong>（无网络或额度耗尽），应用会<em>静默</em>回退到词典，并在表盘下方如实显示「正在使用算法，准确度较低」。时钟不会因此出错。`,
+        'method.aiFallback': `<strong>若 AI 不可用</strong>（无网络或额度耗尽），应用会<em>静默</em>回退到词典，并在表盘下方显示「正在使用算法，准确度较低」。时钟不会因此出错。`,
         'method.aiMore': `关于工作原理和限制的更多内容，见 <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">GitHub 上的项目 README</a>。`,
         'method.translation': `<strong>翻译：</strong>外语新闻源中的标题和描述会自动翻译成你选择的语言。翻译后的卡片标有「🌐 已翻译」，新闻窗口中会显示原文以便对照。翻译不影响计算——时钟始终基于原文计算。`,
         'method.example': `<strong>示例：</strong>标题「签署停火与裁军条约」包含缓和词 → 影响为<em>负</em>，剩余秒数增加。标题「导弹试验」包含威胁词 → 影响为<em>正</em>，时钟向前走。`,
