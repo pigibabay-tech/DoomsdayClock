@@ -1,7 +1,7 @@
 {
   "name": "Часы Судного дня (Doomsday Clock Live)",
   "short_name": "Судный день",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Динамическая оценка угроз по мировым новостям: собственный индекс 0–100",
   "start_url": "./index.html",
   "display": "standalone",
