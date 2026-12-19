@@ -1122,9 +1122,11 @@ test('crisis-registry: событие без даты не плодит update �
   const legacyDated = JSON.parse(JSON.stringify(datedFirst));
   const preciseDatedMag = legacyDated.crises[0].updates[0].magnitude;
   legacyDated.crises[0].updates[0].magnitude = Math.round(preciseDatedMag * 1000) / 1000;
+  legacyDated.crises[0].peakMagnitude = Math.round(preciseDatedMag * 1000) / 1000;
   const migratedDated = applyEventsToRegistry(legacyDated, [dated], '2026-12-12T02:00:00Z');
   assert.equal(migratedDated.crises[0].updates.length, 1);
   assert.equal(migratedDated.crises[0].updates[0].magnitude, preciseDatedMag);
+  assert.equal(migratedDated.crises[0].peakMagnitude, preciseDatedMag);
   assert.equal(registryCrisisStates(migratedDated, '2026-12-12T02:00:00Z')[0].eventCount, 1);
 
   // Старые дубли, накопленные до исправления (разный только at), схлопываются
@@ -1148,6 +1150,7 @@ test('crisis-registry: событие без даты не плодит update �
   assert.notEqual(preciseMag, roundedMag, 'тест должен ловить реальное различие округления');
   const legacyRounded = JSON.parse(JSON.stringify(first));
   legacyRounded.crises[0].updates[0].magnitude = roundedMag;
+  legacyRounded.crises[0].peakMagnitude = roundedMag;
   const migrated = applyEventsToRegistry(legacyRounded, [
     { ...base, availableAt: '2026-12-20T00:00:00Z' }
   ], '2026-12-20T00:00:00Z');
@@ -1155,6 +1158,26 @@ test('crisis-registry: событие без даты не плодит update �
   assert.equal(migrated.crises[0].lastSeen, firstAt);
   assert.equal(migrated.crises[0].status, 'stale');
   assert.equal(migrated.crises[0].updates[0].magnitude, preciseMag);
+  assert.equal(migrated.crises[0].peakMagnitude, preciseMag, 'legacy-пик мигрирует до точного');
+
+  // Промежуточное состояние: legacy-округлённый update + уже точный рядом.
+  // Схлопываем в самый ранний, точная magnitude и peakMagnitude сохраняются.
+  const mixed = JSON.parse(JSON.stringify(first));
+  mixed.crises[0].updates[0].magnitude = roundedMag;
+  mixed.crises[0].peakMagnitude = roundedMag;
+  const preciseLater = JSON.parse(JSON.stringify(mixed.crises[0].updates[0]));
+  preciseLater.magnitude = preciseMag;
+  preciseLater.at = '2026-12-15T00:00:00.000Z';
+  mixed.crises[0].updates.push(preciseLater);
+  mixed.crises[0].lastSeen = preciseLater.at;
+  const collapsed = applyEventsToRegistry(mixed, [
+    { ...base, availableAt: '2026-12-20T00:00:00Z' }
+  ], '2026-12-20T00:00:00Z');
+  assert.equal(collapsed.crises[0].updates.length, 1);
+  assert.equal(collapsed.crises[0].lastSeen, firstAt);
+  assert.equal(collapsed.crises[0].status, 'stale');
+  assert.equal(collapsed.crises[0].updates[0].magnitude, preciseMag);
+  assert.equal(collapsed.crises[0].peakMagnitude, preciseMag);
 });
 
 test('crisis-registry: запись сохраняется без новых событий (лента выпала), затем stale', () => {

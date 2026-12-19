@@ -506,13 +506,13 @@ export function applyEventsToRegistry(registry, items, asOf, options) {
       // ранний) штамп. Заодно схлопываем дубли, накопленные до исправления,
       // и мигрируем legacy-магнитуду, округлённую до 3 знаков (до modelVersion 3).
       const baseKey = updateKeyNormalized(update, { ignoreAt: true });
-      let same = rec.updates.filter((u) => updateKeyNormalized(u, { ignoreAt: true }) === baseKey);
-      if (same.length === 0) {
-        const legacyKey = updateKeyNormalized(update, { ignoreAt: true, roundedMagnitude: true });
-        same = rec.updates.filter((u) =>
-          isLegacyRoundedMagnitude(u.magnitude) &&
-          updateKeyNormalized(u, { ignoreAt: true, roundedMagnitude: true }) === legacyKey);
-      }
+      const legacyKey = updateKeyNormalized(update, { ignoreAt: true, roundedMagnitude: true });
+      // Собираем и точные совпадения, и legacy-округлённые дубли (включая
+      // промежуточное состояние «legacy-rounded + уже точный update»).
+      const same = rec.updates.filter((u) =>
+        updateKeyNormalized(u, { ignoreAt: true }) === baseKey ||
+        (isLegacyRoundedMagnitude(u.magnitude) &&
+          updateKeyNormalized(u, { ignoreAt: true, roundedMagnitude: true }) === legacyKey));
       if (same.length === 0) {
         rec.updates.push(update);
       } else {
@@ -590,7 +590,13 @@ export function applyEventsToRegistry(registry, items, asOf, options) {
     const base = deriveFromUpdates(updates);
     const title = base.title || rec.title || rec.id;
     const category = base.category || rec.category || null;
-    const peak = Math.max(rec.peakMagnitude || 0, base.peakMagnitude || 0);
+    let peak = Math.max(rec.peakMagnitude || 0, base.peakMagnitude || 0);
+    // Legacy-пик, округлённый до 3 знаков, заменяем точным значением из
+    // мигрированных updates (если это тот же пик, а не независимый старый).
+    if (base.peakMagnitude > 0 && isLegacyRoundedMagnitude(rec.peakMagnitude) &&
+        roundedMagnitude(rec.peakMagnitude) === roundedMagnitude(base.peakMagnitude)) {
+      peak = base.peakMagnitude;
+    }
     const sources = mergeSources(rec.sources, updates.map(sourceRef));
     const eventKeys = uniqueStrings((rec.eventKeys || []).concat(
       updates.map((u) => u.eventKey).filter(Boolean)

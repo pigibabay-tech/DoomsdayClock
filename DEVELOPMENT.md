@@ -290,9 +290,11 @@ reliability, status, direction, category, updates[], resolvedBy, resolvedAt }`.
   алиас, но разные `clusterId`/`eventKey` не склеивает по заголовку или общему
   `eventKey` (`clusterId` авторитетнее). Дедуплицирует update (поздний `eventKey`
   не считается новым событием); legacy-записи с `magnitude`, округлённой до
-  3 знаков (до `modelVersion 3`), мигрируют на месте — точная `magnitude`
-  обновляется в существующем update без дубля и без омоложения `lastSeen`;
-  считает `firstSeen`/`lastSeen` по времени
+  3 знаков (до `modelVersion 3`), мигрируют на месте — точная `magnitude` и
+  `peakMagnitude` обновляются без дубля и без омоложения `lastSeen`; в бездатной
+  ветке точные и legacy-округлённые дубли (включая промежуточное состояние
+  « legacy-rounded + точный») схлопываются в самый ранний update; считает
+  `firstSeen`/`lastSeen` по времени
   публикации/происшествия, а для события без собственной даты — по первому
   `availableAt` (повторный сбор не добавляет update и не двигает `lastSeen`),
   `peakMagnitude`, `currentMagnitude`, `conflict`, `stale` после 7 дней;
