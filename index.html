@@ -2839,7 +2839,10 @@
       if (!state.activeScenario) {
         const snapshot = snapshotFromClockResult(result, state.baseSeconds);
         const local = state.history || [];
-        const last = local[local.length - 1];
+        // Троттлинг считаем только по снимкам текущей версии модели: старый
+        // снимок v2 после обновления не должен задерживать первый снимок v3.
+        const localCurrent = local.filter((s) => s.modelVersion === MODEL_VERSION);
+        const last = localCurrent[localCurrent.length - 1];
         const elapsed = last ? Date.parse(asOf) - Date.parse(last.asOf) : Infinity;
         // Локальный снимок — запасная история для офлайна: пишем не чаще
         // раза в 30 минут и только когда показание изменилось, чтобы

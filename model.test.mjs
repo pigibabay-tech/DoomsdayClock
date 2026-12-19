@@ -656,7 +656,7 @@ test('деплой: netlify.toml, обёртка score и URL общей ист�
   assert.equal(manifest.version, '1.5.1');
   assert.equal(pkg.version, '1.5.1');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v15'"));
+  assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v16'"));
   assert.ok(fs.existsSync(path.join(ROOT, 'RELEASE-NOTES.md')));
 });
 
@@ -892,12 +892,13 @@ test('crisis-registry: registryToClockItems даёт вклад активных
   }));
   const items = plain(registryToClockItems(registry));
   assert.equal(items.length, 1, 'resolved-кризис не идёт в расчёт');
-  assert.equal(items[0].clusterId, 'cluster:clk-1');
+  assert.equal(items[0].clusterId, 'clk-1', 'префикс cluster: не дублируется');
   assert.equal(items[0].direction, 1);
   assert.ok(items[0].aiScore > 1);
   const clock = model.computeClock(items, 85, '2026-12-20T12:00:00Z');
   assert.ok(clock.significantCount >= 1);
   assert.ok(clock.seconds < 85);
+  assert.equal(clock.crisisStates[0].id, 'cluster:clk-1');
 });
 
 test('crisis-registry: реестр переводит magnitude во вклад через AI_SCORE_SOFT и не завышает его', () => {
@@ -940,6 +941,40 @@ test('crisis-registry: реестр переводит magnitude во вклад
   assert.ok(Math.abs(
     model.computeClock([heavy], 85, asOf).items[0].rawDelta - C.ITEM_DELTA_CAP * 0.99
   ) < 0.02, 'высокая magnitude не обрезается клампом aiScore ±5');
+});
+
+test('crisis-registry: округление не расходится с прямым снимком на весе Reddit', () => {
+  const asOf = '2026-12-20T12:00:00.000Z';
+  const events = [
+    { id: 'red-round-deesc', title: 'Прекращение огня на линии фронта', summary: '',
+      date: '2026-12-19', sourceKey: 'feed.label.reddit', source: 'Reddit' },
+    { id: 'red-round-escal', title: 'Начало войны и вторжение войск', summary: '',
+      date: '2026-12-19', sourceKey: 'feed.label.reddit', source: 'Reddit' }
+  ];
+  events.forEach((ev) => {
+    const direct = buildSharedSnapshot([ev], asOf);
+    const reg = plain(applyEventsToRegistry({ crises: [] }, [ev], asOf));
+    const viaReg = buildSharedSnapshot(plain(registryToClockItems(reg)), asOf);
+    assert.equal(viaReg.shift, direct.shift, ev.id + ': shift');
+    assert.equal(viaReg.seconds, direct.seconds, ev.id + ': seconds');
+    assert.equal(viaReg.index, direct.index, ev.id + ': index');
+  });
+});
+
+test('crisis-registry: общий eventKey не склеивает разные clusterId', () => {
+  const base = {
+    title: 'Одинаковый длинный заголовок события для двух кластеров', summary: '',
+    date: '2026-12-10T12:00:00Z', availableAt: '2026-12-10T12:00:00Z',
+    sourceKey: 'feed.label.un', severity: 0.6, aiScore: 3, aiCategory: 'conflict'
+  };
+  const events = [
+    { ...base, id: 'cl-ek-a', clusterId: 'iso-ek-a', eventKey: 'shared-event-key' },
+    { ...base, id: 'cl-ek-b', clusterId: 'iso-ek-b', eventKey: 'shared-event-key' }
+  ];
+  const reg = plain(applyEventsToRegistry({ crises: [] }, events, '2026-12-12T12:00:00Z'));
+  assert.equal(reg.crises.length, 2, 'clusterId авторитетнее общего eventKey');
+  assert.deepEqual(reg.crises.map((c) => c.id).sort(), ['cluster:iso-ek-a', 'cluster:iso-ek-b']);
+  assert.equal(model.buildCrisisStates(events, '2026-12-12T12:00:00Z').length, 2);
 });
 
 test('crisis-registry: clusterId/eventKey, появившиеся позже, не создают дубликат кризиса', () => {
@@ -1060,6 +1095,28 @@ test('crisis-registry: событие без даты не плодит update �
   assert.equal(recollected.crises[0].updates.length, 1);
   assert.equal(recollected.crises[0].lastSeen, firstAt);
   assert.equal(recollected.crises[0].status, 'stale');
+
+  // Поздний eventKey — метаданные, а не новое событие: бездатное не омолаживает,
+  // у датного не раздувается eventCount.
+  const withKey = applyEventsToRegistry(first, [
+    { ...base, id: 'rss:nodate', eventKey: 'ek-late', availableAt: '2026-12-19T00:00:00Z' }
+  ], '2026-12-19T00:00:00Z');
+  assert.equal(withKey.crises[0].updates.length, 1);
+  assert.equal(withKey.crises[0].lastSeen, firstAt);
+  assert.equal(withKey.crises[0].status, 'stale');
+  assert.ok(withKey.crises[0].eventKeys.includes('ek-late'));
+
+  const dated = {
+    ...base, id: 'rss:dated-ek', date: '2026-12-12T00:00:00Z',
+    publishedAt: '2026-12-12T00:00:00Z', availableAt: '2026-12-12T00:00:00Z'
+  };
+  const datedFirst = applyEventsToRegistry({ crises: [] }, [dated], '2026-12-12T01:00:00Z');
+  const datedSecond = applyEventsToRegistry(datedFirst, [
+    { ...dated, eventKey: 'ek-late-dated', availableAt: '2026-12-12T02:00:00Z' }
+  ], '2026-12-12T02:00:00Z');
+  assert.equal(datedSecond.crises[0].updates.length, 1);
+  assert.equal(datedSecond.crises[0].lastSeen, '2026-12-12T00:00:00.000Z');
+  assert.equal(registryCrisisStates(datedSecond, '2026-12-12T02:00:00Z')[0].eventCount, 1);
 
   // Старые дубли, накопленные до исправления (разный только at), схлопываются
   // в самый ранний update.
@@ -1191,6 +1248,17 @@ test('время события: будущие availableAt/date/occurredAt ис
     assert.equal(result.seconds, 85, item.id);
     assert.equal(result.crisisStates.length, 0, item.id);
   });
+});
+
+test('пустые и битые записи событий игнорируются', () => {
+  assert.deepEqual(plain(model.normalizeEvents([null, {}, 7, [], { title: '   ' }])), []);
+  const result = model.computeClock([{}, null, 7, []], 85, AS_OF);
+  assert.equal(result.totalCount, 0);
+  assert.equal(result.significantCount, 0);
+  assert.equal(result.crisisStates.length, 0);
+  const assessment = model.computeThreatAssessment([{}], AS_OF);
+  assert.equal(assessment.status, 'no_data');
+  assert.equal(assessment.index, null);
 });
 
 test('событие без даты использует availableAt для затухания и stale', () => {
@@ -2507,6 +2575,43 @@ test('recomputeClock: стартовый снимок до загрузки ле
   assert.equal(out.storedLen, 1);
   assert.equal(out.lastStatus, 'ok');
   assert.ok(out.lastIndex > 50);
+});
+
+test('recomputeClock: старый локальный снимок v2 не блокирует первый снимок текущей версии', () => {
+  const fresh = loadModel();
+  const oldSnap = JSON.stringify(historySnapshot(
+    '2026-12-20T10:00:00.000Z', 80, { index: 50, modelVersion: C.MODEL_VERSION - 1 }
+  ));
+  const out = plain(fresh.evaluate(`(() => {
+    updateUI = function () {};
+    state.aiEnabled = false;
+    state.lang = 'ru';
+    const RealDate = Date;
+    const now = '2026-12-20T10:15:00.000Z';
+    Date = class extends RealDate {
+      constructor(...args) { if (args.length === 0) super(now); else super(...args); }
+      static now() { return RealDate.parse(now); }
+    };
+    state.feedStatus = { kind: 'sources' };
+    state.history = [${oldSnap}];
+    saveHistory(state.history);
+    state.newsList = normalizeEvents([{
+      id: 'ev-after-v2', title: 'Испытание ядерной ракеты', summary: '',
+      date: '2026-12-20', sourceKey: 'feed.label.un',
+      link: 'https://example.test/after-v2', clusterId: 'c-after-v2'
+    }]);
+    recomputeClock();
+    return {
+      current: state.history.filter((s) => s.modelVersion === MODEL_VERSION),
+      view: viewHistoryList().map((s) => ({ modelVersion: s.modelVersion, status: s.status, asOf: s.asOf }))
+    };
+  })()`));
+  assert.equal(out.current.length, 1, 'первый снимок v3 пишется сразу, не через 30 минут');
+  assert.equal(out.current[0].modelVersion, C.MODEL_VERSION);
+  assert.equal(out.current[0].status, 'ok');
+  assert.equal(out.current[0].asOf, '2026-12-20T10:15:00.000Z');
+  assert.equal(out.view.length, 1);
+  assert.equal(out.view[0].modelVersion, C.MODEL_VERSION);
 });
 
 test('renderHistoryChart: рисует точки и линию, обновляет метаданные и пустое состояние', () => {

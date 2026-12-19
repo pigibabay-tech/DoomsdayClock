@@ -287,21 +287,24 @@ reliability, status, direction, category, updates[], resolvedBy, resolvedAt }`.
   (будущие по всем штампам исключаются), группирует по `clusterId` (авторитетен),
   иначе по `eventKey`/id/URL/заголовку; при появлении `clusterId`/`eventKey` у
   уже известного события ищет запись по всем ключам идентичности и добавляет
-  алиас, но разные `clusterId`/`eventKey` не склеивает по заголовку. Дедуплицирует
-  update; считает `firstSeen`/`lastSeen` по времени публикации/происшествия, а
-  для события без собственной даты — по первому `availableAt` (повторный сбор не
-  добавляет update и не двигает `lastSeen`), `peakMagnitude`, `currentMagnitude`,
-  `conflict`, `stale` после 7 дней; `resolves` закрывает цель, если она не новее
-  закрытия; более новое событие переоткрывает закрытый кризис.
+  алиас, но разные `clusterId`/`eventKey` не склеивает по заголовку или общему
+  `eventKey` (`clusterId` авторитетнее). Дедуплицирует update (поздний `eventKey`
+  не считается новым событием); считает `firstSeen`/`lastSeen` по времени
+  публикации/происшествия, а для события без собственной даты — по первому
+  `availableAt` (повторный сбор не добавляет update и не двигает `lastSeen`),
+  `peakMagnitude`, `currentMagnitude`, `conflict`, `stale` после 7 дней;
+  `resolves` закрывает цель, если она не новее закрытия; более новое событие
+  переоткрывает закрытый кризис.
 - `sanitizeRegistry`, `normalizeCrisisRecord` — битый JSON/пустые записи
   безопасны, лимит 200, сортировка/дедуп по `id`.
 - `registryCrisisStates(registry, asOf)` — состояния, совместимые по смыслу с
   `buildCrisisStates` (active/stale/resolved/conflict, null для conflict).
 - `registryToClockItems(registry)` — активные/устаревшие кризисы превращаются в
   синтетические новости для `computeClock` (`aiScore = atanh(magnitude) ×
-  AI_SCORE_SOFT`, то есть вклад = `ITEM_DELTA_CAP × magnitude`), resolved/conflict
-  исключаются. Выпавший из ленты кризис остаётся в реестре и продолжает влиять
-  на снимок.
+  AI_SCORE_SOFT` без промежуточного округления, то есть вклад =
+  `ITEM_DELTA_CAP × magnitude`; `clusterId` без двойного префикса),
+  resolved/conflict исключаются. Выпавший из ленты кризис остаётся в реестре и
+  продолжает влиять на снимок.
 - `registrySummary(registry)` — счётчики по статусам для наблюдаемости.
 - Подключение: `shared-history-service.refreshSharedHistory` принимает
   `loadRegistry/saveRegistry`; `shared-history-netlify` хранит реестр в Blobs
@@ -331,7 +334,10 @@ reliability, status, direction, category, updates[], resolvedBy, resolvedAt }`.
   вымышленном сценарии (`state.activeScenario`) и пока живая лента не загружена
   (`state.feedStatus.kind !== 'sources'`: стартовый набор `INITIAL_NEWS` или
   офлайн) история не пополняется — первый стартовый снимок не занимает
-  30-минутное окно и не блокирует первое реальное показание.
+  30-минутное окно и не блокирует первое реальное показание. Троттлинг считает
+  `last`/`elapsed` только по снимкам текущей `MODEL_VERSION` (старый снимок v2
+  не задерживает первый снимок v3). Пустые/битые записи событий (`{}`, без
+  title/summary/id/url/link) игнорируются.
 - Мини-график рисуется в `renderHistoryChart` (canvas, последние
   `HISTORY_CHART_POINTS` = 60 точек с индексом угрозы, ось Y — 0…100, последняя
   точка выделена). Подписи и заголовок локализованы в RU/EN/ZH.
@@ -458,7 +464,7 @@ node calibration.mjs
 `model-harness.mjs` сначала исполняет `model.js`, затем inline-скрипт
 `index.html` в том же vm-контексте. `require('./model.js')` из Node возвращает
 чистые функции/константы без браузера и DOM. `sw.js` кэширует `model.js`
-(`CACHE_NAME = doomsday-clock-v11`).
+(`CACHE_NAME = doomsday-clock-v16`).
 
 Харнес вытаскивает inline-скрипт из `index.html` в изолированный `vm`-контекст
 с минимальными заглушками браузера и проверяет инварианты:
@@ -504,7 +510,7 @@ node calibration.mjs
   direction/severity/category, confidence null при неизвестности;
 - `event-layer.mjs`: хранимые записи событий, источники, обновления, отсутствие
   новостей не закрывает событие; будущее исключается по всем штампам, resolved
-  обнуляет direction (итого тесты 94/94);
+  обнуляет direction (итого тесты 98/98);
 - P2 `crisis-registry.mjs`: персистентный реестр кризисов, `resolves`/переоткрытие,
   `registryToClockItems`, сохранение в Netlify Blobs (`doomsday-crisis-registry-v1`)
   и питание снимка общей истории из реестра;

@@ -548,8 +548,15 @@
       }
       return { value: null, precision: 'unknown' };
     }
+    function isEmptyEventItem(item) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return true;
+      return !['title', 'summary', 'id', 'url', 'link'].some((key) => {
+        const value = item[key];
+        return value !== undefined && value !== null && String(value).trim() !== '';
+      });
+    }
     function normalizeEvent(item, options) {
-      if (!item || typeof item !== 'object') return null;
+      if (isEmptyEventItem(item)) return null;
       const opts = options || {};
       const hasOwn = (key) => Object.prototype.hasOwnProperty.call(item, key);
 
@@ -588,8 +595,6 @@
         if (!Number.isFinite(severity) || severity < 0) severity = 0;
         severity = Math.min(1, severity);
       }
-      severity = Math.round(severity * 1000) / 1000;
-
       const status = item.status === 'resolved' || item.resolved === true
         ? 'resolved' : 'active';
 
@@ -886,7 +891,7 @@
       //    меняем; в результат кладём только индекс исходного элемента.
       const analyzed = [];
       (items || []).forEach((item, index) => {
-        if (!item || typeof item !== 'object') return;
+        if (isEmptyEventItem(item)) return;
 
         const keys = newsIdentityKeys(item);
         const itemWeight = sourceWeight(item);

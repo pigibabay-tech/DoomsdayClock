@@ -98,7 +98,6 @@ function updateKey(u) {
   return [
     u.at || '',
     u.eventId || '',
-    u.eventKey || '',
     u.version,
     u.direction,
     u.magnitude,
@@ -435,8 +434,15 @@ export function applyEventsToRegistry(registry, items, asOf, options) {
     }
     if (!targetId && ev.eventKey) {
       const eventKeyKey = 'eventKey:' + ev.eventKey;
-      if (aliasMap.has(eventKeyKey)) targetId = aliasMap.get(eventKeyKey);
-      else if (aliasMap.has(ev.eventKey)) targetId = aliasMap.get(ev.eventKey);
+      const candidate = aliasMap.has(eventKeyKey)
+        ? aliasMap.get(eventKeyKey)
+        : (aliasMap.has(ev.eventKey) ? aliasMap.get(ev.eventKey) : null);
+      if (candidate) {
+        const candidateRec = records.get(candidate);
+        // Точное совпадение eventKey допустимо, но разные clusterId не
+        // склеиваются даже при общем eventKey (clusterId авторитетнее).
+        if (!(ev.clusterId && hasExplicitCluster(candidateRec))) targetId = candidate;
+      }
     }
     if (!targetId) {
       for (let i = 0; i < keys.length; i++) {
@@ -635,14 +641,18 @@ export function registryToClockItems(registry) {
     const updates = rec.updates || [];
     const latest = updates.length ? updates[updates.length - 1] : null;
     const direction = rec.direction === -1 || rec.direction === 1 ? rec.direction : 0;
-    const magnitude = Math.max(0, Math.min(0.999, rec.currentMagnitude || 0));
+    // 1.0 — допустимая magnitude (например, сильный словарный вклад); atanh(1)
+    // бесконечен, поэтому берём ближайшее представимое значение без потери
+    // точности округления (разница вклада < 1e-5 с).
+    const magnitude = Math.max(0, Math.min(0.999999, rec.currentMagnitude || 0));
     let aiScore = 0;
     if (direction !== 0 && magnitude > 0) {
       // Обратное к aiDelta(score) = CAP * tanh(score / AI_SCORE_SOFT):
       // aiScore = atanh(magnitude) * AI_SCORE_SOFT, тогда вклад = CAP * magnitude.
+      // Не округляем aiScore: иначе на границе округления взвешенного вклада
+      // (например, вес Reddit 0.68) реестр и прямой расчёт расходятся.
       aiScore = direction * Math.atanh(magnitude) * model.AI_SCORE_SOFT;
     }
-    aiScore = Math.round(aiScore * 1000) / 1000;
     const at = rec.lastSeen || (latest && latest.at) || null;
     const source = rec.sources && rec.sources.length ? rec.sources[0] : null;
     const title = (latest && latest.title) || rec.title || rec.id;
@@ -653,7 +663,7 @@ export function registryToClockItems(registry) {
       date: at,
       publishedAt: at,
       availableAt: at,
-      clusterId: rec.id,
+      clusterId: rec.id.indexOf('cluster:') === 0 ? rec.id.slice('cluster:'.length) : rec.id,
       eventKey: rec.eventKeys && rec.eventKeys.length ? rec.eventKeys[0] : null,
       sourceKey: (latest && latest.sourceKey) || (source && source.key) || null,
       source: (latest && latest.source) || (source && source.name) || '',
