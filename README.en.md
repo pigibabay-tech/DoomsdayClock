@@ -10,7 +10,7 @@ installable PWA with an offline mode; Netlify functions are used only for AI
 scoring and (once deployed) shared reading history.
 
 - Live version: https://pigibabay-tech.github.io/DoomsdayClock/
-- Version: 1.5.1 (December 2026)
+- Version: 1.5.2 (December 2026)
 - Описание на русском: [README.md](README.md)
 
 ## Features

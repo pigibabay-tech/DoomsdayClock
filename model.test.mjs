@@ -653,8 +653,8 @@ test('деплой: netlify.toml, обёртка score и URL общей ист�
   assert.equal(wrapper.handler, direct.handler, 'обёртка указывает на тот же обработчик');
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  assert.equal(manifest.version, '1.5.1');
-  assert.equal(pkg.version, '1.5.1');
+  assert.equal(manifest.version, '1.5.2');
+  assert.equal(pkg.version, '1.5.2');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v16'"));
   assert.ok(fs.existsSync(path.join(ROOT, 'RELEASE-NOTES.md')));
