@@ -1129,6 +1129,20 @@ test('crisis-registry: событие без даты не плодит update �
   assert.equal(migratedDated.crises[0].peakMagnitude, preciseDatedMag);
   assert.equal(registryCrisisStates(migratedDated, '2026-12-12T02:00:00Z')[0].eventCount, 1);
 
+  // Промежуточное состояние у датного события: legacy-округлённый update и
+  // точный с тем же at схлопываются в один, точная magnitude и peak.
+  const mixedDated = JSON.parse(JSON.stringify(datedFirst));
+  mixedDated.crises[0].updates[0].magnitude = Math.round(preciseDatedMag * 1000) / 1000;
+  mixedDated.crises[0].peakMagnitude = Math.round(preciseDatedMag * 1000) / 1000;
+  const preciseDatedDup = JSON.parse(JSON.stringify(mixedDated.crises[0].updates[0]));
+  preciseDatedDup.magnitude = preciseDatedMag;
+  mixedDated.crises[0].updates.push(preciseDatedDup);
+  const collapsedDated = applyEventsToRegistry(mixedDated, [dated], '2026-12-12T02:00:00Z');
+  assert.equal(collapsedDated.crises[0].updates.length, 1);
+  assert.equal(collapsedDated.crises[0].updates[0].magnitude, preciseDatedMag);
+  assert.equal(collapsedDated.crises[0].peakMagnitude, preciseDatedMag);
+  assert.equal(registryCrisisStates(collapsedDated, '2026-12-12T02:00:00Z')[0].eventCount, 1);
+
   // Старые дубли, накопленные до исправления (разный только at), схлопываются
   // в самый ранний update.
   const legacy = JSON.parse(JSON.stringify(first));

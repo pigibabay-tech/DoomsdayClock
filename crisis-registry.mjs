@@ -526,20 +526,27 @@ export function applyEventsToRegistry(registry, items, asOf, options) {
         }
       }
     } else {
-      const existingKeys = new Set(rec.updates.map((u) => updateKey(u)));
-      if (!existingKeys.has(updateKey(update))) {
-        // Миграция legacy-реестра: magnitude раньше округлялась до 3 знаков.
-        // Если остальные поля совпадают — обновляем magnitude на месте, не
-        // добавляя дубль update.
-        const legacyKey = updateKeyNormalized(update, { roundedMagnitude: true });
-        const legacyMatch = rec.updates.find((u) =>
-          isLegacyRoundedMagnitude(u.magnitude) &&
-          updateKeyNormalized(u, { roundedMagnitude: true }) === legacyKey);
-        if (legacyMatch) {
-          legacyMatch.magnitude = update.magnitude;
-          if (!legacyMatch.eventKey && update.eventKey) legacyMatch.eventKey = update.eventKey;
-        } else {
-          rec.updates.push(update);
+      // Датное событие: точное совпадение updateKey или legacy-округлённая
+      // magnitude (раньше округлялась до 3 знаков). Совпавшие дубли, включая
+      // промежуточное состояние «legacy-rounded + точный» с тем же at,
+      // схлопываем в один update с точной magnitude.
+      const exactKey = updateKey(update);
+      const legacyKey = updateKeyNormalized(update, { roundedMagnitude: true });
+      const exact = rec.updates.filter((u) => updateKey(u) === exactKey);
+      const legacy = rec.updates.filter((u) =>
+        exact.indexOf(u) === -1 &&
+        isLegacyRoundedMagnitude(u.magnitude) &&
+        updateKeyNormalized(u, { roundedMagnitude: true }) === legacyKey);
+      const same = exact.concat(legacy);
+      if (same.length === 0) {
+        rec.updates.push(update);
+      } else {
+        const keep = same[0];
+        keep.magnitude = update.magnitude;
+        if (!keep.eventKey && update.eventKey) keep.eventKey = update.eventKey;
+        if (same.length > 1) {
+          const drop = new Set(same.slice(1));
+          rec.updates = rec.updates.filter((u) => !drop.has(u));
         }
       }
     }
