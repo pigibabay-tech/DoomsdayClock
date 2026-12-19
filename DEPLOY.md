@@ -1,14 +1,18 @@
 # Деплой общей истории (S1+) на Netlify
 
-**Статус на 18.12.2026: бэкенд задеплоен в прод** на `doomsday-clock-ai`
-(`https://doomsday-clock-ai.netlify.app`) после явного «да» пользователя:
-3 функции (`history`, `history-snapshot`, `score`), Blobs store
-`doomsday-history`; `GET /.netlify/functions/history` → 200 JSON,
-`POST/OPTIONS /.netlify/functions/score` работает. Первый снимок создан тем же
-кодом и записан в Blobs (`index=60.4`, 20 новостей, 4 значимых). Плановый
-`history-snapshot` — раз в 30 минут; его первый автоматический запуск ещё
-наблюдается. Статический фронтенд на GitHub Pages с новым `SHARED_HISTORY_URL`
-**ещё не опубликован** (push/релиз — только по отдельному «да»).
+**Статус на 20.12.2026: релиз `v1.5.2` опубликован** (после явного «да»
+пользователя). Бэкенд передеплоен на `doomsday-clock-ai`
+(`https://doomsday-clock-ai.netlify.app`): 3 функции (`history`,
+`history-snapshot`, `score`), Blobs store `doomsday-history`;
+`GET /.netlify/functions/history` → 200 JSON с `modelVersion = 3`;
+`POST/OPTIONS /.netlify/functions/score` работает (`OPTIONS` → 204, CORS
+`https://pigibabay-tech.github.io`). Плановый тик `history-snapshot` 21:00:56 UTC
+создал первый снимок v3 (`index=67.8`, `seconds=76`, `status='ok'`); старые
+снимки v2 отфильтрованы. Статический фронтенд на GitHub Pages опубликован:
+живая страница содержит `feedLoaded`, `model.js` — `MODEL_VERSION = 3`,
+`sw.js` — `CACHE_NAME = doomsday-clock-v16`. Прямой HTTP-вызов
+`/.netlify/functions/history-snapshot` извне возвращает 403 (scheduled function,
+ожидаемо).
 
 Ниже — исходная инструкция; она же для повторного деплоя/отката.
 
