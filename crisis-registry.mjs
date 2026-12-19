@@ -110,6 +110,24 @@ function updateKey(u) {
   ].join('|');
 }
 
+function roundedMagnitude(value) {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.round(n * 1000) / 1000 : 0;
+}
+
+function isLegacyRoundedMagnitude(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && Math.abs(n - roundedMagnitude(n)) < 1e-12;
+}
+
+function updateKeyNormalized(u, options) {
+  const opts = options || {};
+  return updateKey(Object.assign({}, u, {
+    at: opts.ignoreAt ? null : u.at,
+    magnitude: opts.roundedMagnitude ? roundedMagnitude(u.magnitude) : u.magnitude
+  }));
+}
+
 function compareUpdates(a, b) {
   const aAt = a.at || '';
   const bAt = b.at || '';
@@ -485,20 +503,45 @@ export function applyEventsToRegistry(registry, items, asOf, options) {
     if (eventOwnTimeMs(ev) === null) {
       // Без собственной даты: повторный сбор того же материала отличается
       // только availableAt — не плодим update и оставляем первый (самый
-      // ранний) штамп. Заодно схлопываем дубли, накопленные до исправления.
-      const baseKey = updateKey(Object.assign({}, update, { at: null }));
-      const same = rec.updates.filter((u) => updateKey(Object.assign({}, u, { at: null })) === baseKey);
+      // ранний) штамп. Заодно схлопываем дубли, накопленные до исправления,
+      // и мигрируем legacy-магнитуду, округлённую до 3 знаков (до modelVersion 3).
+      const baseKey = updateKeyNormalized(update, { ignoreAt: true });
+      let same = rec.updates.filter((u) => updateKeyNormalized(u, { ignoreAt: true }) === baseKey);
+      if (same.length === 0) {
+        const legacyKey = updateKeyNormalized(update, { ignoreAt: true, roundedMagnitude: true });
+        same = rec.updates.filter((u) =>
+          isLegacyRoundedMagnitude(u.magnitude) &&
+          updateKeyNormalized(u, { ignoreAt: true, roundedMagnitude: true }) === legacyKey);
+      }
       if (same.length === 0) {
         rec.updates.push(update);
-      } else if (same.length > 1) {
+      } else {
         same.sort((a, b) => (a.at || '') < (b.at || '') ? -1 : ((a.at || '') > (b.at || '') ? 1 : 0));
         const keep = same[0];
-        rec.updates = rec.updates.filter((u) =>
-          updateKey(Object.assign({}, u, { at: null })) !== baseKey || u === keep);
+        keep.magnitude = update.magnitude;
+        if (!keep.eventKey && update.eventKey) keep.eventKey = update.eventKey;
+        if (same.length > 1) {
+          const drop = new Set(same.slice(1));
+          rec.updates = rec.updates.filter((u) => !drop.has(u));
+        }
       }
     } else {
-      const existingKeys = new Set(rec.updates.map(updateKey));
-      if (!existingKeys.has(updateKey(update))) rec.updates.push(update);
+      const existingKeys = new Set(rec.updates.map((u) => updateKey(u)));
+      if (!existingKeys.has(updateKey(update))) {
+        // Миграция legacy-реестра: magnitude раньше округлялась до 3 знаков.
+        // Если остальные поля совпадают — обновляем magnitude на месте, не
+        // добавляя дубль update.
+        const legacyKey = updateKeyNormalized(update, { roundedMagnitude: true });
+        const legacyMatch = rec.updates.find((u) =>
+          isLegacyRoundedMagnitude(u.magnitude) &&
+          updateKeyNormalized(u, { roundedMagnitude: true }) === legacyKey);
+        if (legacyMatch) {
+          legacyMatch.magnitude = update.magnitude;
+          if (!legacyMatch.eventKey && update.eventKey) legacyMatch.eventKey = update.eventKey;
+        } else {
+          rec.updates.push(update);
+        }
+      }
     }
     rec.aliases = uniqueStrings(rec.aliases.concat(aliasesForEvent(ev)));
     if (ev.eventKey) rec.eventKeys = uniqueStrings(rec.eventKeys.concat([ev.eventKey]));

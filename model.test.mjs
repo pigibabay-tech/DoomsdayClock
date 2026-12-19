@@ -1118,6 +1118,15 @@ test('crisis-registry: событие без даты не плодит update �
   assert.equal(datedSecond.crises[0].lastSeen, '2026-12-12T00:00:00.000Z');
   assert.equal(registryCrisisStates(datedSecond, '2026-12-12T02:00:00Z')[0].eventCount, 1);
 
+  // Legacy-округление magnitude у датного события тоже мигрируется на месте.
+  const legacyDated = JSON.parse(JSON.stringify(datedFirst));
+  const preciseDatedMag = legacyDated.crises[0].updates[0].magnitude;
+  legacyDated.crises[0].updates[0].magnitude = Math.round(preciseDatedMag * 1000) / 1000;
+  const migratedDated = applyEventsToRegistry(legacyDated, [dated], '2026-12-12T02:00:00Z');
+  assert.equal(migratedDated.crises[0].updates.length, 1);
+  assert.equal(migratedDated.crises[0].updates[0].magnitude, preciseDatedMag);
+  assert.equal(registryCrisisStates(migratedDated, '2026-12-12T02:00:00Z')[0].eventCount, 1);
+
   // Старые дубли, накопленные до исправления (разный только at), схлопываются
   // в самый ранний update.
   const legacy = JSON.parse(JSON.stringify(first));
@@ -1130,6 +1139,22 @@ test('crisis-registry: событие без даты не плодит update �
   ], '2026-12-12T01:00:00Z');
   assert.equal(cleaned.crises[0].updates.length, 1);
   assert.equal(cleaned.crises[0].lastSeen, firstAt);
+
+  // Legacy-реестр (magnitude округлена до 3 знаков до modelVersion 3):
+  // повторный сбор мигрирует magnitude на месте, не добавляя дубль update и
+  // не омолаживая stale-кризис.
+  const preciseMag = first.crises[0].updates[0].magnitude;
+  const roundedMag = Math.round(preciseMag * 1000) / 1000;
+  assert.notEqual(preciseMag, roundedMag, 'тест должен ловить реальное различие округления');
+  const legacyRounded = JSON.parse(JSON.stringify(first));
+  legacyRounded.crises[0].updates[0].magnitude = roundedMag;
+  const migrated = applyEventsToRegistry(legacyRounded, [
+    { ...base, availableAt: '2026-12-20T00:00:00Z' }
+  ], '2026-12-20T00:00:00Z');
+  assert.equal(migrated.crises[0].updates.length, 1, 'legacy-округление не создаёт дубль update');
+  assert.equal(migrated.crises[0].lastSeen, firstAt);
+  assert.equal(migrated.crises[0].status, 'stale');
+  assert.equal(migrated.crises[0].updates[0].magnitude, preciseMag);
 });
 
 test('crisis-registry: запись сохраняется без новых событий (лента выпала), затем stale', () => {

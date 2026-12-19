@@ -289,7 +289,10 @@ reliability, status, direction, category, updates[], resolvedBy, resolvedAt }`.
   уже известного события ищет запись по всем ключам идентичности и добавляет
   алиас, но разные `clusterId`/`eventKey` не склеивает по заголовку или общему
   `eventKey` (`clusterId` авторитетнее). Дедуплицирует update (поздний `eventKey`
-  не считается новым событием); считает `firstSeen`/`lastSeen` по времени
+  не считается новым событием); legacy-записи с `magnitude`, округлённой до
+  3 знаков (до `modelVersion 3`), мигрируют на месте — точная `magnitude`
+  обновляется в существующем update без дубля и без омоложения `lastSeen`;
+  считает `firstSeen`/`lastSeen` по времени
   публикации/происшествия, а для события без собственной даты — по первому
   `availableAt` (повторный сбор не добавляет update и не двигает `lastSeen`),
   `peakMagnitude`, `currentMagnitude`, `conflict`, `stale` после 7 дней;
