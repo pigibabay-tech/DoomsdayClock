@@ -78,7 +78,7 @@ function historySnapshot(asOf, seconds, overrides = {}) {
     index: 50,
     direction: 0,
     status: 'ok',
-    modelVersion: 2,
+    modelVersion: C.MODEL_VERSION,
     ...overrides
   };
 }
@@ -235,7 +235,7 @@ test('calibration: синтетический и исторический наб
 test('shared-history: снимок для всех, версия модели и слияние с локальной историей', () => {
   const empty = buildSharedSnapshot([], '2026-12-20T12:00:00.000Z');
   assert.equal(empty.schemaVersion, 1);
-  assert.equal(empty.modelVersion, 2);
+  assert.equal(empty.modelVersion, C.MODEL_VERSION);
   assert.equal(empty.status, 'no_data');
   assert.equal(empty.index, null);
   assert.deepEqual(plain(empty.crisisCounts), { active: 0, stale: 0, resolved: 0, conflict: 0 });
@@ -247,21 +247,21 @@ test('shared-history: снимок для всех, версия модели и
   assert.ok(snap.index > 50);
   assert.equal(snap.direction, 1);
   assert.equal(snap.crisisCounts.active, 1);
-  assert.equal(snap.modelVersion, 2);
+  assert.equal(snap.modelVersion, C.MODEL_VERSION);
 
   const t1 = '2026-12-18T10:00:00.000Z';
   const t2 = '2026-12-19T10:00:00.000Z';
   const local = [
-    historySnapshot(t1, 80, { index: 50, modelVersion: 2 }),
-    historySnapshot('2026-12-17T10:00:00.000Z', 70, { index: 40, modelVersion: 1 })
+    historySnapshot(t1, 80, { index: 50, modelVersion: C.MODEL_VERSION }),
+    historySnapshot('2026-12-17T10:00:00.000Z', 70, { index: 40, modelVersion: C.MODEL_VERSION - 1 })
   ];
-  const shared = [historySnapshot(t2, 76, { index: 60, modelVersion: 2 })];
+  const shared = [historySnapshot(t2, 76, { index: 60, modelVersion: C.MODEL_VERSION })];
   const merged = mergeSharedHistory(local, shared);
   assert.equal(merged.length, 2);
   assert.equal(merged[0].asOf, t1);
   assert.equal(merged[1].asOf, t2);
   assert.equal(merged[1].index, 60);
-  assert.ok(merged.every((s) => s.modelVersion === 2));
+  assert.ok(merged.every((s) => s.modelVersion === C.MODEL_VERSION));
   assert.equal(sanitizeSharedHistory(local).length, 1);
 
   const appended = appendSharedSnapshot([], snap);
@@ -291,7 +291,7 @@ test('shared-history-service: цикл load→fetch→build→save и payload д
 
   const payload = buildSharedHistoryPayload(stored);
   assert.equal(payload.schemaVersion, 1);
-  assert.equal(payload.modelVersion, 2);
+  assert.equal(payload.modelVersion, C.MODEL_VERSION);
   assert.equal(payload.updatedAt, '2026-12-20T12:00:00.000Z');
   assert.equal(payload.snapshots.length, 1);
 
@@ -479,7 +479,7 @@ test('shared-history-netlify: адаптер Blobs и плановый прог�
   assert.equal(result.snapshot.status, 'ok');
   const payload = JSON.parse(storeMap.get('fresh-' + SHARED_BLOBS_KEY));
   assert.equal(payload.schemaVersion, 1);
-  assert.equal(payload.modelVersion, 2);
+  assert.equal(payload.modelVersion, C.MODEL_VERSION);
   assert.equal(payload.snapshots.length, 1);
   assert.ok(payload.snapshots[0].index > 50);
   const registryPayload = JSON.parse(storeMap.get('fresh-' + SHARED_REGISTRY_BLOBS_KEY));
@@ -497,11 +497,11 @@ test('client shared history: общая история — основной ис
   const tLocal = '2026-12-18T10:00:00.000Z';
   const tShared = '2026-12-19T10:00:00.000Z';
   const out = plain(await fresh.evaluate(`(async () => {
-    const localSnap = ${JSON.stringify(historySnapshot(tLocal, 80, { index: 50, modelVersion: 2 }))};
-    const sharedSnap = ${JSON.stringify(historySnapshot(tShared, 76, { index: 60, modelVersion: 2 }))};
+    const localSnap = ${JSON.stringify(historySnapshot(tLocal, 80, { index: 50, modelVersion: C.MODEL_VERSION }))};
+    const sharedSnap = ${JSON.stringify(historySnapshot(tShared, 76, { index: 60, modelVersion: C.MODEL_VERSION }))};
     state.history = [localSnap];
     state.sharedHistory = [];
-    fetch = async () => ({ ok: true, json: async () => ({ schemaVersion: 1, modelVersion: 2, snapshots: [sharedSnap] }) });
+    fetch = async () => ({ ok: true, json: async () => ({ schemaVersion: 1, modelVersion: ${C.MODEL_VERSION}, snapshots: [sharedSnap] }) });
     const loaded = await fetchSharedHistory('https://example.test/history');
     state.sharedHistory = loaded;
     const primary = viewHistoryList();
@@ -542,7 +542,7 @@ test('client shared history: кэш последней общей истории
   const fresh = loadModel();
   const tShared = '2026-12-19T10:00:00.000Z';
   const out = plain(await fresh.evaluate(`(async () => {
-    const sharedSnap = ${JSON.stringify(historySnapshot(tShared, 76, { index: 60, modelVersion: 2 }))};
+    const sharedSnap = ${JSON.stringify(historySnapshot(tShared, 76, { index: 60, modelVersion: C.MODEL_VERSION }))};
     saveSharedHistoryCache([sharedSnap]);
     const fromCache = loadSharedHistoryCache();
     state.sharedHistory = fromCache;
@@ -550,7 +550,7 @@ test('client shared history: кэш последней общей истории
     fetch = async () => {
       calls++;
       if (calls === 1) throw new Error('network down');
-      return { ok: true, json: async () => ({ schemaVersion: 1, modelVersion: 2, snapshots: [sharedSnap] }) };
+      return { ok: true, json: async () => ({ schemaVersion: 1, modelVersion: ${C.MODEL_VERSION}, snapshots: [sharedSnap] }) };
     };
     const ok = await refreshSharedHistoryView(1);
     const callsAfterRetry = calls;
@@ -601,7 +601,7 @@ test('client: fetchWithTimeout возвращает ответ и прерыва
 
 test('benchmark: словарная модель против наивных баз на одних метках', () => {
   const result = runBenchmark();
-  assert.equal(result.modelVersion, 2);
+  assert.equal(result.modelVersion, C.MODEL_VERSION);
   assert.equal(result.fixtures.length, 2);
   assert.equal(result.overall['dictionary-model'].total, 50);
   assert.equal(result.overall['dictionary-model'].correct, 50);
@@ -900,6 +900,79 @@ test('crisis-registry: registryToClockItems даёт вклад активных
   assert.ok(clock.seconds < 85);
 });
 
+test('crisis-registry: реестр переводит magnitude во вклад через AI_SCORE_SOFT и не завышает его', () => {
+  const asOf = '2026-12-13T12:00:00Z';
+  const dictEvent = {
+    id: 'reg-inv-dict', title: 'Испытание ядерной ракеты', summary: '', clusterId: 'reg-inv-dict',
+    date: '2026-12-12T12:00:00Z', publishedAt: '2026-12-12T12:00:00Z',
+    availableAt: '2026-12-12T12:00:00Z', sourceKey: 'feed.label.un', source: 'UN News'
+  };
+  const direct = buildSharedSnapshot([dictEvent], asOf);
+  const reg = plain(applyEventsToRegistry({ crises: [] }, [dictEvent], asOf));
+  const regItems = plain(registryToClockItems(reg));
+  const viaReg = buildSharedSnapshot(regItems, asOf);
+  assert.equal(viaReg.shift, direct.shift, 'сдвиг из реестра совпадает с прямым расчётом');
+  assert.equal(viaReg.seconds, direct.seconds);
+  assert.equal(viaReg.index, direct.index);
+  const mag = model.normalizeEvent(dictEvent).severity;
+  assert.ok(Math.abs(
+    model.computeClock(regItems, 85, asOf).items[0].rawDelta - C.ITEM_DELTA_CAP * mag
+  ) < 0.02, 'вклад реестра = ITEM_DELTA_CAP * magnitude (в пределах округления)');
+
+  const registryItem = (id, magnitude) => plain(registryToClockItems(sanitizeRegistry({
+    crises: [{
+      id: 'cluster:' + id, title: 'Нейтральный заголовок', status: 'active',
+      direction: 1, peakMagnitude: magnitude, currentMagnitude: magnitude, reliability: null,
+      lastSeen: '2026-12-12T12:00:00.000Z', eventKeys: [], sources: [],
+      updates: [{
+        at: '2026-12-12T12:00:00.000Z', direction: 1, magnitude: magnitude,
+        status: 'active', title: 'Нейтральный заголовок'
+      }]
+    }]
+  })))[0];
+
+  const low = registryItem('inv-ai-low', 0.2);
+  assert.ok(Math.abs(low.aiScore - Math.atanh(0.2) * 2.5) < 0.002, 'aiScore = atanh(m) * AI_SCORE_SOFT');
+  assert.ok(Math.abs(
+    model.computeClock([low], 85, asOf).items[0].rawDelta - C.ITEM_DELTA_CAP * 0.2
+  ) < 0.02, 'severity 0.2 должна давать ~0.44 с, а не 0.69 с');
+  const heavy = registryItem('inv-heavy', 0.99);
+  assert.ok(Math.abs(
+    model.computeClock([heavy], 85, asOf).items[0].rawDelta - C.ITEM_DELTA_CAP * 0.99
+  ) < 0.02, 'высокая magnitude не обрезается клампом aiScore ±5');
+});
+
+test('crisis-registry: clusterId/eventKey, появившиеся позже, не создают дубликат кризиса', () => {
+  const asOf = '2026-12-12T12:00:00Z';
+  const base = {
+    title: 'Длинный заголовок о событии номер один', summary: '',
+    date: '2026-12-10T12:00:00Z', availableAt: '2026-12-10T12:00:00Z',
+    link: 'https://example.test/identity-story-1', sourceKey: 'feed.label.un',
+    severity: 0.8, aiScore: 4, aiCategory: 'conflict'
+  };
+  const first = plain(applyEventsToRegistry({ crises: [] }, [{ ...base, id: 'ident-old' }], asOf));
+  assert.equal(first.crises.length, 1);
+  assert.equal(first.crises[0].id, 'id:ident-old');
+
+  const enriched = { ...base, id: 'ident-new', clusterId: 'cluster-added-later' };
+  const second = plain(applyEventsToRegistry(first, [enriched], '2026-12-13T12:00:00Z'));
+  assert.equal(second.crises.length, 1, 'clusterId не должен рождать вторую запись на то же событие');
+  assert.equal(second.crises[0].id, 'id:ident-old');
+  assert.ok(second.crises[0].aliases.includes('cluster:cluster-added-later'));
+
+  // Новый алиас работает и для resolves: разрядка закрывает ту же запись.
+  const resolver = {
+    id: 'ident-resolver', title: 'Подписание мирного соглашения', summary: '',
+    clusterId: 'ident-resolver-cluster', date: '2026-12-14T12:00:00Z',
+    availableAt: '2026-12-14T12:00:00Z', sourceKey: 'feed.label.un',
+    severity: 0.5, aiScore: -3, aiCategory: 'conflict', resolves: 'cluster-added-later'
+  };
+  const closed = plain(applyEventsToRegistry(second, [resolver], '2026-12-14T12:00:00Z'));
+  const target = closed.crises.find((c) => c.id === 'id:ident-old');
+  assert.equal(target.status, 'resolved');
+  assert.equal(target.resolvedBy, 'ident-resolver');
+});
+
 test('crisis-registry: запись создаётся событиями, дубли не добавляются, порядок не влияет', () => {
   const e1 = {
     id: 'reg-1', title: 'Испытание ядерной ракеты', summary: '', clusterId: 'reg-crisis',
@@ -938,6 +1011,55 @@ test('crisis-registry: запись создаётся событиями, ду�
   assert.equal(repeat.crises[0].updates.length, 2, 'повторный сбор не добавляет update');
   assert.equal(repeat.crises[0].lastSeen, '2026-12-10T13:00:00.000Z',
     'availableAt повторного сбора не омолаживает запись');
+});
+
+test('crisis-registry: событие без даты не плодит update на каждом сборе и не омолаживает lastSeen', () => {
+  const base = {
+    id: 'rss:nodate', title: 'Испытание ядерной ракеты', summary: '',
+    sourceKey: 'feed.label.un', source: 'UN News'
+  };
+  const first = applyEventsToRegistry({ crises: [] }, [
+    { ...base, availableAt: '2026-12-12T00:00:00Z' }
+  ], '2026-12-12T00:00:00Z');
+  assert.equal(first.crises.length, 1);
+  assert.equal(first.crises[0].updates.length, 1);
+  const firstAt = first.crises[0].lastSeen;
+  assert.equal(firstAt, '2026-12-12T00:00:00.000Z');
+
+  const second = applyEventsToRegistry(first, [
+    { ...base, availableAt: '2026-12-12T00:30:00Z' }
+  ], '2026-12-12T00:30:00Z');
+  assert.equal(second.crises[0].updates.length, 1, 'повторный сбор не добавляет update');
+  assert.equal(second.crises[0].lastSeen, firstAt, 'повторный сбор не двигает lastSeen');
+  const third = applyEventsToRegistry(second, [
+    { ...base, availableAt: '2026-12-12T01:00:00Z' }
+  ], '2026-12-12T01:00:00Z');
+  assert.equal(third.crises[0].updates.length, 1);
+  assert.equal(third.crises[0].lastSeen, firstAt);
+
+  // Через 8 дней без новостей кризис становится stale; повторный сбор того же
+  // бездатного события не делает его снова active.
+  const later = applyEventsToRegistry(first, [], '2026-12-20T00:00:00Z');
+  assert.equal(later.crises[0].status, 'stale');
+  const recollected = applyEventsToRegistry(first, [
+    { ...base, availableAt: '2026-12-20T00:00:00Z' }
+  ], '2026-12-20T00:00:00Z');
+  assert.equal(recollected.crises[0].updates.length, 1);
+  assert.equal(recollected.crises[0].lastSeen, firstAt);
+  assert.equal(recollected.crises[0].status, 'stale');
+
+  // Старые дубли, накопленные до исправления (разный только at), схлопываются
+  // в самый ранний update.
+  const legacy = JSON.parse(JSON.stringify(first));
+  const dup = JSON.parse(JSON.stringify(legacy.crises[0].updates[0]));
+  dup.at = '2026-12-12T00:30:00.000Z';
+  legacy.crises[0].updates.push(dup);
+  legacy.crises[0].lastSeen = dup.at;
+  const cleaned = applyEventsToRegistry(legacy, [
+    { ...base, availableAt: '2026-12-12T01:00:00Z' }
+  ], '2026-12-12T01:00:00Z');
+  assert.equal(cleaned.crises[0].updates.length, 1);
+  assert.equal(cleaned.crises[0].lastSeen, firstAt);
 });
 
 test('crisis-registry: запись сохраняется без новых событий (лента выпала), затем stale', () => {
@@ -1113,7 +1235,7 @@ test('снимок без modelVersion считается legacy v1 и не по
   delete legacy.modelVersion;
   const norm = plain(model.sanitizeHistory([legacy]))[0];
   assert.equal(norm.modelVersion, 1);
-  const current = historySnapshot('2026-12-19T10:00:00.000Z', 82, { index: 50, modelVersion: 2 });
+  const current = historySnapshot('2026-12-19T10:00:00.000Z', 82, { index: 50, modelVersion: C.MODEL_VERSION });
   const trend = model.computeThreatTrend([legacy, current]);
   assert.equal(trend.status, 'insufficient_history');
   assert.equal(trend.sampleCount, 1);
@@ -2056,8 +2178,8 @@ test('snapshotFromClockResult: снимок берёт значения из р�
 test('computeThreatTrend: снимки другой версии модели не смешиваются с текущей', () => {
   const oldVersion = model.computeThreatTrend([
     historySnapshot('2026-12-18T10:00:00.000Z', 80, { index: 10, modelVersion: 1 }),
-    historySnapshot('2026-12-19T10:00:00.000Z', 78, { index: 55, modelVersion: 2 }),
-    historySnapshot('2026-12-20T10:00:00.000Z', 76, { index: 60, modelVersion: 2 })
+    historySnapshot('2026-12-19T10:00:00.000Z', 78, { index: 55, modelVersion: C.MODEL_VERSION }),
+    historySnapshot('2026-12-20T10:00:00.000Z', 76, { index: 60, modelVersion: C.MODEL_VERSION })
   ]);
   assert.equal(oldVersion.status, 'ok');
   assert.equal(oldVersion.fromIndex, 55);

@@ -57,7 +57,7 @@ netlify deploy --prod --dir=ai-proxy/public
 
 # 4. Проверить
 curl -s https://doomsday-clock-ai.netlify.app/.netlify/functions/history
-# ожидаем JSON: schemaVersion, modelVersion=2, updatedAt, snapshots[]
+# ожидаем JSON: schemaVersion, modelVersion=3, updatedAt, snapshots[]
 # сразу после деплоя история может быть пустой до первого запуска Scheduled
 # Function; снимок также можно создать ручным вызовом/триггером функции.
 
@@ -75,7 +75,7 @@ curl -s -X POST https://doomsday-clock-ai.netlify.app/.netlify/functions/score \
 
 ## Проверка после деплоя
 
-- `GET /.netlify/functions/history` отдаёт 200 JSON с `modelVersion = 2`.
+- `GET /.netlify/functions/history` отдаёт 200 JSON с `modelVersion = 3`.
 - `POST /.netlify/functions/score` работает как раньше.
 - Через 30 минут (или после ручного запуска `history-snapshot`) в `snapshots`
   появляется снимок; в браузере на сайте часы показывают объединённую

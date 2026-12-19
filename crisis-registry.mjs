@@ -307,21 +307,32 @@ export function sanitizeRegistry(value, limit = CRISIS_REGISTRY_LIMIT) {
   };
 }
 
-// Время записи события для реестра — время публикации/происшествия, а не
-// момент повторного сбора ленты (availableAt), иначе один и тот же материал
-// обновлял бы lastSeen при каждом запуске и никогда не становился stale.
-function eventRecordTimeMs(ev) {
-  const order = [ev.publishedAt, ev.occurredAt, ev.date, ev.availableAt];
+function timestampMs(raw) {
+  if (raw === null || raw === undefined || raw === '') return null;
+  let ms = Date.parse(String(raw));
+  if (!Number.isFinite(ms) && /^\d{4}-\d{2}-\d{2}$/.test(String(raw))) {
+    ms = Date.parse(String(raw) + 'T00:00:00Z');
+  }
+  return Number.isFinite(ms) ? ms : null;
+}
+
+// Собственное время события — публикация/происшествие/дата. availableAt —
+// только запасной штамп для события вообще без даты: он фиксирует первый
+// сбор (первое появление), а повторный сбор того же материала не должен
+// добавлять update и омолаживать lastSeen.
+function eventOwnTimeMs(ev) {
+  const order = [ev.publishedAt, ev.occurredAt, ev.date];
   for (let i = 0; i < order.length; i++) {
-    const raw = order[i];
-    if (raw === null || raw === undefined || raw === '') continue;
-    let ms = Date.parse(String(raw));
-    if (!Number.isFinite(ms) && /^\d{4}-\d{2}-\d{2}$/.test(String(raw))) {
-      ms = Date.parse(String(raw) + 'T00:00:00Z');
-    }
-    if (Number.isFinite(ms)) return ms;
+    const ms = timestampMs(order[i]);
+    if (ms !== null) return ms;
   }
   return null;
+}
+
+function eventRecordTimeMs(ev) {
+  const own = eventOwnTimeMs(ev);
+  if (own !== null) return own;
+  return timestampMs(ev.availableAt);
 }
 
 function eventUpdate(ev) {
@@ -423,22 +434,48 @@ export function applyEventsToRegistry(registry, items, asOf, options) {
       return ka < kb ? -1 : (ka > kb ? 1 : 0);
     });
 
+  const hasExplicitCluster = (rec) => !!rec && (
+    String(rec.id).indexOf('cluster:') === 0 ||
+    (rec.aliases || []).some((a) => String(a).indexOf('cluster:') === 0)
+  );
+  const compatibleTarget = (rec, ev) => {
+    if (!rec) return false;
+    // Разные clusterId не склеиваются по общему заголовку/URL (изоляция
+    // кластеров). Точное совпадение clusterId уже проверено выше.
+    if (ev.clusterId && hasExplicitCluster(rec)) return false;
+    // Разные eventKey тоже не склеиваются по заголовку; совпадение того же
+    // eventKey уже проверено выше.
+    if (ev.eventKey && rec.eventKeys && rec.eventKeys.length > 0) return false;
+    return true;
+  };
+
   normalized.forEach((ev) => {
     const keys = model.newsIdentityKeys(ev);
+    // Ищем существующую запись по всем ключам идентичности: сначала
+    // cluster/eventKey (они сильнее), затем id/url/длинный заголовок. Если
+    // clusterId/eventKey появились у уже известного события позже, это
+    // добавляет алиас к старой записи, а не создаёт дубликат кризиса.
     let targetId = null;
     if (ev.clusterId) {
       const clusterKey = 'cluster:' + ev.clusterId;
-      targetId = aliasMap.get(clusterKey) || clusterKey;
-    } else if (ev.eventKey) {
-      const eventKeyKey = 'eventKey:' + ev.eventKey;
-      targetId = aliasMap.get(eventKeyKey) ||
-        aliasMap.get(ev.eventKey) || eventKeyKey;
-    } else {
-      for (let i = 0; i < keys.length; i++) {
-        if (aliasMap.has(keys[i])) { targetId = aliasMap.get(keys[i]); break; }
-      }
-      if (!targetId) targetId = crisisIdForEvent(ev);
+      if (aliasMap.has(clusterKey)) targetId = aliasMap.get(clusterKey);
     }
+    if (!targetId && ev.eventKey) {
+      const eventKeyKey = 'eventKey:' + ev.eventKey;
+      if (aliasMap.has(eventKeyKey)) targetId = aliasMap.get(eventKeyKey);
+      else if (aliasMap.has(ev.eventKey)) targetId = aliasMap.get(ev.eventKey);
+    }
+    if (!targetId) {
+      for (let i = 0; i < keys.length; i++) {
+        if (!aliasMap.has(keys[i])) continue;
+        const candidate = aliasMap.get(keys[i]);
+        if (compatibleTarget(records.get(candidate), ev)) {
+          targetId = candidate;
+          break;
+        }
+      }
+    }
+    if (!targetId) targetId = crisisIdForEvent(ev);
 
     let rec = records.get(targetId);
     if (!rec) {
@@ -466,8 +503,24 @@ export function applyEventsToRegistry(registry, items, asOf, options) {
       records.set(targetId, rec);
     }
     const update = eventUpdate(ev);
-    const existingKeys = new Set(rec.updates.map(updateKey));
-    if (!existingKeys.has(updateKey(update))) rec.updates.push(update);
+    if (eventOwnTimeMs(ev) === null) {
+      // Без собственной даты: повторный сбор того же материала отличается
+      // только availableAt — не плодим update и оставляем первый (самый
+      // ранний) штамп. Заодно схлопываем дубли, накопленные до исправления.
+      const baseKey = updateKey(Object.assign({}, update, { at: null }));
+      const same = rec.updates.filter((u) => updateKey(Object.assign({}, u, { at: null })) === baseKey);
+      if (same.length === 0) {
+        rec.updates.push(update);
+      } else if (same.length > 1) {
+        same.sort((a, b) => (a.at || '') < (b.at || '') ? -1 : ((a.at || '') > (b.at || '') ? 1 : 0));
+        const keep = same[0];
+        rec.updates = rec.updates.filter((u) =>
+          updateKey(Object.assign({}, u, { at: null })) !== baseKey || u === keep);
+      }
+    } else {
+      const existingKeys = new Set(rec.updates.map(updateKey));
+      if (!existingKeys.has(updateKey(update))) rec.updates.push(update);
+    }
     rec.aliases = uniqueStrings(rec.aliases.concat(aliasesForEvent(ev)));
     if (ev.eventKey) rec.eventKeys = uniqueStrings(rec.eventKeys.concat([ev.eventKey]));
     rec.aliases.forEach((a) => registerAlias(a, targetId));
@@ -612,9 +665,11 @@ export function registryToClockItems(registry) {
     const magnitude = Math.max(0, Math.min(0.999, rec.currentMagnitude || 0));
     let aiScore = 0;
     if (direction !== 0 && magnitude > 0) {
-      aiScore = direction * Math.atanh(magnitude) * model.ITEM_DELTA_SOFT;
+      // Обратное к aiDelta(score) = CAP * tanh(score / AI_SCORE_SOFT):
+      // aiScore = atanh(magnitude) * AI_SCORE_SOFT, тогда вклад = CAP * magnitude.
+      aiScore = direction * Math.atanh(magnitude) * model.AI_SCORE_SOFT;
     }
-    aiScore = Math.max(-5, Math.min(5, Math.round(aiScore * 1000) / 1000));
+    aiScore = Math.round(aiScore * 1000) / 1000;
     const at = rec.lastSeen || (latest && latest.at) || null;
     const source = rec.sources && rec.sources.length ? rec.sources[0] : null;
     const title = (latest && latest.title) || rec.title || rec.id;

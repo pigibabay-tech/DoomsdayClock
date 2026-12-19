@@ -4,8 +4,10 @@
 развёртывание ИИ-посредника. Пользовательское описание — в
 [README.md](README.md) / [README.en.md](README.en.md).
 
-Версия модели — `MODEL_VERSION = 2` (v1 — старая шкала от Bulletin, v2 —
-независимый симметричный индекс). Она пишется в оценку и снимки истории; тренд
+Версия модели — `MODEL_VERSION = 3` (v1 — старая шкала от Bulletin, v2 —
+независимый симметричный индекс, v3 — исправлена конвертация `magnitude`
+реестра кризисов в `aiScore`: вклад = `ITEM_DELTA_CAP × magnitude`, старые
+снимки v2 не смешиваются с v3). Она пишется в оценку и снимки истории; тренд
 использует только снимки текущей версии, чтобы после смены формулы не смешивать
 несопоставимые значения.
 
@@ -283,19 +285,23 @@ reliability, status, direction, category, updates[], resolvedBy, resolvedAt }`.
 
 - `applyEventsToRegistry(registry, items, asOf, options)` — нормализует события
   (будущие по всем штампам исключаются), группирует по `clusterId` (авторитетен),
-  иначе по `eventKey`/id/URL/заголовку; дедуплицирует update; считает
-  `firstSeen`/`lastSeen` по времени публикации/происшествия (не по `availableAt`
-  повторного сбора), `peakMagnitude`, `currentMagnitude`, `conflict`,
-  `stale` после 7 дней; `resolves` закрывает цель, если она не новее закрытия;
-  более новое событие переоткрывает закрытый кризис.
+  иначе по `eventKey`/id/URL/заголовку; при появлении `clusterId`/`eventKey` у
+  уже известного события ищет запись по всем ключам идентичности и добавляет
+  алиас, но разные `clusterId`/`eventKey` не склеивает по заголовку. Дедуплицирует
+  update; считает `firstSeen`/`lastSeen` по времени публикации/происшествия, а
+  для события без собственной даты — по первому `availableAt` (повторный сбор не
+  добавляет update и не двигает `lastSeen`), `peakMagnitude`, `currentMagnitude`,
+  `conflict`, `stale` после 7 дней; `resolves` закрывает цель, если она не новее
+  закрытия; более новое событие переоткрывает закрытый кризис.
 - `sanitizeRegistry`, `normalizeCrisisRecord` — битый JSON/пустые записи
   безопасны, лимит 200, сортировка/дедуп по `id`.
 - `registryCrisisStates(registry, asOf)` — состояния, совместимые по смыслу с
   `buildCrisisStates` (active/stale/resolved/conflict, null для conflict).
 - `registryToClockItems(registry)` — активные/устаревшие кризисы превращаются в
-  синтетические новости для `computeClock` (обратная величина `severity` →
-  `aiScore`), resolved/conflict исключаются. Выпавший из ленты кризис остаётся
-  в реестре и продолжает влиять на снимок.
+  синтетические новости для `computeClock` (`aiScore = atanh(magnitude) ×
+  AI_SCORE_SOFT`, то есть вклад = `ITEM_DELTA_CAP × magnitude`), resolved/conflict
+  исключаются. Выпавший из ленты кризис остаётся в реестре и продолжает влиять
+  на снимок.
 - `registrySummary(registry)` — счётчики по статусам для наблюдаемости.
 - Подключение: `shared-history-service.refreshSharedHistory` принимает
   `loadRegistry/saveRegistry`; `shared-history-netlify` хранит реестр в Blobs

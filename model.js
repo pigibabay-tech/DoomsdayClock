@@ -156,9 +156,11 @@
     const EVENT_PRECISIONS = ['exact', 'date', 'unknown'];
 
     // Версия модели для истории/калибровки: v1 — старая шкала от Bulletin,
-    // v2 — независимый симметричный индекс угрозы 0…100. При смене формулы
-    // версию поднимать, чтобы не смешивать несопоставимые снимки.
-    const MODEL_VERSION = 2;
+    // v2 — независимый симметричный индекс угрозы 0…100, v3 — исправлена
+    // конвертация magnitude реестра кризисов в aiScore (вклад = CAP * magnitude;
+    // старые серверные снимки v2 завышали вклад и не смешиваются с v3).
+    // При смене формулы версию поднимать, чтобы не смешивать снимки.
+    const MODEL_VERSION = 3;
 
     // DEFCON считается по независимому индексу угрозы 0…100 (не по секундам
     // Bulletin): ≥80 → 1, ≥65 → 2, ≥50 → 3, ≥40 → 4, <40 → 5; нет данных → null.
@@ -1233,7 +1235,7 @@
     if (typeof module !== 'undefined' && module.exports) {
       module.exports = {
         THREAT_CATEGORIES, BASE_SECONDS, ITEM_DELTA_CAP, ITEM_DELTA_SOFT,
-        NEWS_HALF_LIFE_DAYS, CLOCK_SOFTNESS, RANGE_TOWARD, RANGE_AWAY,
+        AI_SCORE_SOFT, NEWS_HALF_LIFE_DAYS, CLOCK_SOFTNESS, RANGE_TOWARD, RANGE_AWAY,
         CONFIDENCE_ITEMS, SIGNIFICANT_DELTA, MODEL_VERSION, EVENT_SCHEMA_VERSION,
         analyzeArticle, normalizeEventTime, normalizeEvent, normalizeEvents,
         buildCrisisStates, sourceWeight, aiDelta, itemContribution,
