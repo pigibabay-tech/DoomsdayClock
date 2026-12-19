@@ -971,6 +971,19 @@ test('crisis-registry: clusterId/eventKey, появившиеся позже, н
   const target = closed.crises.find((c) => c.id === 'id:ident-old');
   assert.equal(target.status, 'resolved');
   assert.equal(target.resolvedBy, 'ident-resolver');
+
+  // То же для eventKey, появившегося у уже известной записи.
+  const ekBase = {
+    ...base, title: 'Другой длинный заголовок о событии номер два',
+    link: 'https://example.test/identity-story-2'
+  };
+  const ekFirst = plain(applyEventsToRegistry({ crises: [] }, [{ ...ekBase, id: 'ek-old' }], asOf));
+  const ekSecond = plain(applyEventsToRegistry(ekFirst, [
+    { ...ekBase, id: 'ek-new', eventKey: 'event-key-added-later' }
+  ], '2026-12-13T12:00:00Z'));
+  assert.equal(ekSecond.crises.length, 1);
+  assert.equal(ekSecond.crises[0].id, 'id:ek-old');
+  assert.ok(ekSecond.crises[0].eventKeys.includes('event-key-added-later'));
 });
 
 test('crisis-registry: запись создаётся событиями, дубли не добавляются, порядок не влияет', () => {
@@ -2380,6 +2393,7 @@ test('buildDiagnostics: отражает статусы кризисов, exclud
 test('recomputeClock: пишет реальный снимок в историю, вымышленный сценарий — нет', () => {
   const fresh = loadModel();
   fresh.evaluate('updateUI = function () {};');
+  fresh.evaluate("state.feedStatus = { kind: 'sources' };");
   fresh.evaluate('recomputeClock();');
 
   const real = plain(fresh.evaluate(`({
@@ -2412,6 +2426,7 @@ test('recomputeClock: локальный снимок пишется не чащ
     updateUI = function () {};
     state.aiEnabled = false;
     state.lang = 'ru';
+    state.feedStatus = { kind: 'sources' };
     const RealDate = Date;
     let now = '2026-12-20T10:00:00.000Z';
     Date = class extends RealDate {
@@ -2453,6 +2468,45 @@ test('recomputeClock: локальный снимок пишется не чащ
     assert.ok(Date.parse(out.times[i]) - Date.parse(out.times[i - 1]) >= 30 * 60 * 1000,
       'точки локальной истории идут не чаще раза в 30 минут');
   }
+});
+
+test('recomputeClock: стартовый снимок до загрузки ленты не блокирует первое реальное показание', () => {
+  const fresh = loadModel();
+  const out = plain(fresh.evaluate(`(() => {
+    updateUI = function () {};
+    state.aiEnabled = false;
+    state.lang = 'ru';
+    const RealDate = Date;
+    let now = '2026-12-20T10:00:00.000Z';
+    Date = class extends RealDate {
+      constructor(...args) { if (args.length === 0) super(now); else super(...args); }
+      static now() { return RealDate.parse(now); }
+    };
+    // Стартовый экран: лента ещё не загружена (feedStatus.kind === 'initial').
+    state.newsList = normalizeEvents(INITIAL_NEWS);
+    recomputeClock();
+    const beforeFeed = state.history.length;
+    // Через минуту пришла живая лента — первое реальное показание пишется сразу.
+    now = '2026-12-20T10:01:00.000Z';
+    state.feedStatus = { kind: 'sources' };
+    state.newsList = normalizeEvents([{
+      id: 'ev-first-live', title: 'Испытание ядерной ракеты', summary: '',
+      date: '2026-12-20', link: 'https://example.test/first-live',
+      clusterId: 'c-first-live', version: 1
+    }]);
+    recomputeClock();
+    const last = state.history[state.history.length - 1];
+    return {
+      beforeFeed, afterFeed: state.history.length,
+      lastStatus: last && last.status, lastIndex: last && last.index,
+      storedLen: JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]').length
+    };
+  })()`));
+  assert.equal(out.beforeFeed, 0, 'до загрузки ленты локальный снимок не пишется');
+  assert.equal(out.afterFeed, 1, 'первое реальное показание записывается сразу');
+  assert.equal(out.storedLen, 1);
+  assert.equal(out.lastStatus, 'ok');
+  assert.ok(out.lastIndex > 50);
 });
 
 test('renderHistoryChart: рисует точки и линию, обновляет метаданные и пустое состояние', () => {

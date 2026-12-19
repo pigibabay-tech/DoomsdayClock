@@ -10,7 +10,7 @@
 только для ИИ-оценки и общей истории показаний.
 
 - Живая версия: https://pigibabay-tech.github.io/DoomsdayClock/
-- Версия: 1.5.0 (декабрь 2026)
+- Версия: 1.5.1 (декабрь 2026)
 - English description: [README.en.md](README.en.md)
 
 ## Возможности

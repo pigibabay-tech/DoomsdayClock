@@ -173,6 +173,18 @@ export const MUTANTS = [
     description: 'резервный Reddit дёргается даже при частичном покрытии RSS',
     find: 'if (covered === 0) {',
     replace: 'if (true) {'
+  },
+  {
+    id: 'M28', critical: true, file: 'crisis-registry.mjs',
+    description: 'реестр снова переводит magnitude в aiScore не той константой (завышает вклад)',
+    find: 'aiScore = direction * Math.atanh(magnitude) * model.AI_SCORE_SOFT;',
+    replace: 'aiScore = direction * Math.atanh(magnitude) * model.ITEM_DELTA_SOFT;'
+  },
+  {
+    id: 'M29', critical: true, file: 'crisis-registry.mjs',
+    description: 'событие без даты снова добавляет update и омолаживает lastSeen на каждом сборе',
+    find: 'if (eventOwnTimeMs(ev) === null) {',
+    replace: 'if (false && eventOwnTimeMs(ev) === null) {'
   }
 ];
 

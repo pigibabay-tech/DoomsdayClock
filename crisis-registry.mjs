@@ -197,33 +197,6 @@ function deriveFromUpdates(updates) {
   };
 }
 
-function deriveStatusAt(record, asOfMs, staleDays) {
-  if (record.status === 'resolved' || record.status === 'conflict') {
-    if (record.status === 'resolved' && record.resolvedBy && record.resolvedAt) {
-      const closureMs = Date.parse(record.resolvedAt);
-      const lastMs = record.lastSeen ? Date.parse(record.lastSeen) : null;
-      if (Number.isFinite(closureMs) && (lastMs === null || lastMs <= closureMs)) {
-        return 'resolved';
-      }
-      // Более новое событие после закрытия переоткрывает кризис.
-      if (lastMs !== null && Number.isFinite(closureMs) && lastMs > closureMs) {
-        return record._baseStatus || 'active';
-      }
-    }
-    if (record.status === 'resolved' || record.status === 'conflict') {
-      return record._baseStatus || record.status;
-    }
-  }
-  if ((record._baseStatus || record.status) === 'resolved' || (record._baseStatus || record.status) === 'conflict') {
-    return record._baseStatus || record.status;
-  }
-  if (record.lastSeen !== null && Number.isFinite(asOfMs)) {
-    const ageDays = (asOfMs - Date.parse(record.lastSeen)) / 86400000;
-    if (ageDays >= staleDays) return 'stale';
-  }
-  return (record._baseStatus || record.status) === 'stale' ? 'active' : (record._baseStatus || record.status || 'active');
-}
-
 export function normalizeCrisisRecord(raw, options) {
   if (!raw || typeof raw !== 'object') return null;
   const id = raw.id !== undefined && raw.id !== null ? String(raw.id).trim() : '';

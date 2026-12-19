@@ -328,7 +328,10 @@ reliability, status, direction, category, updates[], resolvedBy, resolvedAt }`.
   `storage` синхронизирует уже открытые вкладки того же браузера через
   `syncHistoryFromStorage`.
 - `recomputeClock` записывает снимок только для реальной ленты: при активном
-  вымышленном сценарии (`state.activeScenario`) история не пополняется.
+  вымышленном сценарии (`state.activeScenario`) и пока живая лента не загружена
+  (`state.feedStatus.kind !== 'sources'`: стартовый набор `INITIAL_NEWS` или
+  офлайн) история не пополняется — первый стартовый снимок не занимает
+  30-минутное окно и не блокирует первое реальное показание.
 - Мини-график рисуется в `renderHistoryChart` (canvas, последние
   `HISTORY_CHART_POINTS` = 60 точек с индексом угрозы, ось Y — 0…100, последняя
   точка выделена). Подписи и заголовок локализованы в RU/EN/ZH.
@@ -501,7 +504,7 @@ node calibration.mjs
   direction/severity/category, confidence null при неизвестности;
 - `event-layer.mjs`: хранимые записи событий, источники, обновления, отсутствие
   новостей не закрывает событие; будущее исключается по всем штампам, resolved
-  обнуляет direction (итого тесты 87/87);
+  обнуляет direction (итого тесты 94/94);
 - P2 `crisis-registry.mjs`: персистентный реестр кризисов, `resolves`/переоткрытие,
   `registryToClockItems`, сохранение в Netlify Blobs (`doomsday-crisis-registry-v1`)
   и питание снимка общей истории из реестра;
@@ -518,9 +521,9 @@ node calibration.mjs
   ключевых слов, внешние ссылки только `http(s)`; сетевые каналы клиента
   (общая история, RSS/AllOrigins/Reddit, переводчики) с таймаутом
   (`fetchWithTimeout`);
-- мутационное тестирование: `mutation-test.mjs` — 27 мутантов по 6 модулям
+- мутационное тестирование: `mutation-test.mjs` — 29 мутантов по 6 модулям
   (`model.js`, `shared-history-service`, `score.js`, `event-layer`,
-  `server-feeds`, `crisis-registry`), 27/27 убито;
+  `server-feeds`, `crisis-registry`), 29/29 убито;
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
   20/20 синтетика и 30/30 исторические направления, сторона индекса 50/50,
   нейтральные не дают индекса, вложенные слова угрозы внутри фразы разрядки

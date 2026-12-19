@@ -2843,8 +2843,11 @@
         const elapsed = last ? Date.parse(asOf) - Date.parse(last.asOf) : Infinity;
         // Локальный снимок — запасная история для офлайна: пишем не чаще
         // раза в 30 минут и только когда показание изменилось, чтобы
-        // обновление страницы не плодило точки.
-        const shouldAppend = snapshot && (!last || (
+        // обновление страницы не плодило точки. Пока живая лента не загружена
+        // (стартовый набор INITIAL_NEWS или офлайн), снимок не пишем: иначе он
+        // занял бы 30-минутное окно и заблокировал первое реальное показание.
+        const feedLoaded = !!state.feedStatus && state.feedStatus.kind === 'sources';
+        const shouldAppend = snapshot && feedLoaded && (!last || (
           !snapshotsShareReading(last, snapshot) &&
           (!Number.isFinite(elapsed) || elapsed >= LOCAL_HISTORY_MIN_INTERVAL_MS)
         ));
