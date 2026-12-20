@@ -88,7 +88,10 @@ function headerValue(headers, name) {
 // Одно чтение счётчика: с ETag (условная запись) или простым get (совместимость).
 async function readCounter(store, key) {
   if (typeof store.getWithMetadata === 'function') {
-    const entry = await store.getWithMetadata(key, { type: 'text', consistency: 'strong' });
+    // Консистентность по умолчанию (eventual): Lambda-контекст connectLambda
+    // не содержит uncachedEdgeURL, нужного для strong. Атомарность инкремента
+    // обеспечивает сама условная запись onlyIfNew/onlyIfMatch по ETag на сервере.
+    const entry = await store.getWithMetadata(key, { type: 'text' });
     if (!entry) return { value: 0, etag: null, conditional: true };
     const parsed = parseInt(String(entry.data === undefined || entry.data === null ? '0' : entry.data), 10);
     const value = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
@@ -137,6 +140,10 @@ async function enforceLimits(store, ip, day, config) {
     if (!globalResult.ok) return { ok: false, reason: 'global_limit' };
     return { ok: true };
   } catch (e) {
+    // Диагностика в логах функции без секретов: почему хранилище лимитов
+    // недоступно (fail-closed 503 не должен быть «немым»).
+    console.warn('[score] rate limit unavailable:', e && (e.message || String(e)),
+      e && e.status ? 'status=' + e.status : '', e && e.code ? 'code=' + e.code : '');
     return { ok: false, unavailable: true, reason: 'rate_limit_unavailable' };
   }
 }
@@ -150,7 +157,17 @@ function createScoreHandler(options) {
   const opts = options || {};
   const config = readConfig(opts.env || process.env);
   const fetchImpl = opts.fetchImpl || ((url, init) => fetch(url, init));
-  const getStore = opts.getStore || (() => require('@netlify/blobs').getStore(RATE_LIMIT_STORE));
+  // Lambda-совместимый CJS-обработчик (exports.handler) не получает контекст
+  // Netlify Blobs автоматически: перед getStore нужен connectLambda(event)
+  // (без этого getStore бросает «environment has not been configured» — так
+  // было и в старой версии, где fail-open прятал проблему).
+  const getStore = opts.getStore || ((event) => {
+    const blobs = require('@netlify/blobs');
+    if (typeof blobs.connectLambda === 'function' && event && typeof event.blobs === 'string') {
+      blobs.connectLambda(event);
+    }
+    return blobs.getStore(RATE_LIMIT_STORE);
+  });
   const now = opts.now || (() => new Date());
   const handler = async (event) => {
     const ev = event || {};
@@ -218,7 +235,10 @@ function createScoreHandler(options) {
     const day = date.toISOString().slice(0, 10);
 
     let store = null;
-    try { store = getStore(); } catch (e) { store = null; }
+    try { store = getStore(ev); } catch (e) {
+      console.warn('[score] getStore failed:', e && (e.message || String(e)));
+      store = null;
+    }
     if (!store || (typeof store.getWithMetadata !== 'function' && typeof store.get !== 'function') ||
         typeof store.set !== 'function') {
       return reply(503, { error: 'rate_limit_unavailable' }, origin, config);
