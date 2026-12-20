@@ -439,6 +439,119 @@ test('shared-history-service: метаданные источников в сн�
   assert.equal('vectors' in plain(model.sanitizeHistory([historySnapshot('2026-12-20T09:00:00.000Z', 80)])[0]), false);
 });
 
+test('evidence snapshot: checkedAt, events пересчитываются в тот же индекс, старые события вычищаются', async () => {
+  let stored = [];
+  const undated = escalationItem({ id: 'ev-ev-1', date: null, sourceKey: 'feed.label.un' });
+  const baseService = {
+    load: async () => stored,
+    save: async (h) => { stored = h; },
+    fetchItems: async () => [undated],
+    now: () => '2026-12-20T12:00:00.000Z'
+  };
+  const first = await refreshSharedHistory(baseService);
+  assert.equal(first.snapshot.checkedAt, '2026-12-20T12:00:00.000Z');
+  assert.ok(Array.isArray(first.snapshot.events) && first.snapshot.events.length === 1);
+  const re = model.computeClock(first.snapshot.events, first.snapshot.baseSeconds, first.snapshot.asOf);
+  const reAssessment = model.assessmentFromClockResult(re);
+  assert.equal(re.seconds, first.snapshot.seconds, 'events пересчитывают те же секунды');
+  assert.equal(re.shift, first.snapshot.shift, 'events пересчитывают тот же сдвиг');
+  assert.equal(reAssessment.index, first.snapshot.index, 'events пересчитывают тот же индекс');
+  assert.equal(reAssessment.status, first.snapshot.status);
+  const payload1 = buildSharedHistoryPayload(stored);
+  assert.equal(payload1.lastCheckedAt, '2026-12-20T12:00:00.000Z');
+  assert.ok(Array.isArray(payload1.snapshots[0].events));
+
+  // То же показание позже: checkedAt (проверено) двигается, asOf показания — нет.
+  const second = await refreshSharedHistory({ ...baseService, now: () => '2026-12-20T12:30:00.000Z' });
+  assert.equal(second.count, 1);
+  assert.equal(second.snapshot.checkedAt, '2026-12-20T12:30:00.000Z');
+  assert.equal(stored[0].asOf, '2026-12-20T12:00:00.000Z');
+  assert.equal(stored[0].checkedAt, '2026-12-20T12:30:00.000Z');
+  assert.equal(buildSharedHistoryPayload(stored).lastCheckedAt, '2026-12-20T12:30:00.000Z');
+  assert.equal(buildSharedHistoryPayload(stored).updatedAt, '2026-12-20T12:00:00.000Z');
+
+  // Новое показание -> новая точка; события хранятся только у последнего снимка.
+  const third = await refreshSharedHistory({
+    ...baseService,
+    now: () => '2026-12-20T13:00:00.000Z',
+    fetchItems: async () => [
+      escalationItem({ id: 'ev-ev-2', date: '2026-12-20', sourceKey: 'feed.label.un' }),
+      escalationItem({ id: 'ev-ev-3', title: 'Военная блокада и обстрелы', date: '2026-12-20', link: 'https://example.test/ev-ev-3' })
+    ]
+  });
+  assert.equal(third.count, 2);
+  assert.equal(stored[0].events, undefined, 'у старого снимка события вычищены');
+  assert.ok(Array.isArray(stored[1].events) && stored[1].events.length === 2);
+});
+
+test('client: checkedAt/stale/офлайн, бейдж, подпись ленты и события снимка', async () => {
+  const fresh = loadModel();
+  const snapStale = historySnapshot('2026-12-20T10:00:00.000Z', 80, {
+    index: 50, checkedAt: '2026-12-20T10:00:00.000Z',
+    events: [{ id: 'e1', title: 'Испытание ядерной ракеты', date: '2026-12-19' }]
+  });
+  const snapFresh = historySnapshot('2026-12-20T10:00:00.000Z', 80, {
+    index: 50, checkedAt: '2026-12-20T12:30:00.000Z'
+  });
+  const out = plain(fresh.evaluate(`(() => {
+    renderNewsList = function () {};
+    renderHistoryChart = function () {};
+    drawClockCanvas = function () {};
+    document.createElement = () => ({ innerHTML: '', appendChild() {} });
+    const RealDate = Date;
+    const now = '2026-12-20T13:00:00.000Z';
+    Date = class extends RealDate {
+      constructor(...args) { if (args.length === 0) super(now); else super(...args); }
+      static now() { return RealDate.parse(now); }
+    };
+    const els = {};
+    ['digitalClockTime', 'digitalSeconds', 'defconBadge', 'threatLevelBadge',
+      'threatAssessment', 'threatCrisisSummary', 'clockDeltaMeta', 'clockDataQuality',
+      'vectorLastUpdate', 'vectorsContainer', 'liveNetBadge', 'newsSubtitle'].forEach((id) => {
+      els[id] = { textContent: '', innerHTML: '', title: '', style: {}, attrs: {},
+        setAttribute(k, v) { this.attrs[k] = v; }, appendChild() {} };
+    });
+    document.getElementById = (id) => els[id] || null;
+    state.lang = 'ru';
+    state.activeScenario = null;
+    state.feedStatus = { kind: 'sources' };
+    state.newsList = [];
+    state.sharedHistory = [${JSON.stringify(snapStale)}];
+    const r1 = displayReading();
+    updateUI();
+    const uiStale = {
+      label: els.vectorLastUpdate.textContent, badge: els.liveNetBadge.textContent,
+      subtitle: els.newsSubtitle.textContent, stale: r1.stale, events: r1.events.length
+    };
+    state.sharedHistory = [${JSON.stringify(snapFresh)}];
+    const r2 = displayReading();
+    updateUI();
+    const uiFresh = {
+      label: els.vectorLastUpdate.textContent, badge: els.liveNetBadge.textContent,
+      subtitle: els.newsSubtitle.textContent, stale: r2.stale, checkedAt: r2.checkedAt
+    };
+    state.sharedHistory = [];
+    state.feedStatus = { kind: 'offline' };
+    const r3 = displayReading();
+    updateUI();
+    const uiOffline = { badge: els.liveNetBadge.textContent, source: r3.source };
+    document.getElementById = () => null;
+    return { uiStale, uiFresh, uiOffline };
+  })()`));
+  assert.equal(out.uiStale.stale, true);
+  assert.ok(out.uiStale.label.includes('проверено'), out.uiStale.label);
+  assert.ok(out.uiStale.label.includes('устарели'), out.uiStale.label);
+  assert.ok(out.uiStale.badge.includes('УСТАРЕЛИ'), out.uiStale.badge);
+  assert.ok(out.uiStale.subtitle.includes('отдельно'), out.uiStale.subtitle);
+  assert.equal(out.uiStale.events, 1);
+  assert.equal(out.uiFresh.stale, false);
+  assert.equal(out.uiFresh.checkedAt, '2026-12-20T12:30:00.000Z');
+  assert.ok(out.uiFresh.label.includes('проверено'), out.uiFresh.label);
+  assert.ok(out.uiFresh.badge.includes('АКТИВНО'), out.uiFresh.badge);
+  assert.equal(out.uiOffline.source, 'local');
+  assert.ok(out.uiOffline.badge.includes('ОФЛАЙН'), out.uiOffline.badge);
+});
+
 test('server-feeds: прямой XML-парсер RSS и фиксированный канонический состав лент', async () => {
   const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel><title>UN News</title>

@@ -1350,6 +1350,55 @@
       });
       return out;
     }
+    // Компактные входные события снимка (доказательность): достаточно полей,
+    // чтобы пересчитать индекс через computeClock(events, baseSeconds, asOf).
+    function normalizeSnapshotEvents(value) {
+      if (!Array.isArray(value)) return null;
+      const categoryKeys = Object.keys(THREAT_CATEGORIES);
+      const out = [];
+      value.slice(0, 400).forEach((raw) => {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return;
+        const text = (v, max) => (v === null || v === undefined ? '' : String(v).slice(0, max));
+        const ev = {};
+        const strFields = [
+          ['id', 160], ['title', 300], ['summary', 500], ['date', 40],
+          ['publishedAt', 40], ['availableAt', 40], ['occurredAt', 40],
+          ['sourceKey', 80], ['source', 160], ['link', 500], ['url', 500],
+          ['category', 40], ['aiCategory', 40], ['aiReason', 200],
+          ['eventKey', 120], ['clusterId', 160]
+        ];
+        strFields.forEach(([key, max]) => {
+          if (raw[key] === null || raw[key] === undefined || raw[key] === '') return;
+          const s = text(raw[key], max);
+          if (s !== '') ev[key] = s;
+        });
+        if (ev.category && categoryKeys.indexOf(ev.category) < 0) delete ev.category;
+        if (ev.aiCategory && categoryKeys.indexOf(ev.aiCategory) < 0) delete ev.aiCategory;
+        if (raw.direction === -1 || raw.direction === 0 || raw.direction === 1) ev.direction = raw.direction;
+        if (typeof raw.severity === 'number' && Number.isFinite(raw.severity)) {
+          ev.severity = Math.round(Math.max(0, Math.min(1, raw.severity)) * 1000) / 1000;
+        }
+        if (typeof raw.confidence === 'number' && Number.isFinite(raw.confidence)) {
+          ev.confidence = Math.max(0, Math.min(1, raw.confidence));
+        }
+        if (typeof raw.aiScore === 'number' && Number.isFinite(raw.aiScore)) ev.aiScore = raw.aiScore;
+        const versionNum = Number(raw.version);
+        if (Number.isInteger(versionNum) && versionNum > 0) ev.version = versionNum;
+        ev.status = raw.status === 'resolved' || raw.resolved === true ? 'resolved' : 'active';
+        if (Array.isArray(raw.resolves)) {
+          const res = [];
+          raw.resolves.forEach((r) => {
+            if (r === null || r === undefined) return;
+            const s = String(r).trim().slice(0, 120);
+            if (s && res.indexOf(s) === -1 && res.length < 8) res.push(s);
+          });
+          if (res.length) ev.resolves = res;
+        }
+        if (!ev.title && !ev.summary && !ev.id && !ev.url && !ev.link) return;
+        out.push(ev);
+      });
+      return out.length ? out : null;
+    }
     function normalizeSnapshotEntry(entry) {
       if (!entry || typeof entry !== 'object') return null;
       const time = Date.parse(entry.asOf);
@@ -1403,6 +1452,12 @@
       if (crisisCounts) snapshot.crisisCounts = crisisCounts;
       const vectors = normalizeSnapshotVectors(entry.vectors);
       if (vectors) snapshot.vectors = vectors;
+      if (entry.checkedAt !== null && entry.checkedAt !== undefined && entry.checkedAt !== '') {
+        const checkedMs = Date.parse(entry.checkedAt);
+        if (Number.isFinite(checkedMs)) snapshot.checkedAt = new Date(checkedMs).toISOString();
+      }
+      const events = normalizeSnapshotEvents(entry.events);
+      if (events) snapshot.events = events;
       return snapshot;
     }
     function sanitizeHistory(value, limit = HISTORY_LIMIT) {
@@ -1492,7 +1547,7 @@
     // существующего снимка (полнота источников, счётчики ИИ, кризисы, векторы)
     // освежаются. Возвращает обновлённую копию или null, если метаданных нет.
     function refreshSnapshotMeta(base, incoming) {
-      const metaKeys = ['sources', 'sourcesComplete', 'aiScored', 'crisisCounts', 'vectors'];
+      const metaKeys = ['sources', 'sourcesComplete', 'aiScored', 'crisisCounts', 'vectors', 'checkedAt', 'events'];
       const hasMeta = metaKeys.some((key) => Object.prototype.hasOwnProperty.call(incoming, key));
       if (!hasMeta) return null;
       const merged = Object.assign({}, base);

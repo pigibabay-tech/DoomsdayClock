@@ -51,11 +51,24 @@ function isUsableEventItem(item) {
 }
 
 function applySourceMeta(snapshot, meta) {
-  if (!snapshot || !meta) return snapshot;
-  const normalized = model.normalizeSnapshotEntry(Object.assign({}, snapshot, meta));
+  if (!snapshot) return snapshot;
+  const normalized = model.normalizeSnapshotEntry(Object.assign({}, snapshot, meta || {}));
   if (!normalized) return snapshot;
   normalized.schemaVersion = SHARED_HISTORY_SCHEMA_VERSION;
   return normalized;
+}
+
+// Снимок хранит компактные входные события, из которых он посчитан; старые
+// снимки остаются без событий, чтобы не раздувать Blob и ответ /history.
+function stripOldEvents(history) {
+  if (!Array.isArray(history)) return history;
+  return history.map((snap, idx) => {
+    if (idx === history.length - 1) return snap;
+    if (!snap || typeof snap !== 'object' || snap.events === undefined) return snap;
+    const copy = Object.assign({}, snap);
+    delete copy.events;
+    return copy;
+  });
 }
 
 export async function refreshSharedHistory({
@@ -104,9 +117,14 @@ export async function refreshSharedHistory({
     nextRegistry = applyEventsToRegistry(prevRegistry, fetched, asOf, { limit: registryLimit });
     snapshotItems = registryToClockItems(nextRegistry);
   }
-  const snapshot = applySourceMeta(buildSharedSnapshot(snapshotItems, asOf), sourceMeta);
+  const built = buildSharedSnapshot(snapshotItems, asOf);
+  if (!built) throw new Error('bad_items');
+  built.checkedAt = asOf;
+  built.events = snapshotItems;
+  const snapshot = applySourceMeta(built, sourceMeta);
   if (!snapshot) throw new Error('bad_items');
-  const history = appendSharedSnapshot(existing, snapshot, limit);
+  const appended = appendSharedSnapshot(existing, snapshot, limit);
+  const history = stripOldEvents(appended);
   if (useRegistry) await saveRegistry(nextRegistry);
   await save(history);
   return {
@@ -119,7 +137,8 @@ export async function refreshSharedHistory({
     registryCounts: useRegistry ? registrySummary(nextRegistry).counts : null,
     sources: sourceMeta ? snapshot.sources || null : null,
     sourcesComplete: sourceMeta ? snapshot.sourcesComplete === true : null,
-    aiScored: sourceMeta && typeof snapshot.aiScored === 'number' ? snapshot.aiScored : null
+    aiScored: sourceMeta && typeof snapshot.aiScored === 'number' ? snapshot.aiScored : null,
+    checkedAt: snapshot.checkedAt || snapshot.asOf
   };
 }
 
@@ -130,6 +149,7 @@ export function buildSharedHistoryPayload(history) {
     schemaVersion: SHARED_HISTORY_SCHEMA_VERSION,
     modelVersion: SHARED_MODEL_VERSION,
     updatedAt: latest ? latest.asOf : null,
+    lastCheckedAt: latest ? (latest.checkedAt || latest.asOf) : null,
     snapshots
   };
 }
