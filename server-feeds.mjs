@@ -39,19 +39,37 @@ function decodeXmlEntities(text) {
     .replace(/&amp;/gi, '&');
 }
 
-// Текст узла с учётом CDATA: секции CDATA не декодируются как сущности.
-function decodeXmlText(raw) {
-  const s = typeof raw === 'string' ? raw : '';
-  let out = '';
-  let last = 0;
-  const re = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
-  let m;
-  while ((m = re.exec(s)) !== null) {
-    out += decodeXmlEntities(s.slice(last, m.index)) + m[1];
-    last = m.index + m[0].length;
-  }
-  out += decodeXmlEntities(s.slice(last));
-  return out;
+// Маскируем CDATA-секции токенами: содержимое CDATA не должно выглядеть как
+// теги RSS (например, <link> внутри описания) и не должно резать <item>.
+function maskCdata(text) {
+  const values = [];
+  const masked = String(text).replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, (m, content) => {
+    const token = '\u0001' + values.length + '\u0001';
+    values.push(content);
+    return token;
+  });
+  return { masked: masked, values: values };
+}
+
+// Обратное декодирование: обычные части получают XML-сущности, содержимое
+// CDATA подставляется как есть (как и положено CDATA).
+function decodeMaskedText(raw, values) {
+  const parts = String(raw === null || raw === undefined ? '' : raw).split(/(\u0001\d+\u0001)/);
+  return parts.map((part) => {
+    const token = /^\u0001(\d+)\u0001$/.exec(part);
+    if (token) {
+      const value = values[Number(token[1])];
+      return value !== undefined ? value : '';
+    }
+    return decodeXmlEntities(part);
+  }).join('');
+}
+
+function cleanRssText(raw, values) {
+  const decoded = decodeMaskedText(raw, values);
+  return decodeXmlEntities(decoded.replace(/<[^>]*>?/gm, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 function extractTag(block, tag) {
@@ -62,13 +80,7 @@ function extractTag(block, tag) {
 
 function extractLinkHref(block) {
   const m = /<link\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>/i.exec(block);
-  return m ? decodeXmlEntities(m[1]) : '';
-}
-
-function stripHtml(text) {
-  return decodeXmlEntities(String(text).replace(/<[^>]*>?/gm, ' '))
-    .replace(/\s+/g, ' ')
-    .trim();
+  return m ? m[1] : '';
 }
 
 // Проверка, что ответ — именно RSS-лента (а не HTML-ошибка/заглушка).
@@ -79,21 +91,26 @@ export function isRssFeedXml(xml) {
 // Чистый парсер RSS 2.0 (UN News, BBC World): поля item → схема события v1.
 export function parseRssXml(xml, feed, availableAt) {
   if (!isRssFeedXml(xml)) return [];
+  const doc = maskCdata(xml);
+  const maskedXml = doc.masked;
+  const values = doc.values;
   const out = [];
   const itemRe = /<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi;
   let match;
-  while ((match = itemRe.exec(xml)) !== null) {
+  while ((match = itemRe.exec(maskedXml)) !== null) {
     const block = match[1];
-    const title = decodeXmlText(extractTag(block, 'title')).trim();
+    const title = cleanRssText(extractTag(block, 'title'), values);
     if (!title) continue;
-    const link = decodeXmlText(extractTag(block, 'link')).trim() || extractLinkHref(block);
-    const guid = decodeXmlText(extractTag(block, 'guid')).trim();
-    const pubDate = decodeXmlText(extractTag(block, 'pubDate')).trim();
-    const description = decodeXmlText(extractTag(block, 'description'));
+    const link = decodeMaskedText(extractTag(block, 'link'), values).trim() ||
+      decodeMaskedText(extractLinkHref(block), values).trim();
+    const guid = decodeMaskedText(extractTag(block, 'guid'), values).trim();
+    const pubDate = decodeMaskedText(extractTag(block, 'pubDate'), values).trim();
+    const description = extractTag(block, 'description');
+    const summary = cleanRssText(description, values).slice(0, 400);
     const raw = {
       id: 'rss:' + String(guid || link || title).slice(0, 300),
       title: title,
-      summary: stripHtml(description).slice(0, 400),
+      summary: summary,
       sourceKey: feed.labelKey,
       source: feed.label || feed.labelKey,
       publishedAt: pubDate || null,

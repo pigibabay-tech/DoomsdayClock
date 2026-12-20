@@ -66,7 +66,7 @@ export function pruneAiCache(cache, nowMs, ttlMs = AI_CACHE_TTL_MS, limit = AI_C
   const keys = Object.keys(cache || {});
   const fresh = keys.filter((key) => {
     const t = Number(cache[key] && cache[key].t);
-    return Number.isFinite(t) && t > 0 && (nowMs - t) <= ttlMs;
+    return Number.isFinite(t) && t > 0 && t <= nowMs && (nowMs - t) <= ttlMs;
   });
   fresh.sort((a, b) => cache[a].t - cache[b].t);
   const kept = fresh.length > limit ? fresh.slice(fresh.length - limit) : fresh;
@@ -170,7 +170,7 @@ export async function scoreEventsWithAi(items, options = {}) {
     if (!item || typeof item !== 'object') return;
     const key = aiCacheKey(item, lang);
     const hit = cache[key];
-    if (hit && Number.isFinite(hit.t) && hit.t > 0 && (nowMs - hit.t) <= ttlMs) {
+    if (hit && Number.isFinite(hit.t) && hit.t > 0 && hit.t <= nowMs && (nowMs - hit.t) <= ttlMs) {
       const applied = applyAiResultToEvent(item, hit);
       if (applied) {
         outItems[index] = applied;

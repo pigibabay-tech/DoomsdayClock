@@ -42,7 +42,9 @@ function parseFetchResult(raw) {
 function applySourceMeta(snapshot, meta) {
   if (!snapshot || !meta) return snapshot;
   const normalized = model.normalizeSnapshotEntry(Object.assign({}, snapshot, meta));
-  return normalized || snapshot;
+  if (!normalized) return snapshot;
+  normalized.schemaVersion = SHARED_HISTORY_SCHEMA_VERSION;
+  return normalized;
 }
 
 export async function refreshSharedHistory({

@@ -339,6 +339,7 @@ test('shared-history-service: метаданные источников в сн�
   });
   assert.equal(res.snapshot.sourcesComplete, false);
   assert.deepEqual(res.snapshot.sources, sources);
+  assert.equal(res.snapshot.schemaVersion, 1, 'schemaVersion сохраняется у возвращаемого снимка');
   assert.equal(res.sourcesComplete, false);
   assert.deepEqual(stored[0].sources, sources);
   assert.equal(stored[0].sourcesComplete, false);
@@ -356,6 +357,12 @@ test('shared-history-service: метаданные источников в сн�
   });
   assert.equal(again.count, 1, 'метаданные не плодят точки при том же показании');
   assert.equal(again.snapshot.sourcesComplete, true);
+  assert.equal(again.snapshot.schemaVersion, 1);
+  // Сохранённый последний снимок получает свежие метаданные, а время показания
+  // (asOf) не двигается: точка одна, но /history и UI видят актуальный статус.
+  assert.equal(stored[0].sourcesComplete, true, 'метаданные сохранённого снимка обновлены');
+  assert.equal(stored[0].asOf, AS_OF, 'время самого показания не двигается');
+  assert.equal(buildSharedHistoryPayload(stored).snapshots[0].sourcesComplete, true);
 
   // sanitizeHistory сохраняет известные поля и отбрасывает мусор в sources.
   const raw = historySnapshot('2026-12-20T10:00:00.000Z', 80, {
@@ -426,6 +433,22 @@ test('server-feeds: прямой XML-парсер RSS и фиксированн�
   assert.equal(rssEvents[0].title, 'Испытание ядерной ракеты');
   assert.equal(rssEvents[0].url, 'https://example.test/x?a=1&b=2');
   assert.equal(rssEvents[0].publishedAt, '2026-12-15T12:00:00.000Z');
+
+  // Краевые случаи: теги внутри CDATA описания не перебивают поля item,
+  // CDATA-заголовок очищается от тегов и сущностей.
+  const trickyXml = `<rss version="2.0"><channel><title>T</title>
+<item>
+  <title><![CDATA[<i>Испытание</i> &amp; ракеты]]></title>
+  <description><![CDATA[<link>fake</link><b>текст</b>]]></description>
+  <pubDate>Tue, 15 Dec 2026 12:00:00 GMT</pubDate>
+  <link>https://real.test/x?q=1&amp;r=2</link>
+  <guid>tricky</guid>
+</item>
+</channel></rss>`;
+  const trickyEvents = parseRssXml(trickyXml, { labelKey: 'feed.label.un' }, '2026-12-20T12:00:00.000Z');
+  assert.equal(trickyEvents.length, 1);
+  assert.equal(trickyEvents[0].title, 'Испытание & ракеты');
+  assert.equal(trickyEvents[0].url, 'https://real.test/x?q=1&r=2', 'CDATA-описание не подменяет ссылку');
 
   // Лента без pubDate не получает сегодняшнюю дату (precision unknown).
   const noDate = parseRssXml(rssXml.replace(/<pubDate>[\s\S]*?<\/pubDate>/, ''),
@@ -684,6 +707,20 @@ test('server-ai: батчи, кэш в хранилище, тихий откат
   const expired = pruneAiCache(saved, Date.parse('2026-12-20T12:00:00.000Z') + AI_CACHE_TTL_MS + 1, AI_CACHE_TTL_MS, 500);
   assert.equal(Object.keys(expired).length, 0);
   assert.equal(applyAiResultToEvent({ id: 'x', title: 't' }, { s: NaN }), null);
+
+  // Будущая метка времени в кэше (сдвиг часов/битый Blob) не считается свежей.
+  const key0 = aiCacheKey(events[0], 'ru');
+  const futureCache = {};
+  futureCache[key0] = Object.assign({}, saved[key0], { t: Date.parse('2026-12-20T12:00:00.000Z') + 10 * 365 * 86400000 });
+  assert.equal(Object.keys(pruneAiCache(futureCache, Date.parse('2026-12-20T12:00:00.000Z'), AI_CACHE_TTL_MS, 500)).length, 0);
+  const futureCalls = [];
+  const futureRun = await scoreEventsWithAi(events.slice(0, 1), {
+    apiUrl: 'https://ai.example.test/chat', apiKey: 'k', fetchImpl: makeFetch(futureCalls),
+    loadCache: async () => futureCache, saveCache: async () => {},
+    now: () => '2026-12-20T12:00:00.000Z'
+  });
+  assert.equal(futureCalls.length, 1, 'будущий кэш игнорируется — оценка запрошена заново');
+  assert.equal(futureRun.aiRequests, 1);
 }, { timeout: 5000 });
 
 test('ai-contract: язык причины в промпте и нормализация языка', () => {
@@ -3179,6 +3216,10 @@ test('прозрачность UI: дисклеймер, скрытые сцен
   assert.ok(html.includes('id="scenariosBox"'), 'блок сценариев должен остаться в разметке');
   assert.match(html, /id="scenariosBox"[^>]*style="display:\s*none;?"/, 'сценарии временно скрыты');
   assert.ok(html.includes('data-i18n="clock.disclaimer"'), 'дисклеймер в шапке/карточке');
+  assert.ok(html.includes('if (SHARED_HISTORY_URL) refreshSharedHistoryView();'),
+    'открытая вкладка периодически обновляет серверный снимок');
+  assert.ok(html.includes("if (document.visibilityState === 'visible' && SHARED_HISTORY_URL) refreshSharedHistoryView();"),
+    'после возврата на вкладку серверный снимок обновляется');
 
   const dicts = model.evaluate(`(() => {
     const out = {};

@@ -4086,8 +4086,16 @@
       // Фоновое обновление раз в NEWS_REFRESH_MS — только когда вкладка видима,
       // чтобы не тратить запросы и не будить пользователя впустую.
       setInterval(() => {
-        if (document.visibilityState === 'visible') fetchLiveNews({ silent: true });
+        if (document.visibilityState === 'visible') {
+          fetchLiveNews({ silent: true });
+          // Основное показание — серверный снимок: обновляем его в фоне, чтобы
+          // открытая вкладка не застывала на снимке времени загрузки.
+          if (SHARED_HISTORY_URL) refreshSharedHistoryView();
+        }
       }, NEWS_REFRESH_MS);
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && SHARED_HISTORY_URL) refreshSharedHistoryView();
+      });
 
       const toggleCustomBtn = document.getElementById('analyzerBtn');
       toggleCustomBtn.addEventListener('click', openAnalyzer);

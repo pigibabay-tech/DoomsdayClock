@@ -189,8 +189,8 @@ export const MUTANTS = [
   {
     id: 'M30', critical: true, file: 'server-ai.mjs',
     description: 'кэш ИИ больше не используется (повторный запрос за кэшированные оценки)',
-    find: 'if (hit && Number.isFinite(hit.t) && hit.t > 0 && (nowMs - hit.t) <= ttlMs) {',
-    replace: 'if (false && hit && Number.isFinite(hit.t) && hit.t > 0 && (nowMs - hit.t) <= ttlMs) {'
+    find: 'if (hit && Number.isFinite(hit.t) && hit.t > 0 && hit.t <= nowMs && (nowMs - hit.t) <= ttlMs) {',
+    replace: 'if (false && hit && Number.isFinite(hit.t) && hit.t > 0 && hit.t <= nowMs && (nowMs - hit.t) <= ttlMs) {'
   },
   {
     id: 'M31', critical: true, file: 'server-ai.mjs',

@@ -1288,7 +1288,22 @@
       }
 
       const last = list[list.length - 1];
-      if (last && snapshotsShareReading(last, entry)) return list;
+      if (last && snapshotsShareReading(last, entry)) {
+        // Показание то же — новую точку не добавляем, но освежаем метаданные
+        // последнего снимка (полнота источников, счётчики ИИ, кризисы, векторы),
+        // чтобы /history и UI видели актуальный статус, а не устаревший.
+        const metaKeys = ['sources', 'sourcesComplete', 'aiScored', 'crisisCounts', 'vectors'];
+        const hasMeta = metaKeys.some((key) => Object.prototype.hasOwnProperty.call(entry, key));
+        if (!hasMeta) return list;
+        const merged = Object.assign({}, last);
+        metaKeys.forEach((key) => {
+          if (Object.prototype.hasOwnProperty.call(entry, key)) merged[key] = entry[key];
+          else delete merged[key];
+        });
+        const refreshed = list.slice();
+        refreshed[refreshed.length - 1] = merged;
+        return refreshed;
+      }
       const next = list.concat([entry]);
       next.sort((a, b) => Date.parse(a.asOf) - Date.parse(b.asOf));
       return next.length > max ? next.slice(next.length - max) : next;
