@@ -1417,6 +1417,28 @@ test('crisis-registry: реестр переводит magnitude во вклад
   ) < 0.02, 'высокая magnitude не обрезается клампом aiScore ±5');
 });
 
+test('crisis-registry: ИИ-вклад определяется score, а не magnitude; причина сохраняется', () => {
+  const asOf = '2026-12-13T12:00:00Z';
+  const aiEvent = {
+    id: 'ai-sm-1', title: 'Нейтральный заголовок', summary: '', clusterId: 'ai-sm-cluster',
+    date: '2026-12-12T12:00:00Z', publishedAt: '2026-12-12T12:00:00Z',
+    availableAt: '2026-12-12T12:00:00Z', sourceKey: 'feed.label.un', source: 'UN News',
+    severity: 0.9, aiScore: 1, aiCategory: 'nuclear', aiReason: 'умеренная эскалация'
+  };
+  const direct = buildSharedSnapshot([aiEvent], asOf);
+  const reg = plain(applyEventsToRegistry({ crises: [] }, [aiEvent], asOf));
+  const regItems = plain(registryToClockItems(reg));
+  assert.equal(regItems[0].aiScore, 1, 'score хранится явно и не подменяется magnitude');
+  assert.equal(regItems[0].aiReason, 'умеренная эскалация');
+  assert.equal(regItems[0].severity, 0.9, 'magnitude остаётся severity');
+  const viaReg = buildSharedSnapshot(regItems, asOf);
+  assert.equal(viaReg.shift, direct.shift, 'сдвиг совпадает с прямым расчётом по score');
+  assert.equal(viaReg.seconds, direct.seconds);
+  assert.equal(viaReg.index, direct.index);
+  // Магнитуда 0.9 дала бы заметно больший сдвиг (≈3.9 с), чем score=1 (≈2.1 с).
+  assert.ok(viaReg.shift < 3, 'вклад не завышен по magnitude');
+});
+
 test('crisis-registry: округление не расходится с прямым снимком на весе Reddit', () => {
   const asOf = '2026-12-20T12:00:00.000Z';
   const events = [

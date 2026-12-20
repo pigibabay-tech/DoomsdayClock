@@ -75,6 +75,10 @@ function normalizeUpdate(raw) {
   const reliabilityRaw = raw.reliability;
   const versionNum = Number(raw.version);
   const direction = raw.direction === -1 || raw.direction === 1 ? raw.direction : 0;
+  const aiNum = Number(raw.aiScore);
+  const aiScore = raw.aiScore !== null && raw.aiScore !== undefined && raw.aiScore !== '' &&
+    Number.isFinite(aiNum)
+    ? Math.max(-5, Math.min(5, aiNum)) : null;
   return {
     at: toIso(raw.at),
     eventId: raw.eventId !== undefined && raw.eventId !== null ? String(raw.eventId) : null,
@@ -84,6 +88,8 @@ function normalizeUpdate(raw) {
     magnitude: Number.isFinite(magNum) ? Math.max(0, Math.min(1, magNum)) : 0,
     reliability: typeof reliabilityRaw === 'number' && Number.isFinite(reliabilityRaw)
       ? Math.max(0, Math.min(1, reliabilityRaw)) : null,
+    aiScore: aiScore,
+    reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 200) : '',
     status: raw.status === 'resolved' ? 'resolved' : 'active',
     category: raw.category || null,
     sourceKey: raw.sourceKey !== undefined && raw.sourceKey !== null ? String(raw.sourceKey) : null,
@@ -102,6 +108,8 @@ function updateKey(u) {
     u.direction,
     u.magnitude,
     u.reliability === null ? '' : u.reliability,
+    u.aiScore === null || u.aiScore === undefined ? '' : u.aiScore,
+    u.reason || '',
     u.status,
     u.sourceKey || '',
     u.title || '',
@@ -335,6 +343,8 @@ function eventUpdate(ev) {
     direction: ev.direction,
     magnitude: ev.severity,
     reliability: ev.confidence,
+    aiScore: ev.aiScore,
+    reason: ev.aiReason || ev.reason || '',
     status: ev.status,
     category: ev.category || null,
     sourceKey: ev.sourceKey || null,
@@ -701,14 +711,21 @@ export function registryToClockItems(registry) {
     // бесконечен, поэтому берём ближайшее представимое значение без потери
     // точности округления (разница вклада < 1e-5 с).
     const magnitude = Math.max(0, Math.min(0.999999, rec.currentMagnitude || 0));
+    // Канон ИИ-вклада: score определяет вклад (aiDelta), magnitude — severity
+    // кризиса. Храним score в update явно; для старых записей без него
+    // сохраняем прежнюю конвертацию magnitude → aiScore (обратную к aiDelta).
     let aiScore = 0;
-    if (direction !== 0 && magnitude > 0) {
-      // Обратное к aiDelta(score) = CAP * tanh(score / AI_SCORE_SOFT):
-      // aiScore = atanh(magnitude) * AI_SCORE_SOFT, тогда вклад = CAP * magnitude.
-      // Не округляем aiScore: иначе на границе округления взвешенного вклада
-      // (например, вес Reddit 0.68) реестр и прямой расчёт расходятся.
-      aiScore = direction * Math.atanh(magnitude) * model.AI_SCORE_SOFT;
+    if (direction !== 0) {
+      const scored = updates.slice().reverse().find((u) =>
+        typeof u.aiScore === 'number' && Number.isFinite(u.aiScore) &&
+        ((direction > 0 && u.aiScore > 0) || (direction < 0 && u.aiScore < 0)));
+      if (scored) {
+        aiScore = scored.aiScore;
+      } else if (magnitude > 0) {
+        aiScore = direction * Math.atanh(magnitude) * model.AI_SCORE_SOFT;
+      }
     }
+    const reasonSource = updates.slice().reverse().find((u) => u.reason);
     const at = rec.lastSeen || (latest && latest.at) || null;
     const source = rec.sources && rec.sources.length ? rec.sources[0] : null;
     const title = (latest && latest.title) || rec.title || rec.id;
@@ -729,6 +746,7 @@ export function registryToClockItems(registry) {
       confidence: rec.reliability,
       aiScore: aiScore,
       aiCategory: rec.category || null,
+      aiReason: reasonSource ? reasonSource.reason : '',
       status: 'active',
       link: (latest && latest.url) || ''
     });
