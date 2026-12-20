@@ -92,7 +92,8 @@ export function applyAiResultToEvent(item, r) {
     out.eventKey = String(r.ek);
     out.aiEventKeySet = true;
   }
-  if (r.res) out.resolves = [String(r.res)];
+  // Закрывать кризис может только разрядка (или явный resolved).
+  if (r.res && (r.dir === -1 || r.s < 0)) out.resolves = [String(r.res)];
   out.aiApplied = true;
   return out;
 }
@@ -155,16 +156,23 @@ export async function scoreEventsWithAi(items, options = {}) {
   const nowMs = resolveNowMs(options.now);
 
   let cache = {};
+  let cacheDirty = false;
   if (typeof options.loadCache === 'function') {
-    try { cache = sanitizeAiCache(await options.loadCache()); }
-    catch (e) { cache = {}; }
+    try {
+      const rawCache = await options.loadCache();
+      const rawCount = rawCache && typeof rawCache === 'object' && !Array.isArray(rawCache)
+        ? Object.keys(rawCache).length : 0;
+      cache = pruneAiCache(sanitizeAiCache(rawCache), nowMs, ttlMs, AI_CACHE_MAX_ENTRIES);
+      // Истёкшие/будущие/битые/лишние записи вычищаются при любом запуске,
+      // даже если новых оценок в этом тике не было.
+      cacheDirty = Object.keys(cache).length !== rawCount;
+    } catch (e) { cache = {}; }
   }
 
   const outItems = list.slice();
   const pendingByKey = new Map();
   let aiScored = 0;
   let aiRequests = 0;
-  let cacheDirty = false;
 
   list.forEach((item, index) => {
     if (!item || typeof item !== 'object') return;

@@ -39,6 +39,17 @@ function parseFetchResult(raw) {
   return { items: [], meta: null };
 }
 
+// Пригодная запись события для сборки: не пустой объект и есть хотя бы одно
+// содержательное поле. Битые/пустые записи игнорируются и не превращают сбор
+// в «нет данных».
+function isUsableEventItem(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
+  return ['title', 'summary', 'id', 'url', 'link'].some((key) => {
+    const value = item[key];
+    return value !== undefined && value !== null && String(value).trim() !== '';
+  });
+}
+
 function applySourceMeta(snapshot, meta) {
   if (!snapshot || !meta) return snapshot;
   const normalized = model.normalizeSnapshotEntry(Object.assign({}, snapshot, meta));
@@ -62,11 +73,12 @@ export async function refreshSharedHistory({
     ? now()
     : (now || new Date().toISOString());
   const parsedFetch = parseFetchResult(await fetchItems(asOf));
-  const fetched = parsedFetch.items;
+  const fetched = parsedFetch.items.filter(isUsableEventItem);
   const sourceMeta = parsedFetch.meta;
   const existing = sanitizeSharedHistory(await load(), limit);
-  // Пустой сбор (все ленты упали/ничего не вернули) не перезаписывает общую
-  // историю: иначе серия no_data-снимков вытеснила бы валидные показания.
+  // Пустой сбор (все ленты упали/ничего не вернули или пришли только битые
+  // записи) не перезаписывает общую историю: иначе серия no_data-снимков
+  // вытеснила бы валидные показания.
   if (fetched.length === 0) {
     const emptySnapshot = applySourceMeta(buildSharedSnapshot([], asOf), sourceMeta);
     if (!emptySnapshot) throw new Error('bad_items');

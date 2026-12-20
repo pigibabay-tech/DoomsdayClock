@@ -305,6 +305,26 @@ test('shared-history-service: цикл load→fetch→build→save и payload д
   assert.equal(payload.modelVersion, C.MODEL_VERSION);
   assert.equal(payload.updatedAt, '2026-12-20T12:00:00.000Z');
   assert.equal(payload.snapshots.length, 1);
+  assert.equal(payload.snapshots[0].schemaVersion, 1, 'schemaVersion есть у снимка в /history');
+
+  // Битые/пустые записи игнорируются: сбор из них — пустой и не пишет no_data.
+  const keptStored = JSON.stringify(stored);
+  let brokenSaved = 0;
+  const broken = await refreshSharedHistory({
+    load: async () => stored,
+    save: async () => { brokenSaved++; },
+    fetchItems: async () => ({
+      items: [{}, null, 'x', []],
+      sources: [{ key: 'feed.label.un', status: 'ok', count: 1 }],
+      complete: true
+    }),
+    now: () => '2026-12-20T12:30:00.000Z'
+  });
+  assert.equal(broken.skipped, true, 'сбор из битых записей — пустой');
+  assert.equal(broken.reason, 'empty_fetch');
+  assert.equal(brokenSaved, 0, 'история не перезаписана');
+  assert.equal(broken.count, 1);
+  assert.equal(JSON.stringify(stored), keptStored);
 
   const savedBefore = JSON.stringify(stored);
   const empty = await refreshSharedHistory({
@@ -362,7 +382,17 @@ test('shared-history-service: метаданные источников в сн�
   // (asOf) не двигается: точка одна, но /history и UI видят актуальный статус.
   assert.equal(stored[0].sourcesComplete, true, 'метаданные сохранённого снимка обновлены');
   assert.equal(stored[0].asOf, AS_OF, 'время самого показания не двигается');
-  assert.equal(buildSharedHistoryPayload(stored).snapshots[0].sourcesComplete, true);
+  assert.equal(stored[0].schemaVersion, 1, 'schemaVersion есть у сохранённого снимка');
+  const payloadAgain = buildSharedHistoryPayload(stored);
+  assert.equal(payloadAgain.snapshots[0].sourcesComplete, true);
+  assert.equal(payloadAgain.snapshots[0].schemaVersion, 1);
+  // Метаданные освежаются и при том же asOf (то же показание).
+  const sameAs = model.appendHistorySnapshot(
+    [historySnapshot(AS_OF, 80, { sourcesComplete: false })],
+    historySnapshot(AS_OF, 80, { sourcesComplete: true })
+  );
+  assert.equal(sameAs.length, 1);
+  assert.equal(sameAs[0].sourcesComplete, true, 'метаданные освежаются и при том же asOf');
 
   // sanitizeHistory сохраняет известные поля и отбрасывает мусор в sources.
   const raw = historySnapshot('2026-12-20T10:00:00.000Z', 80, {
@@ -449,6 +479,10 @@ test('server-feeds: прямой XML-парсер RSS и фиксированн�
   assert.equal(trickyEvents.length, 1);
   assert.equal(trickyEvents[0].title, 'Испытание & ракеты');
   assert.equal(trickyEvents[0].url, 'https://real.test/x?q=1&r=2', 'CDATA-описание не подменяет ссылку');
+  const doubleEncoded = parseRssXml('<rss version="2.0"><channel><item><title>&amp;lt;b&amp;gt;x&amp;lt;/b&amp;gt;</title><link>https://example.test/de</link></item></channel></rss>',
+    { labelKey: 'feed.label.un' }, '2026-12-20T12:00:00.000Z');
+  assert.equal(doubleEncoded.length, 1);
+  assert.equal(doubleEncoded[0].title, '&lt;b&gt;x&lt;/b&gt;', 'сущности декодируются один раз');
 
   // Лента без pubDate не получает сегодняшнюю дату (precision unknown).
   const noDate = parseRssXml(rssXml.replace(/<pubDate>[\s\S]*?<\/pubDate>/, ''),
@@ -721,6 +755,29 @@ test('server-ai: батчи, кэш в хранилище, тихий откат
   });
   assert.equal(futureCalls.length, 1, 'будущий кэш игнорируется — оценка запрошена заново');
   assert.equal(futureRun.aiRequests, 1);
+
+  // Истёкшие/будущие записи вычищаются из хранилища, даже если новых оценок нет.
+  const planCache = {
+    staleKey: { s: 3, c: null, r: '', dir: 1, mag: 0.6, conf: 0.5, ek: null, res: null, t: Date.parse('2026-12-20T12:00:00.000Z') - AI_CACHE_TTL_MS - 1 },
+    futureKey: { s: 3, c: null, r: '', dir: 1, mag: 0.6, conf: 0.5, ek: null, res: null, t: Date.parse('2026-12-20T12:00:00.000Z') + 86400000 }
+  };
+  let prunedSaved = null;
+  const trimmed = await scoreEventsWithAi(events.slice(0, 1), {
+    apiUrl: 'https://ai.example.test/chat', apiKey: 'k',
+    fetchImpl: async () => { throw new Error('offline'); },
+    loadCache: async () => planCache,
+    saveCache: async (c) => { prunedSaved = c; },
+    now: () => '2026-12-20T12:00:00.000Z'
+  });
+  assert.equal(trimmed.aiScored, 0);
+  assert.ok(prunedSaved, 'истёкшие/будущие записи вычищаются даже без новых оценок');
+  assert.equal(Object.keys(prunedSaved).length, 0);
+
+  // Эскалация не получает resolves от ИИ (только разрядка).
+  const escRes = applyAiResultToEvent({ id: 'x', title: 't' }, { s: 3, dir: 1, res: 'cluster:old' });
+  assert.equal('resolves' in escRes, false);
+  const deescRes = applyAiResultToEvent({ id: 'x', title: 't' }, { s: -3, dir: -1, res: 'cluster:old' });
+  assert.deepEqual(deescRes.resolves, ['cluster:old']);
 }, { timeout: 5000 });
 
 test('ai-contract: язык причины в промпте и нормализация языка', () => {
@@ -1756,7 +1813,7 @@ test('событие без даты использует availableAt для з�
 test('дедупликация: свежий источник важнее старого более весомого', () => {
   const title = 'Испытание ядерной ракеты на полигоне';
   const oldUn = escalationItem({
-    id: 'rep-old', title, summary: '', date: '2026-12-17',
+    id: 'rep-old', title, summary: '', date: '2026-12-18',
     sourceKey: 'feed.label.un', link: 'https://example.test/rep-old'
   });
   const freshBbc = escalationItem({
@@ -1970,16 +2027,28 @@ test('ИИ-прокси: HTTP-обработчик — Origin, валидаци�
   r = parse(await h(event({ body: JSON.stringify({ items: [{ id: '', title: 'x' }, { id: 'a', title: '' }, null] }) })));
   assert.equal(r.status, 400);
   assert.equal(r.body.error, 'bad_items');
+  r = parse(await h(event({ body: JSON.stringify({ items: [{ id: 'a', title: 'x' }, { id: '', title: 'bad' }, null] }) })));
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, 'bad_items', 'смешанный массив с битым элементом отклоняется целиком');
+  r = parse(await h(event({ body: JSON.stringify({ items: Array.from({ length: 13 }, (_, i) => ({ id: 'i' + i, title: 't' + i })) }) })));
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, 'bad_items');
+  assert.equal(r.body.reason, 'too_many_items');
+  assert.equal(fetchCalls.length, 0);
   r = parse(await h(event({ body: JSON.stringify({ items: [{ id: 'a', title: 'x' }], pad: 'x'.repeat(70000) }) })));
   assert.equal(r.status, 413);
   assert.equal(r.body.error, 'payload_too_large');
+  // Лимит тела — в байтах UTF-8: 40k кириллических символов = 80 КБ > 64 КБ.
+  r = parse(await h(event({ body: JSON.stringify({ items: [{ id: 'a', title: 'x' }], pad: 'я'.repeat(40000) }) })));
+  assert.equal(r.status, 413);
+  assert.equal(r.body.error, 'payload_too_large');
 
-  // Happy path: 200, промпт на языке запроса, батч обрезан до 12, ответ нормализован.
+  // Happy path: 200, промпт на языке запроса, ответ нормализован.
   fetchCalls.length = 0;
-  const many = Array.from({ length: 20 }, (_, i) => ({ id: 'i' + i, title: 'Заголовок ' + i, summary: 's' }));
-  r = parse(await h(event({ body: JSON.stringify({ items: many, lang: 'en' }) })));
+  const two = [{ id: 'i1', title: 'Заголовок 1', summary: 's' }, { id: 'i2', title: 'Заголовок 2', summary: 's' }];
+  r = parse(await h(event({ body: JSON.stringify({ items: two, lang: 'en' }) })));
   assert.equal(r.status, 200);
-  assert.equal(r.body.results.length, 12);
+  assert.equal(r.body.results.length, 2);
   assert.equal(r.body.model, 'gemini-3.5-flash-lite');
   assert.equal(r.body.results[0].s, 3);
   assert.equal(r.body.results[0].dir, 1);
@@ -1990,7 +2059,7 @@ test('ИИ-прокси: HTTP-обработчик — Origin, валидаци�
   assert.equal(fetchCalls[0].body.model, 'gemini-3.5-flash-lite');
   assert.equal(fetchCalls[0].body.temperature, 0);
   assert.match(fetchCalls[0].body.messages[0].content, /на английском языке/);
-  assert.equal(JSON.parse(fetchCalls[0].body.messages[1].content).items.length, 12);
+  assert.equal(JSON.parse(fetchCalls[0].body.messages[1].content).items.length, 2);
 
   // Лимиты: IP и глобальный (429).
   const limitStore = makeStore();
@@ -2111,6 +2180,63 @@ test('клиент: ответ ИИ применяет direction/severity/confid
   assert.equal(out.ev.confidence, 0.7);
   assert.equal(out.ev.eventKey, 'evt-client');
   assert.deepEqual(out.ev.resolves, ['cluster:client-crisis']);
+});
+
+test('client AI: setLanguage переоценивает причины, будущий кэш игнорируется', async () => {
+  const fresh = loadModel();
+  const out = plain(await fresh.evaluate(`(async () => {
+    queueNewsTranslation = function () {};
+    showToast = function () {};
+    state.aiEnabled = true;
+    state.lang = 'ru';
+    state.newsList = normalizeEvents([{
+      id: 'lang-ui-1', title: 'Испытание ядерной ракеты', summary: '', date: '2026-12-19',
+      sourceKey: 'feed.label.un', link: 'https://example.test/lu1'
+    }]);
+    let lastBody = null;
+    let calls = 0;
+    fetch = async (url, opts) => {
+      calls++;
+      lastBody = JSON.parse(opts.body);
+      const results = (lastBody.items || []).map((it) => ({
+        id: it.id, s: 2, c: 'conflict', r: 'lang-' + lastBody.lang, dir: 1,
+        mag: 0.4, conf: 0.5
+      }));
+      return { ok: true, json: async () => ({ results }) };
+    };
+    await aiScoreItems(state.newsList);
+    const ruReason = state.newsList[0].aiReason;
+    const callsRu = calls;
+    setLanguage('en');
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    const enReason = state.newsList[0].aiReason;
+    const enLang = lastBody.lang;
+    // Будущая метка времени в кэше не считается свежей и отбрасывается loadAiCache.
+    state.lang = 'ru';
+    const item = { id: 'future-cache-1', title: 'Испытание ядерной ракеты', summary: '' };
+    const key = aiCacheKey(item);
+    const futureCache = {};
+    futureCache[key] = {
+      s: 5, c: 'nuclear', r: 'future', dir: 1, mag: 1, conf: 1, ek: null, res: null,
+      t: Date.now() + 10 * 365 * 86400000
+    };
+    localStorage.setItem(AI_CACHE_KEY, JSON.stringify(futureCache));
+    const loaded = loadAiCache();
+    const before = calls;
+    await aiScoreItems([item]);
+    return {
+      ruReason: ruReason, enReason: enReason, enLang: enLang, callsRu: callsRu,
+      futureInLoaded: Object.prototype.hasOwnProperty.call(loaded, key),
+      callsBefore: before, callsAfter: calls, futureReason: item.aiReason
+    };
+  })()`));
+  assert.equal(out.callsRu, 1);
+  assert.equal(out.ruReason, 'lang-ru');
+  assert.equal(out.enLang, 'en');
+  assert.equal(out.enReason, 'lang-en', 'setLanguage переоценивает причины на новом языке');
+  assert.equal(out.futureInLoaded, false, 'будущая запись кэша отброшена');
+  assert.ok(out.callsAfter > out.callsBefore, 'с будущей записью кэша оценка запрошена заново');
+  assert.equal(out.futureReason, 'lang-ru');
 });
 
 test('client AI: язык причины в запросе и ключе кэша, смена языка переоценивает', async () => {
@@ -2362,6 +2488,11 @@ test('дедупликация: длинный заголовок склеива
   const near = model.computeClock([a, nearB], 85, AS_OF);
   assert.equal(near.significantCount, 1, 'в пределах окна ±сутки это одна перепечатка');
   assert.equal(near.duplicateCount, 1);
+  // Граница окна: разница 2 суток уже НЕ дубль (реальное окно ±1, не ±2).
+  const twoDays = escalationItem({ id: 'win-2d', title, date: '2026-12-17', link: 'https://example.test/win-2d' });
+  const boundary = model.computeClock([a, twoDays], 85, AS_OF);
+  assert.equal(boundary.significantCount, 2, 'разница дат 2 суток — разные события');
+  assert.equal(boundary.duplicateCount, 0);
   const cross = model.computeClock([a, b], 85, AS_OF);
   assert.equal(cross.significantCount, 2, 'одинаковый заголовок разных дней — разные события');
   assert.equal(cross.duplicateCount, 0);
@@ -3001,7 +3132,10 @@ test('snapshotFromClockResult: снимок берёт значения из р�
   assert.equal(snap.direction, assessment.direction);
   assert.equal(snap.status, assessment.status);
   assert.equal(snap.modelVersion, C.MODEL_VERSION);
+  assert.equal(snap.schemaVersion, 1, 'локальный снимок тоже несёт schemaVersion');
   assert.equal(assessment.modelVersion, C.MODEL_VERSION);
+  const localSnap = model.appendHistorySnapshot([], snap)[0];
+  assert.equal(localSnap.schemaVersion, 1);
 });
 
 test('computeThreatTrend: снимки другой версии модели не смешиваются с текущей', () => {

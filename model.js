@@ -471,10 +471,10 @@
     function normalizeTitleKey(title) {
       return normalizeText(title).replace(/[^\p{L}\p{N}]+/gu, '');
     }
-    // Ключи окна дедупликации по длинному заголовку: событие получает номера
-    // соседних суток (±TITLE_DEDUP_DAY_RADIUS), поэтому одно и то же событие
-    // рядом с полуночью или перепечатка в пределах окна склеиваются, а
-    // одинаковые заголовки разных дней — разные события. Без даты — 'undated'.
+    // Ключи окна дедупликации по длинному заголовку: событие дня D получает
+    // два ключа — D и D+1. Два дня пересекаются по ключу только при разнице
+    // дат не больше TITLE_DEDUP_DAY_RADIUS суток (симметричное окно ±1: D и
+    // D±1 склеиваются, D и D+2 — уже нет). Без даты — 'undated'.
     function identityDayKeys(item) {
       if (!item || typeof item !== 'object') return ['undated'];
       const stamps = [item.date, item.publishedAt, item.occurredAt, item.availableAt];
@@ -482,9 +482,7 @@
         const ms = timestampValueMs(stamps[i]);
         if (ms !== null) {
           const day = Math.floor(ms / 86400000);
-          const out = [];
-          for (let d = -TITLE_DEDUP_DAY_RADIUS; d <= TITLE_DEDUP_DAY_RADIUS; d++) out.push(String(day + d));
-          return out;
+          return [String(day), String(day + 1)];
         }
       }
       return ['undated'];
@@ -1195,7 +1193,10 @@
         ? entry.status : (index === null ? 'no_data' : 'ok');
       const mvRaw = Number(entry.modelVersion);
       const modelVersion = Number.isInteger(mvRaw) && mvRaw > 0 ? mvRaw : 1;
+      const schemaRaw = Number(entry.schemaVersion);
+      const schemaVersion = Number.isInteger(schemaRaw) && schemaRaw > 0 ? schemaRaw : 1;
       const snapshot = {
+        schemaVersion: schemaVersion,
         modelVersion: modelVersion,
         asOf: new Date(time).toISOString(),
         seconds: Math.round(seconds),
@@ -1258,6 +1259,7 @@
       if (!result || typeof result !== 'object') return null;
       const assessment = assessmentFromClockResult(result);
       return normalizeSnapshotEntry({
+        schemaVersion: 1,
         asOf: result.asOf,
         seconds: result.seconds,
         shift: result.shift,
@@ -1306,6 +1308,21 @@
         windowDays: windowDays, asOf: latest.asOf
       };
     }
+    // При совпадении показания новая точка не добавляется, но метаданные
+    // существующего снимка (полнота источников, счётчики ИИ, кризисы, векторы)
+    // освежаются. Возвращает обновлённую копию или null, если метаданных нет.
+    function refreshSnapshotMeta(base, incoming) {
+      const metaKeys = ['sources', 'sourcesComplete', 'aiScored', 'crisisCounts', 'vectors'];
+      const hasMeta = metaKeys.some((key) => Object.prototype.hasOwnProperty.call(incoming, key));
+      if (!hasMeta) return null;
+      const merged = Object.assign({}, base);
+      metaKeys.forEach((key) => {
+        if (Object.prototype.hasOwnProperty.call(incoming, key)) merged[key] = incoming[key];
+        else delete merged[key];
+      });
+      return merged;
+    }
+
     function appendHistorySnapshot(history, snapshot, limit = HISTORY_LIMIT) {
       const max = Number.isFinite(Number(limit)) && Number(limit) >= 1
         ? Math.floor(Number(limit)) : HISTORY_LIMIT;
@@ -1315,7 +1332,13 @@
 
       const sameIndex = list.findIndex((s) => s.asOf === entry.asOf);
       if (sameIndex >= 0) {
-        if (snapshotsShareReading(list[sameIndex], entry)) return list;
+        if (snapshotsShareReading(list[sameIndex], entry)) {
+          const merSame = refreshSnapshotMeta(list[sameIndex], entry);
+          if (!merSame) return list;
+          const replacedSame = list.slice();
+          replacedSame[sameIndex] = merSame;
+          return replacedSame;
+        }
         const replaced = list.slice();
         replaced[sameIndex] = entry;
         replaced.sort((a, b) => Date.parse(a.asOf) - Date.parse(b.asOf));
@@ -1324,17 +1347,8 @@
 
       const last = list[list.length - 1];
       if (last && snapshotsShareReading(last, entry)) {
-        // Показание то же — новую точку не добавляем, но освежаем метаданные
-        // последнего снимка (полнота источников, счётчики ИИ, кризисы, векторы),
-        // чтобы /history и UI видели актуальный статус, а не устаревший.
-        const metaKeys = ['sources', 'sourcesComplete', 'aiScored', 'crisisCounts', 'vectors'];
-        const hasMeta = metaKeys.some((key) => Object.prototype.hasOwnProperty.call(entry, key));
-        if (!hasMeta) return list;
-        const merged = Object.assign({}, last);
-        metaKeys.forEach((key) => {
-          if (Object.prototype.hasOwnProperty.call(entry, key)) merged[key] = entry[key];
-          else delete merged[key];
-        });
+        const merged = refreshSnapshotMeta(last, entry);
+        if (!merged) return list;
         const refreshed = list.slice();
         refreshed[refreshed.length - 1] = merged;
         return refreshed;

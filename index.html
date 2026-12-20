@@ -2030,12 +2030,19 @@
 
     function setLanguage(lang) {
       if (!SUPPORTED_LANGS.includes(lang)) return;
+      const langChanged = state.lang !== lang;
       state.lang = lang;
       try { localStorage.setItem(LANG_STORAGE_KEY, lang); } catch (e) {}
       applyI18n();
+      // При смене языка причины ИИ на карточках должны быть на новом языке:
+      // сбрасываем применённые оценки и запрашиваем их заново (ключ кэша
+      // включает язык), иначе подписи 🤖 остались бы на прежнем языке.
+      const reloadAi = langChanged && aiActive();
+      if (reloadAi) state.newsList.forEach(clearItemAiFields);
       // Пересчитываем подписи и заново переводим новости на выбранный язык.
       recomputeClock();
       queueNewsTranslation(state.newsList);
+      if (reloadAi) refreshAiScores();
       if (state.openNewsId) {
         const item = state.newsList.find(n => n.id === state.openNewsId);
         if (item) fillNewsModal(item);
@@ -2457,9 +2464,24 @@
       return (h >>> 0).toString(36);
     }
 
+    function isAiCacheEntryFresh(hit, now) {
+      if (!hit || typeof hit.s !== 'number') return false;
+      const cur = Number.isFinite(now) ? now : Date.now();
+      const t = Number(hit.t);
+      return Number.isFinite(t) && t > 0 && t <= cur && (cur - t) < AI_CACHE_TTL_MS;
+    }
+
     function loadAiCache() {
-      try { return JSON.parse(localStorage.getItem(AI_CACHE_KEY) || '{}') || {}; }
-      catch (e) { return {}; }
+      try {
+        const raw = JSON.parse(localStorage.getItem(AI_CACHE_KEY) || '{}') || {};
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+        const out = {};
+        const now = Date.now();
+        Object.keys(raw).forEach((key) => {
+          if (isAiCacheEntryFresh(raw[key], now)) out[key] = raw[key];
+        });
+        return out;
+      } catch (e) { return {}; }
     }
 
     function saveAiCache(cache) {
@@ -2510,9 +2532,30 @@
         item.eventKey = String(r.ek);
         item.aiEventKeySet = true;
       }
-      if (r.res) item.resolves = [String(r.res)];
+      // Закрывать кризис может только разрядка (score < 0 / direction = -1).
+      if (r.res && (r.s < 0 || r.dir === -1)) item.resolves = [String(r.res)];
       item.aiApplied = true;
       return true;
+    }
+
+    // Сброс применённых ИИ-полей у новости (возврат к словарю или смена языка).
+    function clearItemAiFields(item) {
+      if (!item) return;
+      delete item.aiScore;
+      delete item.aiCategory;
+      delete item.aiReason;
+      delete item.aiConfidence;
+      if (item.aiApplied) {
+        delete item.direction;
+        delete item.severity;
+        delete item.resolves;
+        if (item.aiEventKeySet) {
+          delete item.eventKey;
+          delete item.aiEventKeySet;
+        }
+        delete item.aiApplied;
+      }
+      delete item.aiEventKeySet;
     }
 
     function aiResultFromCache(hit) {
@@ -2555,7 +2598,7 @@
         if (typeof item.aiScore === 'number') return; // уже оценена в этой сессии
         const key = aiCacheKey(item);
         const hit = cache[key];
-        if (hit && typeof hit.s === 'number' && (!hit.t || Date.now() - hit.t < AI_CACHE_TTL_MS)) {
+        if (isAiCacheEntryFresh(hit)) {
           if (applyAiResultToItem(item, aiResultFromCache(hit))) scored++;
         } else if (item.title) {
           pending.push({ item: item, key: key });
@@ -2685,22 +2728,7 @@
         refreshAiScores();
       } else {
         // Возврат к словарю: убираем оценки ИИ и пересчитываем.
-        state.newsList.forEach((it) => {
-          delete it.aiScore;
-          delete it.aiCategory;
-          delete it.aiReason;
-          delete it.aiConfidence;
-          if (it.aiApplied) {
-            delete it.direction;
-            delete it.severity;
-            delete it.resolves;
-            if (it.aiEventKeySet) {
-              delete it.eventKey;
-              delete it.aiEventKeySet;
-            }
-            delete it.aiApplied;
-          }
-        });
+        state.newsList.forEach(clearItemAiFields);
         state.aiStatus = 'off';
         recomputeClock();
         renderAiStatus();
@@ -3305,7 +3333,11 @@
         }
       }
 
-      const vectorsData = reading.vectorTotals || vectorTotals || state.vectorTotals;
+      // Для серверного снимка без векторов (старые снимки v3) не подмешиваем
+      // локальные векторы под серверной подписью — показываем нули.
+      const vectorsData = reading.source === 'server'
+        ? (reading.vectorTotals || {})
+        : (reading.vectorTotals || vectorTotals || state.vectorTotals);
       const container = document.getElementById('vectorsContainer');
       container.innerHTML = '';
 
@@ -3782,7 +3814,7 @@
       const key = hashText(text) + ':' + aiReasonLang();
       const cache = loadAiCache();
       const hit = cache[key];
-      if (hit && typeof hit.s === 'number' && (!hit.t || Date.now() - hit.t < AI_CACHE_TTL_MS)) {
+      if (isAiCacheEntryFresh(hit)) {
         return aiResultFromCache(hit);
       }
       try {

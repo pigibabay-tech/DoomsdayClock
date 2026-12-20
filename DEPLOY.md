@@ -34,8 +34,9 @@
   `doomsday-crisis-registry-v1`, `doomsday-ai-cache-v1`).
 - `netlify/functions/score.js` — обёртка на канонический
   `ai-proxy/netlify/functions/score.js` (общий `ai-contract.cjs` из корня).
-  Посредник принимает POST/OPTIONS только с разрешённого `Origin`, тела ≤ 64 КБ,
-  до 12 `items` с непустыми `id`/`title`, необязательный `lang` (ru/en/zh);
+  Посредник принимает POST/OPTIONS только с разрешённого `Origin`, тело ≤ 64 КБ
+  в байтах UTF-8, массив `items` от 1 до 12 с непустыми `id`/`title` (битые/лишние
+  → 400 `bad_items`), необязательный `lang` (ru/en/zh);
   лимиты IP/global — условные записи Blobs с повтором при гонке, при
   недоступном хранилище fail-closed 503 `rate_limit_unavailable`; таймаут
   upstream `UPSTREAM_TIMEOUT_MS` (8 с) → 504 `upstream_timeout`.

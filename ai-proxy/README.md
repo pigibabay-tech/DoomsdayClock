@@ -83,10 +83,13 @@ Visitor access → Public), иначе функция отдаёт 401.
 }
 ```
 
-- `items` — до 12 элементов; у каждого непустые `id` и `title` (до 300 символов,
-  `summary` до 300); `lang` — `ru` / `en` / `zh` (иначе `ru`), на нём модель
-  пишет `reason`;
-- тело запроса — не больше 64 КБ.
+- `items` — массив от 1 до 12 элементов; каждый — объект с непустыми `id`
+  (строка/число) и `title` (строка, обрезается до 300 символов, `summary` — до
+  300); пустой/не-массив → 400 `no_items`, лишние (>12) или битые элементы →
+  400 `bad_items` (`reason: too_many_items` для >12), молчаливого отбрасывания
+  нет; `lang` — `ru` / `en` / `zh` (иначе `ru`), на нём модель пишет `reason`;
+- тело запроса — не больше 64 КБ **в байтах UTF-8** (кириллица/эмодзи занимают
+  2–4 байта на символ).
 
 Ответы:
 
@@ -94,7 +97,7 @@ Visitor access → Public), иначе функция отдаёт 401.
 |---|---|---|
 | 200 | `{ results, model }` | `results`: `id`, `score` (−5…5), `direction`, `magnitude`, `confidence`, `category`, `eventKey`, `resolves`, `reason` |
 | 204 | — | `OPTIONS` с разрешённого Origin (CORS-заголовки) |
-| 400 | `bad_json` / `no_items` / `bad_items` | битый JSON, нет элементов или не осталось валидных |
+| 400 | `bad_json` / `no_items` / `bad_items` | битый JSON, пустой/не-массив `items`, >12 элементов или невалидный элемент |
 | 403 | `origin_not_allowed` | Origin отсутствует или не входит в `ALLOWED_ORIGINS` |
 | 405 | `method_not_allowed` | не `POST`/`OPTIONS` |
 | 413 | `payload_too_large` | тело больше 64 КБ |

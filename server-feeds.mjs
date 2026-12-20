@@ -65,9 +65,24 @@ function decodeMaskedText(raw, values) {
   }).join('');
 }
 
+// Разворачивает CDATA-токены без декодирования сущностей: затем теги
+// срезаются, а сущности декодируются ровно один раз (в т.ч. &amp; в CDATA,
+// который в HTML-описаниях означает обычный амперсанд).
+function expandCdataTokens(raw, values) {
+  const parts = String(raw === null || raw === undefined ? '' : raw).split(/(\u0001\d+\u0001)/);
+  return parts.map((part) => {
+    const token = /^\u0001(\d+)\u0001$/.exec(part);
+    if (token) {
+      const value = values[Number(token[1])];
+      return value !== undefined ? value : '';
+    }
+    return part;
+  }).join('');
+}
+
 function cleanRssText(raw, values) {
-  const decoded = decodeMaskedText(raw, values);
-  return decodeXmlEntities(decoded.replace(/<[^>]*>?/gm, ' '))
+  const expanded = expandCdataTokens(raw, values);
+  return decodeXmlEntities(expanded.replace(/<[^>]*>?/gm, ' '))
     .replace(/\s+/g, ' ')
     .trim();
 }

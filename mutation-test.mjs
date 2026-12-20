@@ -209,6 +209,12 @@ export const MUTANTS = [
     description: 'недоступное хранилище лимитов больше не даёт fail-closed 503',
     find: "      if (limit.unavailable) return reply(503, { error: 'rate_limit_unavailable' }, origin, config);\n      return reply(429, { error: 'rate_limited', reason: limit.reason }, origin, config);",
     replace: "      if (false && limit.unavailable) return reply(503, { error: 'rate_limit_unavailable' }, origin, config);\n      return reply(429, { error: 'rate_limited', reason: limit.reason }, origin, config);"
+  },
+  {
+    id: 'M34', critical: true, file: 'ai-proxy/netlify/functions/score.js',
+    description: 'лимит тела посредника снова считается в символах, а не в байтах UTF-8',
+    find: "if (Buffer.byteLength(rawBody, 'utf8') > MAX_BODY_BYTES) {",
+    replace: 'if (rawBody.length > MAX_BODY_BYTES) {'
   }
 ];
 

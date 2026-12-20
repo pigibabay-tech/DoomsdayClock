@@ -169,7 +169,9 @@ function createScoreHandler(options) {
     if (!config.apiKey) return reply(500, { error: 'server_not_configured' }, origin, config);
 
     const rawBody = typeof ev.body === 'string' ? ev.body : '';
-    if (rawBody.length > MAX_BODY_BYTES) {
+    // Лимит в байтах UTF-8, а не в UTF-16 символах строки: кириллица/эмодзи
+    // занимают 2–4 байта на символ.
+    if (Buffer.byteLength(rawBody, 'utf8') > MAX_BODY_BYTES) {
       return reply(413, { error: 'payload_too_large' }, origin, config);
     }
     let payload;
@@ -179,21 +181,32 @@ function createScoreHandler(options) {
       return reply(400, { error: 'bad_json' }, origin, config);
     }
 
-    const rawItems = Array.isArray(payload.items) ? payload.items.slice(0, contract.MAX_ITEMS) : [];
+    const rawItems = Array.isArray(payload.items) ? payload.items : [];
     if (rawItems.length === 0) return reply(400, { error: 'no_items' }, origin, config);
+    if (rawItems.length > contract.MAX_ITEMS) {
+      return reply(400, { error: 'bad_items', reason: 'too_many_items' }, origin, config);
+    }
+    // Строгая валидация: каждый элемент должен быть объектом с непустыми
+    // id (строка/число) и title (строка); лишние/битые не отбрасываются молча.
     const userPayload = [];
-    rawItems.forEach((it) => {
-      if (!it || typeof it !== 'object' || Array.isArray(it)) return;
-      const id = it.id === null || it.id === undefined ? '' : String(it.id).trim().slice(0, 80);
+    for (let i = 0; i < rawItems.length; i++) {
+      const it = rawItems[i];
+      if (!it || typeof it !== 'object' || Array.isArray(it)) {
+        return reply(400, { error: 'bad_items' }, origin, config);
+      }
+      if (it.id === null || it.id === undefined ||
+          (typeof it.id !== 'string' && typeof it.id !== 'number')) {
+        return reply(400, { error: 'bad_items' }, origin, config);
+      }
+      const id = String(it.id).trim().slice(0, 80);
       const title = typeof it.title === 'string' ? it.title.trim().slice(0, 300) : '';
-      if (!id || !title) return;
+      if (!id || !title) return reply(400, { error: 'bad_items' }, origin, config);
       userPayload.push({
         id: id,
         title: title,
         summary: typeof it.summary === 'string' ? it.summary.trim().slice(0, 300) : ''
       });
-    });
-    if (userPayload.length === 0) return reply(400, { error: 'bad_items' }, origin, config);
+    }
     const lang = contract.sanitizeLang(payload.lang);
 
     const ipRaw = headerValue(headers, 'x-nf-client-connection-ip') ||
