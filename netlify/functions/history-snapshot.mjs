@@ -20,6 +20,9 @@ export default async function handler() {
     reason: result.reason || null,
     fetchedCount: result.fetchedCount,
     sourceKeys: result.sourceKeys,
+    sources: result.sources || [],
+    sourcesComplete: result.sourcesComplete === null || result.sourcesComplete === undefined
+      ? null : result.sourcesComplete === true,
     registryCounts: result.registryCounts || null
   };
   // Журналируем итог планового запуска: без этого «пустой» тик неотличим от

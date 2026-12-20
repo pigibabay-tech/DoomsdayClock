@@ -140,9 +140,9 @@ export const MUTANTS = [
   },
   {
     id: 'M22', critical: true, file: 'server-feeds.mjs',
-    description: 'серверный fallback AllOrigins отключён',
-    find: 'if (wrapper && wrapper.contents) {',
-    replace: 'if (false && wrapper && wrapper.contents) {'
+    description: 'неполный сбор лент снова считается полным (complete всегда true)',
+    find: 'const complete = sources.length > 0 && sources.every((s) => s.status === \'ok\');',
+    replace: 'const complete = true;'
   },
   {
     id: 'M23', critical: true, file: 'event-layer.mjs',
@@ -164,15 +164,15 @@ export const MUTANTS = [
   },
   {
     id: 'M26', critical: true, file: 'server-feeds.mjs',
-    description: 'полный провал RSS больше не добирается резервным Reddit',
-    find: 'if (covered === 0) {',
-    replace: 'if (false && covered === 0) {'
+    description: 'упавшая/невалидная лента получает статус ok вместо failed',
+    find: "let status = 'failed';",
+    replace: "let status = 'ok';"
   },
   {
     id: 'M27', critical: true, file: 'server-feeds.mjs',
-    description: 'резервный Reddit дёргается даже при частичном покрытии RSS',
-    find: 'if (covered === 0) {',
-    replace: 'if (true) {'
+    description: 'лента без pubDate подменяется датой сбора',
+    find: 'publishedAt: pubDate || null,',
+    replace: 'publishedAt: pubDate || availableAt,'
   },
   {
     id: 'M28', critical: true, file: 'crisis-registry.mjs',

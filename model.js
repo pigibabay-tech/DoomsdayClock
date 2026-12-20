@@ -1097,6 +1097,23 @@
 
     const HISTORY_LIMIT = 200;
 
+    function normalizeSnapshotSources(value) {
+      if (!Array.isArray(value)) return null;
+      const out = [];
+      const seen = new Set();
+      value.slice(0, 8).forEach((source) => {
+        if (!source || typeof source !== 'object') return;
+        const key = typeof source.key === 'string' ? source.key.trim().slice(0, 64) : '';
+        if (!key || seen.has(key)) return;
+        const status = source.status === 'ok' || source.status === 'empty' || source.status === 'failed'
+          ? source.status : 'failed';
+        const countNum = Number(source.count);
+        const count = Number.isFinite(countNum) && countNum >= 0 ? Math.round(countNum) : 0;
+        seen.add(key);
+        out.push({ key: key, status: status, count: count });
+      });
+      return out.length ? out : null;
+    }
     function normalizeSnapshotEntry(entry) {
       if (!entry || typeof entry !== 'object') return null;
       const time = Date.parse(entry.asOf);
@@ -1120,7 +1137,7 @@
         ? entry.status : (index === null ? 'no_data' : 'ok');
       const mvRaw = Number(entry.modelVersion);
       const modelVersion = Number.isInteger(mvRaw) && mvRaw > 0 ? mvRaw : 1;
-      return {
+      const snapshot = {
         modelVersion: modelVersion,
         asOf: new Date(time).toISOString(),
         seconds: Math.round(seconds),
@@ -1133,6 +1150,12 @@
         direction: direction,
         status: status
       };
+      // Необязательные метаданные серверного снимка: полнота источников и
+      // счётчики оценок. Старые снимки без них остаются валидными.
+      const sources = normalizeSnapshotSources(entry.sources);
+      if (sources) snapshot.sources = sources;
+      if (typeof entry.sourcesComplete === 'boolean') snapshot.sourcesComplete = entry.sourcesComplete;
+      return snapshot;
     }
     function sanitizeHistory(value, limit = HISTORY_LIMIT) {
       let raw = value;
@@ -1151,6 +1174,8 @@
         .sort((a, b) => Date.parse(a.asOf) - Date.parse(b.asOf));
       return list.length > max ? list.slice(list.length - max) : list;
     }
+    // «Одинаковое показание» сравниваем только по показанию: метаданные
+    // источников/оценок не должны плодить точки на графике.
     function snapshotsShareReading(a, b) {
       if (!a || !b) return false;
       return a.seconds === b.seconds

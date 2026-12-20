@@ -74,15 +74,17 @@ export async function runScheduledSharedHistory({
     fetchItems: async (asOf) => {
       const fetched = await fetchServerFeedEvents({ fetchImpl, now: () => asOf });
       lastFetch = fetched;
-      return fetched.items;
+      return { items: fetched.items, sources: fetched.sources, complete: fetched.complete };
     },
     now,
     limit
   });
-  // Наблюдаемость для планового запуска: сколько новостей пришло и из каких
-  // источников (полезно при диагностике «пустого» снимка).
+  // Наблюдаемость для планового запуска: сколько новостей пришло, из каких
+  // источников и полон ли канонический набор лент.
   return Object.assign({}, result, {
     fetchedCount: lastFetch ? lastFetch.items.length : 0,
-    sourceKeys: lastFetch ? lastFetch.sourceKeys : []
+    sourceKeys: lastFetch ? lastFetch.sourceKeys : [],
+    sources: lastFetch ? lastFetch.sources : [],
+    complete: lastFetch ? lastFetch.complete : null
   });
 }

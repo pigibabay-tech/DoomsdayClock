@@ -1,155 +1,165 @@
 import model from './model.js';
 
-// Серверный сбор лент для общей истории (S1+): чистые парсеры RSS-ответов
-// rss2json и Reddit + оркестрация fetch с инъекцией для тестов. События
-// нормализуются через model.normalizeEvent (схема v1, precision/availableAt).
-// Статический import model.js — чтобы модель попала в Netlify-бандл функции.
+// Серверный сбор лент для общей истории (S1+): фиксированный канонический
+// состав официальных RSS-лент (UN News, BBC World), запрос напрямую с сервера
+// с таймаутом, чистый XML-парсер RSS 2.0 и оркестрация с инъекцией fetch для
+// тестов. Условного добора сторонних источников (Reddit/AllOrigins/rss2json)
+// нет: состав постоянный, а отказ ленты виден в поле sources/complete.
+// События нормализуются через model.normalizeEvent (схема v1, precision/availableAt).
 
 export const SERVER_RSS_ENDPOINTS = [
   {
     labelKey: 'feed.label.un',
     label: 'UN News',
-    url: 'https://api.rss2json.com/v1/api.json?rss_url=https%3A%2F%2Fnews.un.org%2Ffeed%2Fsubscribe%2Fru%2Fnews%2Fall%2Frss.xml'
+    url: 'https://news.un.org/feed/subscribe/ru/news/all/rss.xml'
   },
   {
     labelKey: 'feed.label.bbc',
     label: 'BBC World',
-    url: 'https://api.rss2json.com/v1/api.json?rss_url=https%3A%2F%2Ffeeds.bbci.co.uk%2Fnews%2Fworld%2Frss.xml'
+    url: 'https://feeds.bbci.co.uk/news/world/rss.xml'
   }
 ];
 
-export const SERVER_REDDIT_DIRECT_URL = 'https://www.reddit.com/r/worldnews/hot.json?limit=25';
-export const SERVER_REDDIT_PROXY_URL = 'https://api.allorigins.win/get?url=' +
-  encodeURIComponent(SERVER_REDDIT_DIRECT_URL);
+// Декодирование XML/HTML-сущностей в обычный текст.
+function decodeXmlEntities(text) {
+  return String(text)
+    .replace(/&#x([0-9a-fA-F]+);/g, (m, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+    })
+    .replace(/&#(\d+);/g, (m, dec) => {
+      const code = parseInt(dec, 10);
+      return Number.isFinite(code) && code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
+    })
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&amp;/gi, '&');
+}
 
-export function parseRss2JsonPayload(data, feed, availableAt) {
-  if (!data || data.status !== 'ok' || !Array.isArray(data.items)) return [];
-  const out = [];
-  data.items.forEach((item) => {
-    if (!item || !item.title) return;
-    const raw = {
-      id: 'rss:' + String(item.guid || item.link || item.title).slice(0, 300),
-      title: String(item.title).trim(),
-      summary: String(item.description || '').replace(/<[^>]*>?/gm, '').slice(0, 400),
-      sourceKey: feed.labelKey,
-      source: (data.feed && data.feed.title) || feed.label || feed.labelKey,
-      publishedAt: item.pubDate || null,
-      availableAt,
-      link: item.link || ''
-    };
-    const ev = model.normalizeEvent(raw, { availableAt });
-    if (ev) out.push(ev);
-  });
+// Текст узла с учётом CDATA: секции CDATA не декодируются как сущности.
+function decodeXmlText(raw) {
+  const s = typeof raw === 'string' ? raw : '';
+  let out = '';
+  let last = 0;
+  const re = /<!\[CDATA\[([\s\S]*?)\]\]>/g;
+  let m;
+  while ((m = re.exec(s)) !== null) {
+    out += decodeXmlEntities(s.slice(last, m.index)) + m[1];
+    last = m.index + m[0].length;
+  }
+  out += decodeXmlEntities(s.slice(last));
   return out;
 }
 
-export function parseRedditPayload(data, availableAt) {
-  if (!data || !data.data || !Array.isArray(data.data.children)) return [];
+function extractTag(block, tag) {
+  const re = new RegExp('<' + tag + '(?:\\s[^>]*)?>([\\s\\S]*?)<\\/' + tag + '>', 'i');
+  const m = re.exec(block);
+  return m ? m[1] : '';
+}
+
+function extractLinkHref(block) {
+  const m = /<link\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>/i.exec(block);
+  return m ? decodeXmlEntities(m[1]) : '';
+}
+
+function stripHtml(text) {
+  return decodeXmlEntities(String(text).replace(/<[^>]*>?/gm, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+// Проверка, что ответ — именно RSS-лента (а не HTML-ошибка/заглушка).
+export function isRssFeedXml(xml) {
+  return typeof xml === 'string' && /<rss[\s>]/i.test(xml) && /<channel[\s>]/i.test(xml);
+}
+
+// Чистый парсер RSS 2.0 (UN News, BBC World): поля item → схема события v1.
+export function parseRssXml(xml, feed, availableAt) {
+  if (!isRssFeedXml(xml)) return [];
   const out = [];
-  data.data.children.forEach((child) => {
-    const p = child && child.data;
-    if (!p || p.stickied || !p.title) return;
-    const createdMs = Number(p.created_utc) * 1000;
+  const itemRe = /<item(?:\s[^>]*)?>([\s\S]*?)<\/item>/gi;
+  let match;
+  while ((match = itemRe.exec(xml)) !== null) {
+    const block = match[1];
+    const title = decodeXmlText(extractTag(block, 'title')).trim();
+    if (!title) continue;
+    const link = decodeXmlText(extractTag(block, 'link')).trim() || extractLinkHref(block);
+    const guid = decodeXmlText(extractTag(block, 'guid')).trim();
+    const pubDate = decodeXmlText(extractTag(block, 'pubDate')).trim();
+    const description = decodeXmlText(extractTag(block, 'description'));
     const raw = {
-      id: 'reddit:' + String(p.id || p.name || ''),
-      title: String(p.title).trim(),
-      summary: p.selftext || '',
-      sourceKey: 'feed.label.reddit',
-      source: 'Reddit r/worldnews',
-      publishedAt: Number.isFinite(createdMs) ? new Date(createdMs).toISOString() : null,
+      id: 'rss:' + String(guid || link || title).slice(0, 300),
+      title: title,
+      summary: stripHtml(description).slice(0, 400),
+      sourceKey: feed.labelKey,
+      source: feed.label || feed.labelKey,
+      publishedAt: pubDate || null,
       availableAt,
-      link: p.url || (p.permalink ? 'https://www.reddit.com' + p.permalink : '')
+      link: link || ''
     };
     const ev = model.normalizeEvent(raw, { availableAt });
     if (ev) out.push(ev);
-  });
+  }
   return out;
 }
 
 export const SERVER_FETCH_TIMEOUT_MS = 8000;
 
 // Один GET с таймаутом: зависший внешний источник прерывается. Планировщик
-// Netlify убивает функцию через 30 с, поэтому RSS опрашиваются параллельно, а
-// таймаут подобран так, чтобы даже худший путь (RSS + AllOrigins + прямой
-// Reddit) укладывался в бюджет.
-async function httpGetJson(fetchImpl, url, timeoutMs) {
+// Netlify убивает функцию через 30 с, поэтому RSS опрашиваются параллельно.
+async function httpGetText(fetchImpl, url, timeoutMs) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const resp = await fetchImpl(url, { signal: ctrl.signal });
     if (!resp || !resp.ok) return null;
-    return await resp.json();
+    return typeof resp.text === 'function' ? await resp.text() : null;
   } finally {
     clearTimeout(timer);
   }
 }
 
-// Reddit как резервный источник: сначала CORS-шлюз AllOrigins, затем прямое
-// обращение. Возвращает события и ключ источника либо пустой результат.
-async function fetchRedditEvents(fetchImpl, availableAt, timeoutMs, redditProxyUrl, redditDirectUrl) {
-  try {
-    const wrapper = await httpGetJson(fetchImpl, redditProxyUrl, timeoutMs);
-    if (wrapper && wrapper.contents) {
-      const events = parseRedditPayload(JSON.parse(wrapper.contents), availableAt);
-      if (events.length > 0) return { items: events, key: 'feed.proxy' };
-    }
-  } catch (e) {}
-  try {
-    const data = await httpGetJson(fetchImpl, redditDirectUrl, timeoutMs);
-    const events = parseRedditPayload(data, availableAt);
-    if (events.length > 0) return { items: events, key: 'feed.direct' };
-  } catch (e) {}
-  return { items: [], key: null };
-}
-
+// Статусы источников: ok (есть события) | empty (лента пуста) | failed
+// (сеть/HTTP/не RSS). complete = true только если все канонические ленты дали
+// события; частичный сбор не подменяется другим источником.
 export async function fetchServerFeedEvents({
   fetchImpl = fetch,
   now = () => new Date().toISOString(),
   timeoutMs = SERVER_FETCH_TIMEOUT_MS,
-  rssEndpoints = SERVER_RSS_ENDPOINTS,
-  redditDirectUrl = SERVER_REDDIT_DIRECT_URL,
-  redditProxyUrl = SERVER_REDDIT_PROXY_URL
+  rssEndpoints = SERVER_RSS_ENDPOINTS
 } = {}) {
   if (typeof fetchImpl !== 'function') throw new Error('fetchImpl required');
   const availableAt = now();
-  const items = [];
-  const sourceKeys = [];
 
-  // Все RSS-ленты опрашиваются параллельно: у планировщика Netlify жёсткий
-  // лимит 30 с, а последовательные запросы с индивидуальным таймаутом могли бы
-  // его превысить. Порядок сохраняем по исходному списку лент.
   const rssResults = await Promise.all(rssEndpoints.map(async (feed) => {
+    let status = 'failed';
     try {
-      const data = await httpGetJson(fetchImpl, feed.url, timeoutMs);
-      return { feed, events: parseRss2JsonPayload(data, feed, availableAt) };
+      const text = await httpGetText(fetchImpl, feed.url, timeoutMs);
+      if (typeof text === 'string' && isRssFeedXml(text)) {
+        const events = parseRssXml(text, feed, availableAt);
+        if (events.length > 0) return { feed, events, status: 'ok' };
+        status = 'empty';
+      }
     } catch (e) {
-      // один упавший источник не должен ломать остальные
-      return { feed, events: [] };
+      status = 'failed';
     }
+    return { feed, events: [], status };
   }));
 
-  let covered = 0;
-  for (const { feed, events } of rssResults) {
-    if (events.length > 0) {
+  const items = [];
+  const sourceKeys = [];
+  const sources = [];
+  rssResults.forEach(({ feed, events, status }) => {
+    sources.push({ key: feed.labelKey, status, count: events.length });
+    if (status === 'ok') {
       items.push(...events);
       sourceKeys.push(feed.labelKey);
-      covered++;
     }
-  }
+  });
+  const complete = sources.length > 0 && sources.every((s) => s.status === 'ok');
 
-  // Reddit — резерв, причём только при полном провале RSS. Частичный добор
-  // намеренно НЕ делается: добавление пачки Reddit из-за сбоя одной ленты
-  // скакало бы индекс часов и делало общую историю нестабильной (см.
-  // ограничения в QA-REPORT.md).
-  if (covered === 0) {
-    const reddit = await fetchRedditEvents(
-      fetchImpl, availableAt, timeoutMs, redditProxyUrl, redditDirectUrl
-    );
-    if (reddit.items.length > 0) {
-      items.push(...reddit.items);
-      sourceKeys.push(reddit.key);
-    }
-  }
-
-  return { items, sourceKeys, availableAt };
+  return { items, sourceKeys, sources, complete, availableAt };
 }

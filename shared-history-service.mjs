@@ -1,3 +1,4 @@
+import model from './model.js';
 import {
   buildSharedSnapshot,
   appendSharedSnapshot,
@@ -18,6 +19,28 @@ import {
 // загрузка ленты, часы) передаются снаружи — удобно тестировать без сети и
 // подключать Netlify Blobs/Function тонким адаптером.
 
+// fetchItems может вернуть массив (совместимость) или объект
+// { items, sources, complete }; метаданные источников попадают в снимок.
+function parseFetchResult(raw) {
+  if (Array.isArray(raw)) return { items: raw, meta: null };
+  if (raw && Array.isArray(raw.items)) {
+    const meta = raw.sources
+      ? {
+        sources: raw.sources,
+        sourcesComplete: raw.complete === true
+      }
+      : null;
+    return { items: raw.items, meta: meta };
+  }
+  return { items: [], meta: null };
+}
+
+function applySourceMeta(snapshot, meta) {
+  if (!snapshot || !meta) return snapshot;
+  const normalized = model.normalizeSnapshotEntry(Object.assign({}, snapshot, meta));
+  return normalized || snapshot;
+}
+
 export async function refreshSharedHistory({
   load,
   save,
@@ -32,13 +55,14 @@ export async function refreshSharedHistory({
   const asOf = typeof now === 'function'
     ? now()
     : (now || new Date().toISOString());
-  const items = await fetchItems(asOf);
-  const fetched = Array.isArray(items) ? items : [];
+  const parsedFetch = parseFetchResult(await fetchItems(asOf));
+  const fetched = parsedFetch.items;
+  const sourceMeta = parsedFetch.meta;
   const existing = sanitizeSharedHistory(await load(), limit);
   // Пустой сбор (все ленты упали/ничего не вернули) не перезаписывает общую
   // историю: иначе серия no_data-снимков вытеснила бы валидные показания.
   if (fetched.length === 0) {
-    const emptySnapshot = buildSharedSnapshot([], asOf);
+    const emptySnapshot = applySourceMeta(buildSharedSnapshot([], asOf), sourceMeta);
     if (!emptySnapshot) throw new Error('bad_items');
     return {
       schemaVersion: SHARED_HISTORY_SCHEMA_VERSION,
@@ -47,7 +71,9 @@ export async function refreshSharedHistory({
       history: existing,
       count: existing.length,
       skipped: true,
-      reason: 'empty_fetch'
+      reason: 'empty_fetch',
+      sources: sourceMeta ? emptySnapshot.sources || null : null,
+      sourcesComplete: sourceMeta ? emptySnapshot.sourcesComplete === true : null
     };
   }
 
@@ -59,7 +85,7 @@ export async function refreshSharedHistory({
     nextRegistry = applyEventsToRegistry(prevRegistry, fetched, asOf, { limit: registryLimit });
     snapshotItems = registryToClockItems(nextRegistry);
   }
-  const snapshot = buildSharedSnapshot(snapshotItems, asOf);
+  const snapshot = applySourceMeta(buildSharedSnapshot(snapshotItems, asOf), sourceMeta);
   if (!snapshot) throw new Error('bad_items');
   const history = appendSharedSnapshot(existing, snapshot, limit);
   if (useRegistry) await saveRegistry(nextRegistry);
@@ -71,7 +97,9 @@ export async function refreshSharedHistory({
     history,
     count: history.length,
     skipped: false,
-    registryCounts: useRegistry ? registrySummary(nextRegistry).counts : null
+    registryCounts: useRegistry ? registrySummary(nextRegistry).counts : null,
+    sources: sourceMeta ? snapshot.sources || null : null,
+    sourcesComplete: sourceMeta ? snapshot.sourcesComplete === true : null
   };
 }
 

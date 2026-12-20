@@ -11,7 +11,7 @@ import {
   appendSharedSnapshot
 } from './shared-history.mjs';
 import { refreshSharedHistory, buildSharedHistoryPayload } from './shared-history-service.mjs';
-import { parseRss2JsonPayload, parseRedditPayload, fetchServerFeedEvents } from './server-feeds.mjs';
+import { parseRssXml, isRssFeedXml, fetchServerFeedEvents, SERVER_RSS_ENDPOINTS } from './server-feeds.mjs';
 import {
   createBlobsHistoryAdapter,
   createBlobsRegistryAdapter,
@@ -313,61 +313,116 @@ test('shared-history-service: цикл load→fetch→build→save и payload д
   );
 });
 
-test('server-feeds: парсеры rss2json/Reddit и серверный сбор с fallback', async () => {
-  const rssData = {
-    status: 'ok',
-    feed: { title: 'UN News' },
-    items: [{ title: 'Испытание ядерной ракеты', description: '<b>текст</b>', pubDate: '2026-12-15 12:00:00', link: 'https://example.test/x', guid: 'g1' }]
-  };
-  const rssEvents = parseRss2JsonPayload(rssData, { labelKey: 'feed.label.un', label: 'UN' }, '2026-12-20T12:00:00.000Z');
+test('shared-history-service: метаданные источников в снимке, sanitize и дедуп по показанию', async () => {
+  const sources = [{ key: 'feed.label.un', status: 'ok', count: 2 }, { key: 'feed.label.bbc', status: 'failed', count: 0 }];
+  let stored = [];
+  const res = await refreshSharedHistory({
+    load: async () => stored,
+    save: async (h) => { stored = h; },
+    fetchItems: async () => ({
+      items: [escalationItem({ id: 'meta-1' })],
+      sources,
+      complete: false
+    }),
+    now: () => AS_OF
+  });
+  assert.equal(res.snapshot.sourcesComplete, false);
+  assert.deepEqual(res.snapshot.sources, sources);
+  assert.equal(res.sourcesComplete, false);
+  assert.deepEqual(stored[0].sources, sources);
+  assert.equal(stored[0].sourcesComplete, false);
+
+  // Повтор того же показания с другими метаданными не добавляет точку.
+  const again = await refreshSharedHistory({
+    load: async () => stored,
+    save: async (h) => { stored = h; },
+    fetchItems: async () => ({
+      items: [escalationItem({ id: 'meta-1' })],
+      sources: [{ key: 'feed.label.un', status: 'ok', count: 2 }],
+      complete: true
+    }),
+    now: () => '2026-12-20T12:30:00.000Z'
+  });
+  assert.equal(again.count, 1, 'метаданные не плодят точки при том же показании');
+  assert.equal(again.snapshot.sourcesComplete, true);
+
+  // sanitizeHistory сохраняет известные поля и отбрасывает мусор в sources.
+  const raw = historySnapshot('2026-12-20T10:00:00.000Z', 80, {
+    sourcesComplete: false,
+    sources: [
+      { key: 'feed.label.un', status: 'ok', count: 2 },
+      { key: 'feed.label.bbc', status: 'weird', count: -5 },
+      { key: '', status: 'ok', count: 1 },
+      null
+    ]
+  });
+  const clean = model.sanitizeHistory([raw]);
+  assert.equal(clean.length, 1);
+  assert.equal(clean[0].sourcesComplete, false);
+  assert.deepEqual(plain(clean[0].sources), [
+    { key: 'feed.label.un', status: 'ok', count: 2 },
+    { key: 'feed.label.bbc', status: 'failed', count: 0 }
+  ]);
+  // Старые снимки без метаданных не ломаются и не получают лишних полей.
+  const legacy = model.sanitizeHistory([historySnapshot('2026-12-20T09:00:00.000Z', 80)])[0];
+  assert.equal('sources' in legacy, false);
+  assert.equal('sourcesComplete' in legacy, false);
+});
+
+test('server-feeds: прямой XML-парсер RSS и фиксированный канонический состав лент', async () => {
+  const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>UN News</title>
+<item>
+  <title><![CDATA[Испытание ядерной ракеты]]></title>
+  <description><![CDATA[<b>текст</b> &amp; ещё]]></description>
+  <pubDate>Tue, 15 Dec 2026 12:00:00 GMT</pubDate>
+  <link>https://example.test/x?a=1&amp;b=2</link>
+  <guid isPermaLink="false">g1</guid>
+</item>
+</channel></rss>`;
+  assert.equal(isRssFeedXml(rssXml), true);
+  assert.equal(isRssFeedXml('<html>error</html>'), false);
+  assert.deepEqual(parseRssXml('<html>error</html>', { labelKey: 'feed.label.un' }, AS_OF), []);
+
+  const rssEvents = parseRssXml(rssXml, { labelKey: 'feed.label.un', label: 'UN' }, '2026-12-20T12:00:00.000Z');
   assert.equal(rssEvents.length, 1);
   assert.equal(rssEvents[0].schemaVersion, 1);
   assert.equal(rssEvents[0].sourceKey, 'feed.label.un');
   assert.equal(rssEvents[0].availableAt, '2026-12-20T12:00:00.000Z');
-  assert.equal(rssEvents[0].summary, 'текст');
+  assert.equal(rssEvents[0].summary, 'текст & ещё');
+  assert.equal(rssEvents[0].title, 'Испытание ядерной ракеты');
+  assert.equal(rssEvents[0].url, 'https://example.test/x?a=1&b=2');
+  assert.equal(rssEvents[0].publishedAt, '2026-12-15T12:00:00.000Z');
 
-  const redditData = { data: { children: [
-    { data: { id: 'r1', title: 'Отвод войск с фронта', selftext: '', created_utc: 1765360800, url: 'https://example.test/r1', stickied: false } },
-    { data: { id: 'st', title: 'Закреплённое', stickied: true } }
-  ] } };
-  const redditEvents = parseRedditPayload(redditData, '2026-12-20T12:00:00.000Z');
-  assert.equal(redditEvents.length, 1);
-  assert.equal(redditEvents[0].sourceKey, 'feed.label.reddit');
-  assert.equal(redditEvents[0].url, 'https://example.test/r1');
+  // Лента без pubDate не получает сегодняшнюю дату (precision unknown).
+  const noDate = parseRssXml(rssXml.replace(/<pubDate>[\s\S]*?<\/pubDate>/, ''),
+    { labelKey: 'feed.label.un' }, '2026-12-20T12:00:00.000Z');
+  assert.equal(noDate.length, 1);
+  assert.equal(noDate[0].publishedAt, null);
+  assert.equal(noDate[0].precision, 'unknown');
 
+  // Канон — только официальные RSS напрямую (UN News, BBC World), без шлюзов.
+  const urls = SERVER_RSS_ENDPOINTS.map((f) => f.url);
+  assert.equal(urls.length, 2);
+  assert.ok(urls.every((u) => !/rss2json|allorigins|reddit/i.test(u)));
+  const seenUrls = [];
   const fetchImpl = async (url) => {
-    if (String(url).includes('rss2json')) {
-      if (String(url).includes('news.un.org')) return { ok: true, json: async () => rssData };
-      return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
+    seenUrls.push(String(url));
+    if (String(url).includes('news.un.org')) return { ok: true, text: async () => rssXml };
+    if (String(url).includes('bbci.co.uk')) {
+      return { ok: true, text: async () => '<rss><channel><title>BBC</title></channel></rss>' };
     }
-    return { ok: false, json: async () => ({}) };
+    return { ok: false, text: async () => '' };
   };
   const collected = await fetchServerFeedEvents({ fetchImpl, now: () => '2026-12-20T12:00:00.000Z' });
   assert.equal(collected.items.length, 1);
   assert.deepEqual(collected.sourceKeys, ['feed.label.un']);
-
-  const fallbackFetch = (mode) => async (url) => {
-    const u = String(url);
-    if (u.includes('rss2json')) return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
-    if (mode === 'proxy' && u.includes('allorigins')) {
-      return { ok: true, json: async () => ({ contents: JSON.stringify(redditData) }) };
-    }
-    if (mode === 'direct' && u.includes('reddit.com')) {
-      return { ok: true, json: async () => redditData };
-    }
-    if (u.includes('allorigins')) return { ok: false, json: async () => ({}) };
-    return { ok: false, json: async () => ({}) };
-  };
-  const viaProxy = await fetchServerFeedEvents({
-    fetchImpl: fallbackFetch('proxy'), now: () => '2026-12-20T12:00:00.000Z'
-  });
-  assert.equal(viaProxy.items.length, 1);
-  assert.deepEqual(viaProxy.sourceKeys, ['feed.proxy']);
-  const viaDirect = await fetchServerFeedEvents({
-    fetchImpl: fallbackFetch('direct'), now: () => '2026-12-20T12:00:00.000Z'
-  });
-  assert.equal(viaDirect.items.length, 1);
-  assert.deepEqual(viaDirect.sourceKeys, ['feed.direct']);
+  assert.deepEqual(seenUrls.slice().sort(), urls.slice().sort());
+  assert.equal(collected.complete, false, 'пустая вторая лента — сбор неполный');
+  assert.deepEqual(collected.sources.map((s) => [s.key, s.status, s.count]), [
+    ['feed.label.un', 'ok', 1],
+    ['feed.label.bbc', 'empty', 0]
+  ]);
 
   const offline = await fetchServerFeedEvents({
     fetchImpl: async () => { throw new Error('offline'); },
@@ -375,48 +430,62 @@ test('server-feeds: парсеры rss2json/Reddit и серверный сбо�
   });
   assert.equal(offline.items.length, 0);
   assert.deepEqual(offline.sourceKeys, []);
+  assert.equal(offline.complete, false);
+  assert.deepEqual(offline.sources.map((s) => s.status), ['failed', 'failed']);
 });
 
-test('server-feeds: параллельный сбор, резерв Reddit и таймаут источника', async () => {
-  const rssData = {
-    status: 'ok', feed: { title: 'UN News' },
-    items: [{ title: 'Испытание ядерной ракеты', description: '', pubDate: '2026-12-15 12:00:00', link: 'https://example.test/z', guid: 'g3' }]
-  };
-  const redditData = { data: { children: [
-    { data: { id: 'p1', title: 'Отвод войск с фронта', selftext: '', created_utc: 1765360800, url: 'https://example.test/p1', stickied: false } }
-  ] } };
+test('server-feeds: параллельный сбор, полнота источников и таймаут', async () => {
+  const unXml = `<rss version="2.0"><channel><title>UN News</title>
+<item><title>Испытание ядерной ракеты</title><description>текст</description>
+<pubDate>Tue, 15 Dec 2026 12:00:00 GMT</pubDate><link>https://example.test/z</link><guid>g3</guid></item>
+</channel></rss>`;
+  const bbcXml = `<rss version="2.0"><channel><title>BBC World</title>
+<item><title>Отвод войск с фронта</title><description>текст</description>
+<pubDate>Tue, 15 Dec 2026 13:00:00 GMT</pubDate><link>https://example.test/w</link><guid>b3</guid></item>
+</channel></rss>`;
 
-  // Одна лента даёт событие, вторая пуста → резервный Reddit НЕ тянется:
-  // частичный добор сознательно отключён ради стабильности индекса. Считаем
-  // обращения к резерву счётчиком (а не броском), потому что fetchRedditEvents
-  // глушит ошибки источников.
-  let redditCalls = 0;
+  // Обе ленты ответили → полный канонический сбор.
+  const calls = [];
+  const full = await fetchServerFeedEvents({
+    fetchImpl: async (url) => {
+      calls.push(String(url));
+      if (String(url).includes('news.un.org')) return { ok: true, text: async () => unXml };
+      if (String(url).includes('bbci.co.uk')) return { ok: true, text: async () => bbcXml };
+      throw new Error('unexpected url ' + url);
+    },
+    now: () => '2026-12-20T12:00:00.000Z'
+  });
+  assert.equal(full.items.length, 2);
+  assert.equal(full.complete, true);
+  assert.deepEqual(full.sourceKeys, ['feed.label.un', 'feed.label.bbc']);
+  assert.equal(calls.length, 2, 'кроме канонических лент, ничего не запрашивается');
+
+  // Одна лента упала → сбор неполный, но события второй сохранены (без подмены).
+  const partialUrls = [];
   const partial = await fetchServerFeedEvents({
     fetchImpl: async (url) => {
-      const u = String(url);
-      if (u.includes('news.un.org')) return { ok: true, json: async () => rssData };
-      if (u.includes('bbci.co.uk')) return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
-      redditCalls++;
-      return { ok: false, json: async () => ({}) };
+      partialUrls.push(String(url));
+      if (String(url).includes('news.un.org')) return { ok: true, text: async () => unXml };
+      return { ok: false, text: async () => '' };
     },
     now: () => '2026-12-20T12:00:00.000Z'
   });
   assert.equal(partial.items.length, 1);
-  assert.deepEqual(partial.sourceKeys, ['feed.label.un']);
-  assert.equal(redditCalls, 0, 'резерв не вызывается при частичном промахе RSS');
+  assert.equal(partial.complete, false);
+  assert.deepEqual(partial.sources.map((s) => [s.key, s.status]),
+    [['feed.label.un', 'ok'], ['feed.label.bbc', 'failed']]);
+  assert.ok(partialUrls.every((u) => /news\.un\.org|bbci\.co\.uk/.test(u)),
+    'никаких сторонних шлюзов/Reddit: только канонические ленты');
 
-  // Полный провал RSS → резервный Reddit через AllOrigins.
-  const viaProxy = await fetchServerFeedEvents({
-    fetchImpl: async (url) => {
-      const u = String(url);
-      if (u.includes('rss2json')) return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
-      if (u.includes('allorigins')) return { ok: true, json: async () => ({ contents: JSON.stringify(redditData) }) };
-      return { ok: false, json: async () => ({}) };
-    },
+  // Полный провал RSS → пустой сбор, статус failed, никаких резервных источников.
+  const down = await fetchServerFeedEvents({
+    fetchImpl: async () => ({ ok: false, text: async () => '' }),
     now: () => '2026-12-20T12:00:00.000Z'
   });
-  assert.equal(viaProxy.items.length, 1);
-  assert.deepEqual(viaProxy.sourceKeys, ['feed.proxy']);
+  assert.equal(down.items.length, 0);
+  assert.equal(down.complete, false);
+  assert.deepEqual(down.sourceKeys, []);
+  assert.deepEqual(down.sources.map((s) => s.status), ['failed', 'failed']);
 
   // Ленты опрашиваются параллельно: вторая стартует ДО того, как первая
   // отвалится по таймауту. Обе в итоге прерываются и не роняют сбор.
@@ -442,6 +511,7 @@ test('server-feeds: параллельный сбор, резерв Reddit и т
     'вторая лента стартовала параллельно, до таймаута первой');
   assert.equal(hung.items.length, 0);
   assert.deepEqual(hung.sourceKeys, []);
+  assert.equal(hung.complete, false);
 }, { timeout: 5000 });
 
 test('shared-history-netlify: адаптер Blobs и плановый прогон снимка', async () => {
@@ -456,16 +526,13 @@ test('shared-history-netlify: адаптер Blobs и плановый прог�
   assert.equal((await adapter.load()).length, 1);
   assert.throws(() => createBlobsHistoryAdapter(null), /store/);
 
-  const rssData = {
-    status: 'ok', feed: { title: 'UN News' },
-    items: [{ title: 'Испытание ядерной ракеты', description: '', pubDate: '2026-12-15 12:00:00', link: 'https://example.test/y', guid: 'g2' }]
-  };
+  const rssXml = `<rss version="2.0"><channel><title>UN News</title>
+<item><title>Испытание ядерной ракеты</title><description></description>
+<pubDate>Tue, 15 Dec 2026 12:00:00 GMT</pubDate><link>https://example.test/y</link><guid>g2</guid></item>
+</channel></rss>`;
   const fetchImpl = async (url) => {
-    if (String(url).includes('rss2json') && String(url).includes('news.un.org')) {
-      return { ok: true, json: async () => rssData };
-    }
-    if (String(url).includes('rss2json')) return { ok: true, json: async () => ({ status: 'ok', items: [] }) };
-    return { ok: false, json: async () => ({}) };
+    if (String(url).includes('news.un.org')) return { ok: true, text: async () => rssXml };
+    return { ok: false, text: async () => '' };
   };
   const freshStore = { get: async (k) => storeMap.get('fresh-' + k) ?? null, set: async (k, v) => { storeMap.set('fresh-' + k, v); } };
   const result = await runScheduledSharedHistory({
@@ -477,11 +544,16 @@ test('shared-history-netlify: адаптер Blobs и плановый прог�
   assert.equal(result.fetchedCount, 1, 'наблюдаемость: сколько новостей пришло');
   assert.deepEqual(result.sourceKeys, ['feed.label.un']);
   assert.equal(result.snapshot.status, 'ok');
+  assert.equal(result.complete, false, 'BBC не ответила — сбор неполный');
+  assert.equal(result.sourcesComplete, false);
   const payload = JSON.parse(storeMap.get('fresh-' + SHARED_BLOBS_KEY));
   assert.equal(payload.schemaVersion, 1);
   assert.equal(payload.modelVersion, C.MODEL_VERSION);
   assert.equal(payload.snapshots.length, 1);
   assert.ok(payload.snapshots[0].index > 50);
+  assert.equal(payload.snapshots[0].sourcesComplete, false);
+  assert.deepEqual(payload.snapshots[0].sources.map((s) => [s.key, s.status]),
+    [['feed.label.un', 'ok'], ['feed.label.bbc', 'failed']]);
   const registryPayload = JSON.parse(storeMap.get('fresh-' + SHARED_REGISTRY_BLOBS_KEY));
   assert.equal(registryPayload.schemaVersion, 1);
   assert.equal(registryPayload.crises.length, 1);
