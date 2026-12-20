@@ -2479,8 +2479,17 @@
     // Вклад одной новости: при наличии оценки ИИ — по ней, иначе по словарю.
 
     // Оценки ИИ из кэша — по заголовку (описание в оценке не участвует).
+    // Язык причины от ИИ — язык интерфейса (ru/en/zh). Его получает посредник
+    // (промпт просит причину на этом языке), и он входит в ключ кэша, чтобы
+    // подписи 🤖 переключались вместе с интерфейсом.
+    function aiReasonLang() {
+      const lang = String(state.lang || 'ru').slice(0, 2).toLowerCase();
+      return lang === 'en' || lang === 'zh' ? lang : 'ru';
+    }
+
     function aiCacheKey(item) {
-      return hashText((item.title || '') + '\u0000' + (item.summary || '').slice(0, 200));
+      return hashText((item.title || '') + '\u0000' + (item.summary || '').slice(0, 200)) +
+        ':' + aiReasonLang();
     }
 
     /* Применение результата ИИ (score/направление/масштаб/достоверность/
@@ -2605,7 +2614,7 @@
       const resp = await fetchWithTimeout(AI_PROXY_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items: payload })
+        body: JSON.stringify({ items: payload, lang: aiReasonLang() })
       }, AI_TIMEOUT_MS);
       if (!resp.ok) throw new Error('HTTP ' + resp.status);
       const data = await resp.json();
@@ -3767,7 +3776,7 @@
     // Оценка одного текста языковой моделью (для анализатора).
     async function aiScoreText(text) {
       if (!aiActive()) return null;
-      const key = hashText(text);
+      const key = hashText(text) + ':' + aiReasonLang();
       const cache = loadAiCache();
       const hit = cache[key];
       if (hit && typeof hit.s === 'number' && (!hit.t || Date.now() - hit.t < AI_CACHE_TTL_MS)) {

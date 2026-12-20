@@ -2113,6 +2113,56 @@ test('клиент: ответ ИИ применяет direction/severity/confid
   assert.deepEqual(out.ev.resolves, ['cluster:client-crisis']);
 });
 
+test('client AI: язык причины в запросе и ключе кэша, смена языка переоценивает', async () => {
+  const fresh = loadModel();
+  const out = plain(await fresh.evaluate(`(async () => {
+    state.lang = 'ru';
+    state.aiEnabled = true;
+    let fetchCount = 0;
+    let lastBody = null;
+    fetch = async (url, opts) => {
+      fetchCount++;
+      lastBody = JSON.parse(opts.body);
+      const results = (lastBody.items || []).map((it) => ({
+        id: it.id, s: 2, c: 'conflict', r: 'lang-' + lastBody.lang, dir: 1,
+        mag: 0.4, conf: 0.5
+      }));
+      return { ok: true, json: async () => ({ results }) };
+    };
+    const mk = (id) => ({ id: id, title: 'Испытание ядерной ракеты', summary: 'описание' });
+    const itemRu = mk('lang-1');
+    await aiScoreItems([itemRu]);
+    const ruKey = aiCacheKey(itemRu);
+    const ruLang = lastBody.lang;
+    const itemRuCached = mk('lang-1b');
+    await aiScoreItems([itemRuCached]);
+    const fetchAfterCache = fetchCount;
+    state.lang = 'en';
+    const itemEn = mk('lang-2');
+    const enKey = aiCacheKey(itemEn);
+    await aiScoreItems([itemEn]);
+    const enLang = lastBody.lang;
+    state.lang = 'zh';
+    const analysis = await aiScoreText('Испытание ядерной ракеты');
+    const zhLang = lastBody.lang;
+    return {
+      ruKey, enKey, ruLang, enLang, zhLang, fetchCount, fetchAfterCache,
+      ruReason: itemRu.aiReason, cachedReason: itemRuCached.aiReason,
+      enReason: itemEn.aiReason, analysis: analysis && analysis.r
+    };
+  })()`));
+  assert.equal(out.ruLang, 'ru');
+  assert.equal(out.enLang, 'en');
+  assert.equal(out.zhLang, 'zh');
+  assert.equal(out.fetchAfterCache, 1, 'в пределах языка — попадание в кэш');
+  assert.notEqual(out.ruKey, out.enKey, 'ключ кэша учитывает язык');
+  assert.equal(out.ruReason, 'lang-ru');
+  assert.equal(out.cachedReason, 'lang-ru');
+  assert.equal(out.enReason, 'lang-en', 'после смены языка причина запрошена заново');
+  assert.equal(out.analysis, 'lang-zh');
+  assert.equal(out.fetchCount, 3, 'ru + en + zh = три запроса, кэши не смешаны');
+});
+
 test('event-layer: запись события, источники, обновления и сохранение статуса без новостей', () => {
   const base = normalizeEventRecord({
     id: 'evt-layer-1',
