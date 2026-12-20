@@ -177,8 +177,8 @@ export const MUTANTS = [
   {
     id: 'M28', critical: true, file: 'crisis-registry.mjs',
     description: 'реестр снова переводит magnitude в aiScore не той константой (завышает вклад)',
-    find: 'aiScore = direction * Math.atanh(magnitude) * model.AI_SCORE_SOFT;',
-    replace: 'aiScore = direction * Math.atanh(magnitude) * model.ITEM_DELTA_SOFT;'
+    find: 'aiScore = direction * Math.atanh(legacyMagnitude) * model.AI_SCORE_SOFT;',
+    replace: 'aiScore = direction * Math.atanh(legacyMagnitude) * model.ITEM_DELTA_SOFT;'
   },
   {
     id: 'M29', critical: true, file: 'crisis-registry.mjs',

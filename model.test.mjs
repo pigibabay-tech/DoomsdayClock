@@ -482,6 +482,18 @@ test('evidence snapshot: checkedAt, events пересчитываются в т�
   assert.equal(third.count, 2);
   assert.equal(stored[0].events, undefined, 'у старого снимка события вычищены');
   assert.ok(Array.isArray(stored[1].events) && stored[1].events.length === 2);
+
+  // Длинное описание (>500) не теряет ключевые слова при пересчёте из events.
+  const longSummary = 'a'.repeat(700) + ' nuclear strike';
+  const longRes = await refreshSharedHistory({
+    load: async () => [],
+    save: async () => {},
+    fetchItems: async () => [{ id: 'long-1', title: 'Короткий заголовок', summary: longSummary, date: '2026-12-20' }],
+    now: () => '2026-12-20T13:00:00.000Z'
+  });
+  const longRe = model.computeClock(longRes.snapshot.events, longRes.snapshot.baseSeconds, longRes.snapshot.asOf);
+  assert.equal(model.assessmentFromClockResult(longRe).index, longRes.snapshot.index);
+  assert.equal(longRe.seconds, longRes.snapshot.seconds);
 });
 
 test('client: checkedAt/stale/офлайн, бейдж, подпись ленты и события снимка', async () => {
@@ -1550,6 +1562,48 @@ test('crisis-registry: ИИ-вклад определяется score, а не m
   assert.equal(viaReg.index, direct.index);
   // Магнитуда 0.9 дала бы заметно больший сдвиг (≈3.9 с), чем score=1 (≈2.1 с).
   assert.ok(viaReg.shift < 3, 'вклад не завышен по magnitude');
+});
+
+test('crisis-registry: score берётся только из последнего обновления; updateKey идемпотентен без reason/aiScore', () => {
+  const legacy = sanitizeRegistry({
+    crises: [{
+      id: 'cluster:seq-1', title: 'Секвенция', status: 'active', direction: 1,
+      peakMagnitude: 0.9, currentMagnitude: 0.9,
+      updates: [{ at: '2026-12-10T12:00:00.000Z', eventId: 'seq-a', direction: 1, magnitude: 0.9, status: 'active', title: 'Секвенция' }]
+    }]
+  });
+  legacy.crises[0].updates[0].aiScore = 5;
+  const withNew = plain(applyEventsToRegistry(legacy, [{
+    id: 'seq-b', title: 'Секвенция', summary: '', clusterId: 'seq-1',
+    date: '2026-12-11T12:00:00.000Z', publishedAt: '2026-12-11T12:00:00.000Z',
+    availableAt: '2026-12-11T12:00:00.000Z', severity: 0.1, direction: 1
+  }], '2026-12-12T12:00:00.000Z'));
+  const item = plain(registryToClockItems(withNew))[0];
+  assert.ok(Math.abs(item.aiScore - Math.atanh(0.1) * 2.5) < 0.01,
+    'старый aiScore=5 не перебивает новое словарное обновление (magnitude 0.1)');
+
+  // Legacy-запись без aiScore/reason + тот же AI-пересбор → одно обновление,
+  // метаданные обогащаются; смена формулировки reason не плодит копии.
+  const legacyReg = sanitizeRegistry({
+    crises: [{
+      id: 'cluster:legacy-ai', title: 'Секвенция', status: 'active', direction: 1,
+      peakMagnitude: 0.5, currentMagnitude: 0.5,
+      updates: [{ at: '2026-12-10T12:00:00.000Z', eventId: 'leg-a', direction: 1, magnitude: 0.5, status: 'active', title: 'Секвенция', url: '' }]
+    }]
+  });
+  const aiEvent = {
+    id: 'leg-a', title: 'Секвенция', summary: '', clusterId: 'legacy-ai',
+    date: '2026-12-10T12:00:00.000Z', publishedAt: '2026-12-10T12:00:00.000Z',
+    availableAt: '2026-12-10T12:00:00.000Z', severity: 0.5, direction: 1,
+    aiScore: 3, aiCategory: 'conflict', aiReason: 'причина 1'
+  };
+  const first = plain(applyEventsToRegistry(legacyReg, [aiEvent], '2026-12-11T12:00:00.000Z'));
+  assert.equal(first.crises[0].updates.length, 1, 'нет дубля update на legacy-записи');
+  assert.equal(first.crises[0].updates[0].aiScore, 3);
+  assert.equal(first.crises[0].updates[0].reason, 'причина 1');
+  const second = plain(applyEventsToRegistry(first, [{ ...aiEvent, aiReason: 'другая формулировка' }], '2026-12-11T12:00:00.000Z'));
+  assert.equal(second.crises[0].updates.length, 1, 'смена reason не создаёт новый update');
+  assert.equal(second.crises[0].updates[0].reason, 'другая формулировка');
 });
 
 test('crisis-registry: округление не расходится с прямым снимком на весе Reddit', () => {
@@ -2778,6 +2832,12 @@ test('предохранители модели: non-finite aiScore, кален�
   assert.equal(model.normalizeEventTime('2026-02-30').precision, 'unknown');
   assert.equal(model.evaluate('newsTimestampMs({ date: "2026-02-30" })'), null);
   assert.equal(model.evaluate('eventIsFuture({ date: "2026-02-30" }, Date.parse("2026-03-02T00:00:00.000Z"))'), false);
+  // Нечисловая/бесконечная оценка ИИ не даёт вклада даже на грозном заголовке.
+  const infWarlike = model.computeClock([
+    { id: 'inf-2', title: 'Ядерный удар по городу', summary: '', date: '2026-12-19', aiScore: Infinity }
+  ], 85, AS_OF);
+  assert.equal(infWarlike.shift, 0);
+  assert.equal(infWarlike.significantCount, 0);
   const zeroBal = model.analyzeArticle('nuclear non-proliferation', '');
   assert.equal(zeroBal.netScore, 0);
   assert.equal(zeroBal.category, null);
@@ -2789,6 +2849,12 @@ test('normalizeAsOf: невалидный явный asOf — ошибка, а �
   assert.throws(() => model.computeClock([escalationItem()], 85, NaN), isTypeError);
   assert.throws(() => model.buildCrisisStates([escalationItem()], new Date('bad')), isTypeError);
   assert.throws(() => model.computeThreatAssessment([escalationItem()], {}), isTypeError);
+  assert.throws(() => model.computeClock([escalationItem()], 85, '2026-02-30'), isTypeError,
+    'календарно невалидный asOf тоже отвергается');
+  const regBadAt = sanitizeRegistry({
+    crises: [{ id: 'c-bad-at', title: 'x', updates: [{ at: '2026-02-30', eventId: 'e', direction: 1, magnitude: 0.5, status: 'active', title: 'x' }] }]
+  });
+  assert.equal(regBadAt.crises[0].updates[0].at, null, 'битая дата update не переносится на март');
   // Валидные формы по-прежнему принимаются (Date, timestamp, строка).
   assert.equal(model.computeClock([escalationItem()], 85, Date.parse(AS_OF)).asOf, AS_OF);
   assert.equal(model.computeClock([escalationItem()], 85, new Date(AS_OF)).asOf, AS_OF);

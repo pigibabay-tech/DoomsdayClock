@@ -8,6 +8,10 @@ export const CRISIS_REGISTRY_SCHEMA_VERSION = 1;
 export const CRISIS_REGISTRY_LIMIT = 200;
 export const CRISIS_STALE_DAYS = 7;
 
+function hasInvalidCalendarDate(raw) {
+  return /^\d{4}-\d{2}-\d{2}/.test(raw) && model.normalizeEventTime(raw).precision === 'unknown';
+}
+
 function toIso(value) {
   if (value === null || value === undefined || value === '') return null;
   if (typeof value === 'number' && Number.isFinite(value)) {
@@ -19,6 +23,7 @@ function toIso(value) {
   }
   const raw = String(value).trim();
   if (!raw) return null;
+  if (hasInvalidCalendarDate(raw)) return null;
   let ms = Date.parse(raw);
   if (!Number.isFinite(ms) && /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
     ms = Date.parse(raw + 'T00:00:00Z');
@@ -108,14 +113,19 @@ function updateKey(u) {
     u.direction,
     u.magnitude,
     u.reliability === null ? '' : u.reliability,
-    u.aiScore === null || u.aiScore === undefined ? '' : u.aiScore,
-    u.reason || '',
     u.status,
     u.sourceKey || '',
     u.title || '',
     u.url || '',
     (u.resolves || []).join(',')
   ].join('|');
+}
+
+// score и причина — метаданные оценки, а не идентичность события: при
+// совпадении ключа они обогащают существующее обновление, не создавая копию.
+function enrichUpdateMetadata(keep, incoming) {
+  if (incoming.aiScore !== null && incoming.aiScore !== undefined) keep.aiScore = incoming.aiScore;
+  if (incoming.reason) keep.reason = incoming.reason;
 }
 
 function roundedMagnitude(value) {
@@ -307,9 +317,11 @@ export function sanitizeRegistry(value, limit = CRISIS_REGISTRY_LIMIT) {
 
 function timestampMs(raw) {
   if (raw === null || raw === undefined || raw === '') return null;
-  let ms = Date.parse(String(raw));
-  if (!Number.isFinite(ms) && /^\d{4}-\d{2}-\d{2}$/.test(String(raw))) {
-    ms = Date.parse(String(raw) + 'T00:00:00Z');
+  const rawStr = String(raw).trim();
+  if (hasInvalidCalendarDate(rawStr)) return null;
+  let ms = Date.parse(rawStr);
+  if (!Number.isFinite(ms) && /^\d{4}-\d{2}-\d{2}$/.test(rawStr)) {
+    ms = Date.parse(rawStr + 'T00:00:00Z');
   }
   return Number.isFinite(ms) ? ms : null;
 }
@@ -530,6 +542,7 @@ export function applyEventsToRegistry(registry, items, asOf, options) {
         const keep = same[0];
         keep.magnitude = update.magnitude;
         if (!keep.eventKey && update.eventKey) keep.eventKey = update.eventKey;
+        enrichUpdateMetadata(keep, update);
         if (same.length > 1) {
           const drop = new Set(same.slice(1));
           rec.updates = rec.updates.filter((u) => !drop.has(u));
@@ -554,6 +567,7 @@ export function applyEventsToRegistry(registry, items, asOf, options) {
         const keep = same[0];
         keep.magnitude = update.magnitude;
         if (!keep.eventKey && update.eventKey) keep.eventKey = update.eventKey;
+        enrichUpdateMetadata(keep, update);
         if (same.length > 1) {
           const drop = new Set(same.slice(1));
           rec.updates = rec.updates.filter((u) => !drop.has(u));
@@ -716,13 +730,25 @@ export function registryToClockItems(registry) {
     // сохраняем прежнюю конвертацию magnitude → aiScore (обратную к aiDelta).
     let aiScore = 0;
     if (direction !== 0) {
-      const scored = updates.slice().reverse().find((u) =>
-        typeof u.aiScore === 'number' && Number.isFinite(u.aiScore) &&
-        ((direction > 0 && u.aiScore > 0) || (direction < 0 && u.aiScore < 0)));
-      if (scored) {
-        aiScore = scored.aiScore;
-      } else if (magnitude > 0) {
-        aiScore = direction * Math.atanh(magnitude) * model.AI_SCORE_SOFT;
+      // Берём score только из последнего обновления: если новое событие
+      // оценено словарём (aiScore=null), старый ИИ-score не должен «перебивать»
+      // новую оценку. Если в записи уже есть ИИ-оценки, для нового словарного
+      // обновления конвертируем его собственную magnitude (кризисная
+      // currentMagnitude — пик по всем обновлениям и устарела бы). Для старых
+      // записей без aiScore вовсе — прежняя конвертация из currentMagnitude.
+      const latestAi = latest && typeof latest.aiScore === 'number' && Number.isFinite(latest.aiScore)
+        ? latest.aiScore : null;
+      const hasAnyAi = updates.some((u) =>
+        typeof u.aiScore === 'number' && Number.isFinite(u.aiScore));
+      if (latestAi !== null && ((direction > 0 && latestAi > 0) || (direction < 0 && latestAi < 0))) {
+        aiScore = latestAi;
+      } else {
+        const legacyMagnitude = hasAnyAi && latest
+          ? Math.max(0, Math.min(0.999999, latest.magnitude || 0))
+          : magnitude;
+        if (legacyMagnitude > 0) {
+          aiScore = direction * Math.atanh(legacyMagnitude) * model.AI_SCORE_SOFT;
+        }
       }
     }
     const reasonSource = updates.slice().reverse().find((u) => u.reason);
