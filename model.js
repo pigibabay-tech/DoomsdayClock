@@ -150,7 +150,6 @@
     const CONFIDENCE_ITEMS = 4;      // сколько значимых новостей дают «уверенность» 50%
     const SIGNIFICANT_DELTA = 0.2;   // порог значимости вклада новости, секунды
     const TITLE_DEDUP_MIN_LENGTH = 20; // короткие заголовки не склеиваем по названию
-    const TITLE_DEDUP_DAY_RADIUS = 1;  // окно дедупа по заголовку: ±1 сутки вокруг даты события
 
     // Схема события v1 (расширяет поля новости, старые поля сохраняются).
     const EVENT_SCHEMA_VERSION = 1;
@@ -473,8 +472,8 @@
     }
     // Ключи окна дедупликации по длинному заголовку: событие дня D получает
     // два ключа — D и D+1. Два дня пересекаются по ключу только при разнице
-    // дат не больше TITLE_DEDUP_DAY_RADIUS суток (симметричное окно ±1: D и
-    // D±1 склеиваются, D и D+2 — уже нет). Без даты — 'undated'.
+    // дат не больше 1 суток (симметричное окно ±1: D и D±1 склеиваются, D и
+    // D+2 — уже нет). Без даты — 'undated'.
     function identityDayKeys(item) {
       if (!item || typeof item !== 'object') return ['undated'];
       const stamps = [item.date, item.publishedAt, item.occurredAt, item.availableAt];

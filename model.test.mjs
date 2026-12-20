@@ -2239,6 +2239,99 @@ test('client AI: setLanguage переоценивает причины, буду
   assert.equal(out.futureReason, 'lang-ru');
 });
 
+test('client AI: ответ старого языка не перезаписывает причины после смены языка', async () => {
+  const fresh = loadModel();
+  const out = plain(await fresh.evaluate(`(async () => {
+    showToast = function () {};
+    state.aiEnabled = true;
+    state.lang = 'en';
+    const item = { id: 'race-1', title: 'Испытание ядерной ракеты', summary: '' };
+    const pending = [];
+    fetch = (url, opts) => new Promise((resolve) => {
+      const body = JSON.parse(opts.body);
+      pending.push({
+        lang: body.lang, items: body.items,
+        resolve: () => resolve({
+          ok: true,
+          json: async () => ({
+            results: body.items.map((it) => ({
+              id: it.id, s: 2, c: 'conflict', r: 'lang-' + body.lang, dir: 1,
+              mag: 0.4, conf: 0.5
+            }))
+          })
+        })
+      });
+    });
+    const pEn = aiScoreItems([item]);
+    await new Promise((r) => setTimeout(r, 0));
+    state.lang = 'zh';
+    const pZh = aiScoreItems([item]);
+    await new Promise((r) => setTimeout(r, 0));
+    // Отвечает сначала ZH, затем устаревший EN.
+    pending.find((p) => p.lang === 'zh').resolve();
+    await pZh;
+    const afterZh = item.aiReason;
+    pending.find((p) => p.lang === 'en').resolve();
+    await pEn;
+    return { afterZh: afterZh, finalReason: item.aiReason, langs: pending.map((p) => p.lang).sort() };
+  })()`));
+  assert.equal(out.afterZh, 'lang-zh');
+  assert.equal(out.finalReason, 'lang-zh', 'устаревший ответ EN не перезаписал причину ZH');
+  assert.deepEqual(out.langs, ['en', 'zh']);
+});
+
+test('client AI: смена языка не пишет промежуточный словарный снимок в историю', async () => {
+  const fresh = loadModel();
+  const oldSnap = historySnapshot('2026-12-20T09:00:00.000Z', 80, { index: 50, modelVersion: C.MODEL_VERSION });
+  const out = plain(await fresh.evaluate(`(async () => {
+    queueNewsTranslation = function () {};
+    showToast = function () {};
+    const RealDate = Date;
+    const now = '2026-12-20T12:30:00.000Z';
+    Date = class extends RealDate {
+      constructor(...args) { if (args.length === 0) super(now); else super(...args); }
+      static now() { return RealDate.parse(now); }
+    };
+    state.aiEnabled = true;
+    state.lang = 'ru';
+    state.sharedHistory = [];
+    state.activeScenario = null;
+    state.feedStatus = { kind: 'sources' };
+    state.history = [${JSON.stringify(oldSnap)}];
+    state.newsList = normalizeEvents([{
+      id: 'hist-ai-1', title: 'Испытание ядерной ракеты', summary: '', date: '2026-12-20',
+      sourceKey: 'feed.label.un', link: 'https://example.test/hai'
+    }]);
+    let resolveFetch = null;
+    fetch = (url, opts) => new Promise((resolve) => {
+      resolveFetch = () => resolve({
+        ok: true,
+        json: async () => ({
+          results: JSON.parse(opts.body).items.map((it) => ({
+            id: it.id, s: -3, c: 'conflict', r: 'lang-en', dir: -1, mag: 0.6, conf: 0.7
+          }))
+        })
+      });
+    });
+    const first = aiScoreItems(state.newsList);
+    resolveFetch();
+    await first;
+    setLanguage('en');
+    const historyRightAfter = state.history.length;
+    await new Promise((r) => setTimeout(r, 0));
+    if (resolveFetch) resolveFetch();
+    await new Promise((r) => setTimeout(r, 20));
+    return {
+      historyRightAfter: historyRightAfter,
+      historyAfterAi: state.history.length,
+      lastIndex: state.history.length ? state.history[state.history.length - 1].index : null
+    };
+  })()`));
+  assert.equal(out.historyRightAfter, 1, 'промежуточный словарный снимок не записан');
+  assert.equal(out.historyAfterAi, 2, 'итоговый снимок после ИИ-переоценки записан');
+  assert.ok(out.lastIndex < 50, 'итоговая точка отражает ИИ-разрядку (index=' + out.lastIndex + ')');
+});
+
 test('client AI: язык причины в запросе и ключе кэша, смена языка переоценивает', async () => {
   const fresh = loadModel();
   const out = plain(await fresh.evaluate(`(async () => {

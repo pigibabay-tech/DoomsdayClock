@@ -2040,7 +2040,9 @@
       const reloadAi = langChanged && aiActive();
       if (reloadAi) state.newsList.forEach(clearItemAiFields);
       // Пересчитываем подписи и заново переводим новости на выбранный язык.
-      recomputeClock();
+      // При переоценке ИИ промежуточный словарный расчёт не пишем в историю:
+      // точка должна соответствовать итоговому показанию после refreshAiScores.
+      recomputeClock(reloadAi ? { recordHistory: false } : undefined);
       queueNewsTranslation(state.newsList);
       if (reloadAi) refreshAiScores();
       if (state.openNewsId) {
@@ -2589,6 +2591,7 @@
      * остальные отправляем батчами. Любая ошибка — тихий откат к словарю. */
     async function aiScoreItems(items) {
       if (!aiActive() || !items || items.length === 0) return 0;
+      const requestLang = aiReasonLang();
 
       const cache = loadAiCache();
       const pending = [];
@@ -2615,6 +2618,10 @@
         const batch = pending.slice(i, i + AI_BATCH_SIZE);
         try {
           const results = await aiRequestBatch(batch.map((b) => ({ id: b.key, title: b.item.title, summary: (b.item.summary || '').slice(0, 300) })));
+          // Пока ждали ответ, язык мог смениться: устаревший ответ другого
+          // языка не применяем к карточкам (иначе в EN/ZH появятся чужие причины)
+          // и не трогаем кэш/статус — этим займётся актуальный запрос.
+          if (aiReasonLang() !== requestLang) return 0;
           batch.forEach((b) => {
             const r = results[b.key];
             if (applyAiResultToItem(b.item, r)) {
