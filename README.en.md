@@ -93,8 +93,8 @@ text.
   repeats of the same story are not counted twice). On page load the news is
   fetched automatically and then refreshed every 5 minutes while the tab is open.
 - **🤖 AI: on / off** — turns scoring of the news by the language model on and off.
-  When AI is off or unavailable, the dictionary runs, and the app says so under the
-  dial.
+  When AI is off or unavailable, the dictionary runs — its score is approximate,
+  and the app says so under the dial.
 - **🧪 Text analyzer** — shows how the model would score the phrase you type:
   category, reason and contribution. Nothing is added to the news list or the
   calculation.
@@ -141,12 +141,14 @@ On by default. News headlines and descriptions are sent to an external
 language-model service, which assesses whether an event brings catastrophe closer
 or pushes it away, assigns a threat topic and briefly explains the score. The
 assessment moves the hand under the same general rules as the dictionary score.
+Only an event that has actually happened counts: appeals, statements, plans,
+routine humanitarian aid and talks without a concrete step are treated as neutral.
 
 If the service is unavailable or the quota is exhausted, the app falls back to the
-dictionary and shows a warning under the dial. Items scored by the model show a
-short reason in the card (for example, "troops withdrawn — de-escalation") in the
-interface language; the full reason is in the news window. Technical details are
-in [DEVELOPMENT.md](DEVELOPMENT.md).
+dictionary — the score becomes approximate, and the app says so under the dial.
+Items scored by the model show a short reason in the card (for example, "troops
+withdrawn — de-escalation") in the interface language; the full reason is in the
+news window. Technical details are in [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ### Privacy and data
 
@@ -179,8 +181,8 @@ in [DEVELOPMENT.md](DEVELOPMENT.md).
 - The real Doomsday Clock has no formula: the Bulletin sets the time once a year by
   a decision of an expert board. The algorithm here is the project's own model.
 - A language model can err, and its answer is not bit-for-bit reproducible.
-- The dictionary mode does not understand text: where there is no cue word, the sign
-  can be wrong.
+- The dictionary mode does not understand context: its score is approximate, and
+  where there is no cue word, the sign can be wrong.
 - The model's numbers are an initial setting; they are refined as data accumulates.
 - The threat index is a relative estimate from news, not a probability of
   catastrophe or a scientific forecast; probabilistic forecasting needs separate

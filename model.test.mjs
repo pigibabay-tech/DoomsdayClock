@@ -916,6 +916,39 @@ test('ai-contract: язык причины в промпте и нормализ
   assert.match(aiContract.buildSystemPrompt('en'), /на английском языке/);
   assert.match(aiContract.buildSystemPrompt('zh'), /на китайском \(упрощённом\) языке/);
   assert.notEqual(aiContract.buildSystemPrompt('en'), aiContract.buildSystemPrompt('ru'));
+  // v1.8 strict semantics: только свершившееся событие; призывы/планы/рутина и
+  // переговоры без конкретного шага — 0, а не мягкая разрядка.
+  const strict = aiContract.buildSystemPrompt('ru');
+  assert.match(strict, /только свершившееся событие/);
+  assert.match(strict, /score 0, direction 0/);
+  assert.match(strict, /Просто переговоры, консультации или саммит без заключённого соглашения/);
+  assert.match(strict, /обычная гуманитарная помощь/);
+  assert.ok(!/переговоры, прекращение огня, инспекции, гуманитарные шаги/.test(strict),
+    'общие переговоры/гуманитарные шаги не должны считаться разрядкой по шкале');
+});
+
+test('честный fallback: словарная оценка помечена приблизительной (RU/EN/ZH), анализатор предупреждает', () => {
+  const html = fs.readFileSync(HTML_PATH, 'utf8');
+  const dicts = plain(model.evaluate(`(() => {
+    const out = {};
+    Object.keys(I18N).forEach((l) => { out[l] = I18N[l]; });
+    return out;
+  })()`));
+  const ru = dicts.ru, en = dicts.en, zh = dicts.zh;
+  for (const key of ['ai.off', 'ai.degraded', 'ai.notConfigured', 'method.aiFallback']) {
+    assert.match(String(ru[key]), /приблизительн/, `RU ${key}`);
+  }
+  for (const key of ['ai.off', 'ai.degraded', 'ai.notConfigured', 'method.aiFallback']) {
+    assert.match(String(en[key]), /approximate/i, `EN ${key}`);
+  }
+  for (const key of ['ai.off', 'ai.degraded', 'ai.notConfigured', 'method.aiFallback']) {
+    assert.match(String(zh[key]), /近似/, `ZH ${key}`);
+  }
+  for (const l of [ru, en, zh]) {
+    assert.ok(l['analyzer.approx'], 'ключ analyzer.approx во всех языках');
+  }
+  assert.ok(html.includes("t('analyzer.approx')"), 'анализатор показывает предупреждение о словаре');
+  assert.ok(html.includes('ИИ выключен — оценка приблизительная, по словарю'), 'статичная справка согласована');
 });
 
 test('shared-history-netlify: серверный ИИ в плановом снимке, кэш в Blobs и словарный откат', async () => {

@@ -1054,7 +1054,7 @@
         <li data-i18n-html="method.aiStep4">полученная оценка переводится в положение стрелки по тем же общим правилам, что и словарная;</li>
         <li data-i18n-html="method.aiStep5">в карточке рядом со значком 🤖 показана короткая причина, полностью — в окне новости.</li>
       </ol>
-      <p data-i18n-html="method.aiFallback"><strong>Если ИИ выключен или недоступен</strong>, новости оценивает словарь ключевых слов. При выключенном вручную ИИ под циферблатом написано «ИИ-анализ выключен — работает алгоритм», а если сервис недоступен или квота исчерпана — предупреждение о снижении точности. Часы продолжают считаться.</p>
+      <p data-i18n-html="method.aiFallback"><strong>Если ИИ выключен или недоступен</strong>, новости оценивает словарь ключевых слов — такая оценка приблизительная: он не понимает контекст и может ошибаться в направлении события. Под циферблатом в этом случае написано «ИИ выключен — оценка приблизительная, по словарю» или «ИИ недоступен — оценка приблизительная, по словарю». Часы продолжают считаться.</p>
       <p data-i18n-html="method.aiMore">Подробнее о проекте и ограничениях — в <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README на GitHub</a>.</p>
       <p data-i18n-html="method.privacyTitle"><strong>Приватность и данные</strong></p>
       <p data-i18n-html="method.privacy"><strong>Приватность.</strong> Настройки, переводы и история в браузере хранятся на вашем устройстве. Для оценки новостей (ИИ включён по умолчанию) заголовки и описания ленты, а также текст, введённый в «Анализатор текста», отправляются внешнему сервису языковой модели; для автоперевода заголовки и описания уходят сервису перевода — он работает и при выключенном ИИ. Лента в браузере загружается с новостных источников через сторонние RSS-шлюзы (rss2json, AllOrigins) и Reddit; эти сервисы, как и сервер общего показания, получают IP-адрес и технические заголовки запроса. Кнопкой «🤖 ИИ» оценку можно выключить; личные данные и аккаунт не нужны.</p>
@@ -1504,6 +1504,7 @@
         'analyzer.resultKeywords': `Ключевые слова`,
         'analyzer.noKeywords': `Ключевые слова не найдены — событие было бы нейтральным.`,
         'analyzer.hint': `Это только проверка текста: список новостей и часы не меняются.`,
+    'analyzer.approx': `Оценка по словарю приблизительная: он не понимает контекст и может ошибаться в направлении события.`,
         'analyzer.empty': `Введите текст для проверки.`,
         'analyzer.close': `Закрыть`,
         'method.title': `КАК ЭТО РАБОТАЕТ`,
@@ -1532,7 +1533,7 @@
         'method.aiStep3': `она понимает контекст: «отвод войск» — разрядка, «разрыв перемирия» — эскалация, а «обсуждают удар» — ещё не удар;`,
         'method.aiStep4': `полученная оценка переводится в положение стрелки по тем же общим правилам, что и словарная;`,
         'method.aiStep5': `в карточке рядом со значком 🤖 показана короткая причина, полностью — в окне новости.`,
-        'method.aiFallback': `<strong>Если ИИ выключен или недоступен</strong>, новости оценивает словарь ключевых слов. При выключенном вручную ИИ под циферблатом написано «ИИ-анализ выключен — работает алгоритм», а если сервис недоступен или квота исчерпана — предупреждение о снижении точности. Часы продолжают считаться.`,
+        'method.aiFallback': `<strong>Если ИИ выключен или недоступен</strong>, новости оценивает словарь ключевых слов — такая оценка приблизительная: он не понимает контекст и может ошибаться в направлении события. Под циферблатом в этом случае написано «ИИ выключен — оценка приблизительная, по словарю» или «ИИ недоступен — оценка приблизительная, по словарю». Часы продолжают считаться.`,
         'method.aiMore': `Подробнее о проекте и ограничениях — в <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README на GitHub</a>.`,
         'method.privacyTitle': `<strong>Приватность и данные</strong>`,
         'method.privacy': `<strong>Приватность.</strong> Настройки, переводы и история в браузере хранятся на вашем устройстве. Для оценки новостей (ИИ включён по умолчанию) заголовки и описания ленты, а также текст, введённый в «Анализатор текста», отправляются внешнему сервису языковой модели; для автоперевода заголовки и описания уходят сервису перевода — он работает и при выключенном ИИ. Лента в браузере загружается с новостных источников через сторонние RSS-шлюзы (rss2json, AllOrigins) и Reddit; эти сервисы, как и сервер общего показания, получают IP-адрес и технические заголовки запроса. Кнопкой «🤖 ИИ» оценку можно выключить; личные данные и аккаунт не нужны.`,
@@ -1558,9 +1559,9 @@
         'ai.ready': `🤖 ИИ-анализ включён`,
         'ai.loading': `🤖 ИИ оценивает новости…`,
         'ai.active': `🤖 ИИ-анализ: оценено новостей — {n}`,
-        'ai.degraded': `⚠️ ИИ недоступен — работает алгоритм, точность ниже`,
-        'ai.off': `🤖 ИИ-анализ выключен — работает алгоритм`,
-        'ai.notConfigured': `⚠️ ИИ не настроен — работает алгоритм, точность ниже`,
+        'ai.degraded': `⚠️ ИИ недоступен — оценка приблизительная, по словарю`,
+        'ai.off': `🤖 ИИ выключен — оценка приблизительная, по словарю`,
+        'ai.notConfigured': `⚠️ ИИ не настроен — оценка приблизительная, по словарю`,
         'ai.reasonLabel': `Оценка ИИ`,
         'ai.cardBadge': `🤖 ИИ`
       },
@@ -1701,6 +1702,7 @@
         'analyzer.resultKeywords': `Keywords`,
         'analyzer.noKeywords': `No keywords found — the item would be neutral.`,
         'analyzer.hint': `This is a text check only: the news list and the clock are unchanged.`,
+        'analyzer.approx': `The dictionary score is approximate: it does not understand context and may misread the direction of an event.`,
         'analyzer.empty': `Enter some text to check.`,
         'analyzer.close': `Close`,
         'method.title': `HOW IT WORKS`,
@@ -1729,7 +1731,7 @@
         'method.aiStep3': `it understands context: “troops withdrawn” is de-escalation, “ceasefire broken” is escalation, and “a strike is discussed” is not a strike yet;`,
         'method.aiStep4': `the resulting assessment moves the hand under the same general rules as the dictionary score;`,
         'method.aiStep5': `the card next to the 🤖 icon shows a short reason; the news window shows it in full.`,
-        'method.aiFallback': `<strong>If AI is off or unavailable</strong>, a keyword dictionary scores the news. With AI switched off manually, the dial note says “AI analysis is off — the algorithm is running”; if the service is unavailable or the quota is exhausted, a lower-accuracy warning is shown. The clock keeps working.`,
+        'method.aiFallback': `<strong>If AI is off or unavailable</strong>, a keyword dictionary scores the news — that score is approximate: it does not understand context and may misread the direction of an event. The dial note then says “AI is off — approximate score from the keyword dictionary” or “AI unavailable — approximate score from the keyword dictionary”. The clock keeps working.`,
         'method.aiMore': `More about the project and its limitations — in the <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README on GitHub</a>.`,
         'method.privacyTitle': `<strong>Privacy and data</strong>`,
         'method.privacy': `<strong>Privacy.</strong> Settings, translations and history in the browser are stored on your device. To score the news (AI is on by default), feed headlines and descriptions, as well as text entered in the Text Analyzer, are sent to an external language-model service; auto-translation sends headlines and descriptions to a translation service, which also runs when AI is off. The in-browser feed is loaded from news sources through third-party RSS gateways (rss2json, AllOrigins) and Reddit; these services, like the shared-reading server, receive your IP address and technical request headers. The “🤖 AI” button turns scoring off; no personal data or account is required.`,
@@ -1755,9 +1757,9 @@
         'ai.ready': `🤖 AI analysis is on`,
         'ai.loading': `🤖 AI is scoring the news…`,
         'ai.active': `🤖 AI analysis: scored {n} items`,
-        'ai.degraded': `⚠️ AI unavailable — the algorithm is running, accuracy is lower`,
-        'ai.off': `🤖 AI analysis is off — the algorithm is running`,
-        'ai.notConfigured': `⚠️ AI is not configured — the algorithm is running, accuracy is lower`,
+        'ai.degraded': `⚠️ AI unavailable — approximate score from the keyword dictionary`,
+        'ai.off': `🤖 AI is off — approximate score from the keyword dictionary`,
+        'ai.notConfigured': `⚠️ AI is not configured — approximate score from the keyword dictionary`,
         'ai.reasonLabel': `AI assessment`,
         'ai.cardBadge': `🤖 AI`
       },
@@ -1898,6 +1900,7 @@
         'analyzer.resultKeywords': `关键词`,
         'analyzer.noKeywords': `未找到关键词——该事件将视为中性。`,
         'analyzer.hint': `这只是文本检测：新闻列表和时钟均不会改变。`,
+        'analyzer.approx': `词典评分是近似的：它不理解上下文，可能误判事件方向。`,
         'analyzer.empty': `请输入要检测的文本。`,
         'analyzer.close': `关闭`,
         'method.title': `工作原理`,
@@ -1926,7 +1929,7 @@
         'method.aiStep3': `它能理解上下文：「撤军」是缓和，「撕毁停火」是升级，而「讨论打击」还不等于打击；`,
         'method.aiStep4': `所得评估按与词典评分相同的一般规则推动指针；`,
         'method.aiStep5': `卡片中 🤖 图标旁显示简短理由，新闻窗口中显示完整理由。`,
-        'method.aiFallback': `<strong>若 AI 关闭或不可用</strong>，则由关键词词典评分。手动关闭 AI 时，表盘下方显示「AI 分析已关闭——正在使用算法」；若服务不可用或额度耗尽，则显示准确度较低的警告。时钟仍会继续计算。`,
+        'method.aiFallback': `<strong>若 AI 关闭或不可用</strong>，则由关键词词典评分——这种评估是近似的：词典不理解上下文，可能误判事件方向。此时表盘下方显示「AI 分析已关闭——当前为关键词词典的近似评估」或「AI 不可用——当前为关键词词典的近似评估」。时钟仍会继续计算。`,
         'method.aiMore': `关于项目和限制的更多内容，见 <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">GitHub 上的 README</a>。`,
         'method.privacyTitle': `<strong>隐私与数据</strong>`,
         'method.privacy': `<strong>隐私。</strong>浏览器中的设置、翻译和历史保存在你的设备上。为新闻评分（AI 默认开启）时，新闻源的标题和描述以及「文本分析器」中输入的文本会发送给外部语言模型服务；自动翻译会把标题和描述发送给翻译服务，且即使关闭 AI 也会继续工作。浏览器中的新闻源通过第三方 RSS 网关（rss2json、AllOrigins）和 Reddit 加载；这些服务与共享读数的服务器一样，会收到 IP 地址和技术请求头。「🤖 AI」按钮可关闭评分；不需要个人数据或账户。`,
@@ -1952,9 +1955,9 @@
         'ai.ready': `🤖 AI 分析已开启`,
         'ai.loading': `🤖 AI 正在评估新闻…`,
         'ai.active': `🤖 AI 分析：已评估 {n} 条`,
-        'ai.degraded': `⚠️ AI 不可用——正在使用算法，准确度较低`,
-        'ai.off': `🤖 AI 分析已关闭——正在使用算法`,
-        'ai.notConfigured': `⚠️ 未配置 AI——正在使用算法，准确度较低`,
+        'ai.degraded': `⚠️ AI 不可用——当前为关键词词典的近似评估`,
+        'ai.off': `🤖 AI 分析已关闭——当前为关键词词典的近似评估`,
+        'ai.notConfigured': `⚠️ 未配置 AI——当前为关键词词典的近似评估`,
         'ai.reasonLabel': `AI 评估`,
         'ai.cardBadge': `🤖 AI`
       }
@@ -4051,6 +4054,7 @@
           <span class="analyzer-label">${escapeHtml(t('analyzer.resultKeywords'))}</span>
           <span>${keywordsHtml}</span>
         </div>
+        ${ai ? '' : `<div class="analyzer-hint" style="color:var(--accent-yellow);">${escapeHtml(t('analyzer.approx'))}</div>`}
         <div class="analyzer-hint">${escapeHtml(t('analyzer.hint'))}</div>
       `;
     }
