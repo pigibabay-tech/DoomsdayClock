@@ -241,7 +241,23 @@
       "match", "matches", "game", "games", "goal", "goals", "forward", "striker",
       "football", "soccer", "hockey", "basketball", "tennis", "cricket", "baseball",
       "league", "tournament", "championship", "cup", "final", "win", "wins", "won",
-      "team", "scored", "penalty", "inning", "innings"
+      "team", "teams", "player", "players", "club", "clubs", "coach", "referee",
+      "scored", "penalty", "inning", "innings", "season", "transfer"
+    ];
+    // Трудовая забастовка («workers strike over pay») — тоже не военный удар.
+    const STRIKE_LABOR_WORDS = [
+      "worker", "employee", "staff", "union", "pay", "wage", "salary", "labor",
+      "labour", "contract", "dispute", "protest", "factory", "plant", "miner",
+      "teacher", "doctor", "nurse", "driver", "pilot"
+    ];
+    const STRIKE_LABOR_ACTORS = [
+      "worker", "employee", "staff", "miner", "teacher", "doctor", "nurse",
+      "driver", "pilot", "player", "union"
+    ];
+    const STRIKE_COMBAT_WORDS = [
+      "military", "troop", "troops", "army", "missile", "missiles", "drone",
+      "drones", "aircraft", "jet", "jets", "forces", "border", "city", "target",
+      "base", "naval", "navy", "air", "airstrike", "airstrikes", "shelling"
     ];
     const CIVILIAN_CONTEXT_WORDS = [
       "жител", "населен", "гражд", "детей", "детск", "дети", "детям", "женщин", "ребен", "больниц", "школ",
@@ -344,6 +360,20 @@
       }
       return false;
     }
+    // Противопоставление («denies reports, but attacks continue») разрывает
+    // область действия отрицания/опровержения.
+    const CONTRAST_WORDS = [
+      "but", "however", "yet", "though", "although", "nevertheless",
+      "но", "однако", "хотя", "зато", "а"
+    ];
+    function contrastBetween(words, a, b) {
+      const from = Math.min(a, b) + 1;
+      const to = Math.max(a, b) - 1;
+      for (let i = from; i <= to; i++) {
+        if (CONTRAST_WORDS.indexOf(words[i]) >= 0) return true;
+      }
+      return false;
+    }
     // Отрицание/опровержение перед словом не перескакивает через другое
     // ключевое слово (кроме примыкающей части той же фразы эскалации: «nuclear
     // strike»): «No ceasefire, war continues» и «Без перемирия война» — война
@@ -364,6 +394,7 @@
         const idx = span[0] - k;
         const w = words[idx];
         if (!w || NEGATION_WORDS.indexOf(w) < 0) continue;
+        if (contrastBetween(words, idx, span[0])) continue;
         if (!negationCrossed(otherSpans, idx, span, kind)) return true;
       }
       // «denies reports that … preparing a nuclear strike» — опровержение может
@@ -372,7 +403,18 @@
         const idx = span[0] - k;
         const w = words[idx];
         if (!w || !DENIAL_WORDS.some((d) => w.indexOf(d) === 0)) continue;
+        if (contrastBetween(words, idx, span[0])) continue;
         if (!negationCrossed(otherSpans, idx, span, kind)) return true;
+      }
+      // «Military denies reports of mobilization»: подлежащее-источник перед
+      // глаголом отрицания («military») — часть опровергаемого сообщения, а не
+      // событие; «strike denied» — опровержение сразу после слова.
+      for (let k = 1; k <= 3; k++) {
+        const idx = span[1] + k;
+        const w = words[idx];
+        if (!w || !DENIAL_WORDS.some((d) => w.indexOf(d) === 0)) continue;
+        if (contrastBetween(words, span[1], idx)) continue;
+        return true;
       }
       const from = Math.max(0, span[0] - 3);
       const to = Math.min(words.length - 1, span[1] + 3);
@@ -408,20 +450,32 @@
       // «prisoners of war» — не эскалация.
       if (word.indexOf('war') === 0 && (words[span[0] - 1] === 'of') &&
           String(words[span[0] - 2] || '').indexOf('prisoner') === 0) return true;
-      // Спортивный «strike»/«strikes» — не удар. Только для одиночного strike
-      // (не airstrike) и при как минимум двух спортивных словах рядом, чтобы
-      // «quarter of the city»/«forward strikes hit the city» не гасили атаку.
+      // Спортивный/трудовой «strike»/«strikes» — не удар. Только для одиночного
+      // strike (не airstrike). Спорт — при ≥2 спортивных словах рядом, чтобы
+      // «forward strikes hit the city» не гасили атаку; трудовая забастовка —
+      // «workers on strike», «strike over pay», сильный субъект без военного
+      // контекста («players threaten strike over pay dispute»).
       const kwText = normalizeText(kw);
       if (word.indexOf('airstrike') !== 0 && kwText.indexOf('airstrike') !== 0 &&
           (kwText === 'strike' || kwText === 'strikes' || word === 'strike' || word === 'strikes')) {
         const from = Math.max(0, span[0] - 5);
         const to = Math.min(words.length - 1, span[1] + 5);
-        const cues = new Set();
+        const sportCues = new Set();
+        let laborCue = false;
+        let laborActor = false;
+        let combatCue = false;
         for (let pos = from; pos <= to; pos++) {
           const w = words[pos];
-          if (SPORT_CONTEXT_WORDS.indexOf(w) >= 0) cues.add(w);
+          if (SPORT_CONTEXT_WORDS.indexOf(w) >= 0) sportCues.add(w);
+          if (tokenStartsWithAny(w, STRIKE_LABOR_WORDS)) laborCue = true;
+          if (tokenStartsWithAny(w, STRIKE_LABOR_ACTORS)) laborActor = true;
+          if (STRIKE_COMBAT_WORDS.indexOf(w) >= 0 || tokenStartsWithAny(w, STRIKE_COMBAT_WORDS)) combatCue = true;
         }
-        if (cues.size >= 2) return true;
+        if (sportCues.size >= 2) return true;
+        const prev = words[span[0] - 1] || '';
+        const next = words[span[1] + 1] || '';
+        if (laborCue && (prev === 'on' || next === 'over' || next === 'for')) return true;
+        if (laborActor && !combatCue) return true;
       }
       return false;
     }
@@ -503,6 +557,8 @@
           breakSpans.push(sp);
         });
       });
+      const allEscSpans = [];
+      prepared.forEach((c) => c.escMatches.forEach((m) => m.spans.forEach((sp) => allEscSpans.push(sp))));
       const stopSpans = [];
       STOP_MARKERS.forEach((kw) => {
         const normKw = normalizeText(kw);
@@ -510,9 +566,16 @@
         markerSpans(words, kw).forEach((sp) => {
           if (spanIsHypothetical(words, sp)) return;
           // «Ceasefire ends» — это конец договорённости (BREAK), а не STOP.
+          // Но причастие «ending» рядом с угрозой и не вплотную к договору
+          // («Ceasefire agreement signed, ending months of artillery shelling»)
+          // относится к угрозе — это STOP для обстрелов.
           if (endFamily && nearAnySpan(sp, allDeSpans, STOP_SCOPE_WINDOW)) {
-            breakSpans.push(sp);
-            return;
+            const deAdjacent = allDeSpans.some((d) => spanDistance(sp, d) <= 1);
+            const threatNear = nearAnySpan(sp, allEscSpans, STOP_SCOPE_WINDOW);
+            if (!(normKw === 'ending' && threatNear && !deAdjacent)) {
+              breakSpans.push(sp);
+              return;
+            }
           }
           // STOP внутри разорванной фразы («прекращение огня сорвано») не гасит
           // угрозы в остальном тексте.

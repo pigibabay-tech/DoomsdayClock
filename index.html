@@ -1054,13 +1054,13 @@
         <li data-i18n-html="method.aiStep4">полученная оценка переводится в положение стрелки по тем же общим правилам, что и словарная;</li>
         <li data-i18n-html="method.aiStep5">в карточке рядом со значком 🤖 показана короткая причина, полностью — в окне новости.</li>
       </ol>
-      <p data-i18n-html="method.aiFallback"><strong>Если ИИ выключен или недоступен</strong> (нет сети или исчерпана квота), новости оценивает словарь ключевых слов, а под циферблатом появляется предупреждение о снижении точности. Часы продолжают считаться.</p>
+      <p data-i18n-html="method.aiFallback"><strong>Если ИИ выключен или недоступен</strong>, новости оценивает словарь ключевых слов. При выключенном вручную ИИ под циферблатом написано «ИИ-анализ выключен — работает алгоритм», а если сервис недоступен или квота исчерпана — предупреждение о снижении точности. Часы продолжают считаться.</p>
       <p data-i18n-html="method.aiMore">Подробнее о проекте и ограничениях — в <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README на GitHub</a>.</p>
       <p data-i18n-html="method.privacyTitle"><strong>Приватность и данные</strong></p>
-      <p data-i18n-html="method.privacy"><strong>Приватность.</strong> Настройки, переводы и история в браузере хранятся на вашем устройстве. Для оценки новостей (ИИ включён по умолчанию) заголовки и описания ленты отправляются внешнему сервису языковой модели, а для автоперевода — сервису перевода; кнопкой «🤖 ИИ» оценку можно выключить, но автоперевод при этом продолжает работать. Общее показание и график загружаются с сервера; как в любом веб-запросе, сервер получает IP-адрес и технические заголовки. Личные данные и аккаунт не нужны.</p>
+      <p data-i18n-html="method.privacy"><strong>Приватность.</strong> Настройки, переводы и история в браузере хранятся на вашем устройстве. Для оценки новостей (ИИ включён по умолчанию) заголовки и описания ленты, а также текст, введённый в «Анализатор текста», отправляются внешнему сервису языковой модели; для автоперевода заголовки и описания уходят сервису перевода — он работает и при выключенном ИИ. Лента в браузере загружается с новостных источников через сторонние RSS-шлюзы (rss2json, AllOrigins) и Reddit; эти сервисы, как и сервер общего показания, получают IP-адрес и технические заголовки запроса. Кнопкой «🤖 ИИ» оценку можно выключить; личные данные и аккаунт не нужны.</p>
       <p data-i18n-html="method.totals"><strong>Затем считаются общие часы:</strong> учитываются только значимые новости — нейтральные картину не разбавляют; свежие влияют сильнее, старые со временем слабее. При малом числе значимых новостей оценка ближе к нейтральному центру, поэтому одна новость не может резко сдвинуть стрелку. Основной показатель — собственный индекс угрозы 0–100; условная шкала секунд справочная и симметрично ограничена относительно отметки Bulletin.</p>
       <p data-i18n-html="method.confidence"><strong>«Уверенность»</strong> — мера достаточности данных, а не вероятность катастрофы.</p>
-      <p data-i18n-html="method.updated"><strong>Время у источника</strong> — когда сервер последний раз проверил ленту или когда показание пересчитано локально; оно не означает, что новости только что вышли.</p>
+      <p data-i18n-html="method.updated"><strong>Время у подписи источника</strong> — «проверено {время}» у серверного расчёта означает, когда сервер последний раз проверял ленту (даже если показание не менялось); у локального расчёта — когда он пересчитан. Это не время выхода новостей.</p>
       <p data-i18n-html="method.historyTitle"><strong>График истории показаний</strong></p>
       <ul>
         <li data-i18n-html="method.historyWhy"><strong>Зачем:</strong> циферблат показывает, где мы сейчас, а график — куда движется индекс угрозы: растёт, падает или держится на месте.</li>
@@ -1520,7 +1520,7 @@
         'method.totals': `<strong>Затем считаются общие часы:</strong> учитываются только значимые новости — нейтральные картину не разбавляют; свежие влияют сильнее, старые со временем слабее. При малом числе значимых новостей оценка ближе к нейтральному центру, поэтому одна новость не может резко сдвинуть стрелку. Основной показатель — собственный индекс угрозы 0–100; условная шкала секунд справочная и симметрично ограничена относительно отметки Bulletin.`,
         'method.basis': `<strong>Справочная отметка Bulletin — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года). Она используется только для условной шкалы секунд, а не для индекса угрозы.`,
         'method.confidence': `<strong>«Уверенность»</strong> — мера достаточности данных, а не вероятность катастрофы.`,
-        'method.updated': `<strong>Время у источника</strong> — когда сервер последний раз проверил ленту или когда показание пересчитано локально; оно не означает, что новости только что вышли.`,
+        'method.updated': `<strong>Время у подписи источника</strong> — «проверено {время}» у серверного расчёта означает, когда сервер последний раз проверял ленту (даже если показание не менялось); у локального расчёта — когда он пересчитан. Это не время выхода новостей.`,
         'method.historyTitle': `<strong>График истории показаний</strong>`,
         'method.historyWhy': `<strong>Зачем:</strong> циферблат показывает, где мы сейчас, а график — куда движется индекс угрозы: растёт, падает или держится на месте.`,
         'method.historyWhat': `<strong>Что означает:</strong> каждая точка — сохранённый индекс угрозы (0–100), посчитанный по ленте новостей на тот момент. Выше 50 — область эскалации, ниже 50 — разрядки, 50 — нейтральный центр.`,
@@ -1532,10 +1532,10 @@
         'method.aiStep3': `она понимает контекст: «отвод войск» — разрядка, «разрыв перемирия» — эскалация, а «обсуждают удар» — ещё не удар;`,
         'method.aiStep4': `полученная оценка переводится в положение стрелки по тем же общим правилам, что и словарная;`,
         'method.aiStep5': `в карточке рядом со значком 🤖 показана короткая причина, полностью — в окне новости.`,
-        'method.aiFallback': `<strong>Если ИИ выключен или недоступен</strong> (нет сети или исчерпана квота), новости оценивает словарь ключевых слов, а под циферблатом появляется предупреждение о снижении точности. Часы продолжают считаться.`,
+        'method.aiFallback': `<strong>Если ИИ выключен или недоступен</strong>, новости оценивает словарь ключевых слов. При выключенном вручную ИИ под циферблатом написано «ИИ-анализ выключен — работает алгоритм», а если сервис недоступен или квота исчерпана — предупреждение о снижении точности. Часы продолжают считаться.`,
         'method.aiMore': `Подробнее о проекте и ограничениях — в <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README на GitHub</a>.`,
         'method.privacyTitle': `<strong>Приватность и данные</strong>`,
-        'method.privacy': `<strong>Приватность.</strong> Настройки, переводы и история в браузере хранятся на вашем устройстве. Для оценки новостей (ИИ включён по умолчанию) заголовки и описания ленты отправляются внешнему сервису языковой модели, а для автоперевода — сервису перевода; кнопкой «🤖 ИИ» оценку можно выключить, но автоперевод при этом продолжает работать. Общее показание и график загружаются с сервера; как в любом веб-запросе, сервер получает IP-адрес и технические заголовки. Личные данные и аккаунт не нужны.`,
+        'method.privacy': `<strong>Приватность.</strong> Настройки, переводы и история в браузере хранятся на вашем устройстве. Для оценки новостей (ИИ включён по умолчанию) заголовки и описания ленты, а также текст, введённый в «Анализатор текста», отправляются внешнему сервису языковой модели; для автоперевода заголовки и описания уходят сервису перевода — он работает и при выключенном ИИ. Лента в браузере загружается с новостных источников через сторонние RSS-шлюзы (rss2json, AllOrigins) и Reddit; эти сервисы, как и сервер общего показания, получают IP-адрес и технические заголовки запроса. Кнопкой «🤖 ИИ» оценку можно выключить; личные данные и аккаунт не нужны.`,
         'method.translation': `<strong>Перевод:</strong> заголовки и описания иноязычных новостей автоматически переводятся на выбранный язык интерфейса. Переведённая карточка помечена «🌐 перевод», оригинал — в окне новости. На расчёт перевод не влияет.`,
         'method.example': `<strong>Пример:</strong> «подписано перемирие и договор о разоружении» отодвигает стрелку назад, а «испытание ракеты» — приближает полночь.`,
         'method.note': `Это независимый монитор и динамическая оценка угроз по мировым новостям, не связанный с Bulletin. У настоящего Bulletin формулы нет — он ставит время раз в год решением совета экспертов. Здесь работает собственная модель проекта.`,
@@ -1717,7 +1717,7 @@
         'method.totals': `<strong>Then the overall clock is computed:</strong> only significant items count — neutral items do not dilute the picture; fresh news counts more and older news counts less over time. With few significant items the estimate stays closer to the neutral centre, so a single headline cannot sharply move the hand. The main metric is the project's own threat index 0–100; the conditional seconds scale is for reference and is symmetrically capped around the Bulletin reference mark.`,
         'method.basis': `<strong>The Bulletin reference mark is 85 seconds to midnight</strong> (set by the Bulletin on 27 January 2026). It is used only for the conditional seconds scale, not for the threat index.`,
         'method.confidence': `<strong>“Confidence”</strong> is a measure of how much data there is, not a probability of catastrophe.`,
-        'method.updated': `<strong>Source time</strong> is when the server last checked the feed or when the local reading was recalculated; it does not mean the news was just published.`,
+        'method.updated': `<strong>Source time</strong> — “checked time” on the server calculation is when the server last checked the feed (even if the reading did not change); on the local calculation it is when the reading was recalculated. It is not the publication time of the news.`,
         'method.historyTitle': `<strong>Reading history chart</strong>`,
         'method.historyWhy': `<strong>Why:</strong> the dial shows where we are now, and the chart shows where the threat index is heading: rising, falling or holding steady.`,
         'method.historyWhat': `<strong>What it means:</strong> each point is a saved threat index (0–100) computed from the news feed at that moment. Above 50 is the escalation zone, below 50 is de-escalation, 50 is the neutral centre.`,
@@ -1729,10 +1729,10 @@
         'method.aiStep3': `it understands context: “troops withdrawn” is de-escalation, “ceasefire broken” is escalation, and “a strike is discussed” is not a strike yet;`,
         'method.aiStep4': `the resulting assessment moves the hand under the same general rules as the dictionary score;`,
         'method.aiStep5': `the card next to the 🤖 icon shows a short reason; the news window shows it in full.`,
-        'method.aiFallback': `<strong>If AI is off or unavailable</strong> (no network or quota exhausted), a keyword dictionary scores the news and a warning under the dial notes lower accuracy. The clock keeps working.`,
+        'method.aiFallback': `<strong>If AI is off or unavailable</strong>, a keyword dictionary scores the news. With AI switched off manually, the dial note says “AI analysis is off — the algorithm is running”; if the service is unavailable or the quota is exhausted, a lower-accuracy warning is shown. The clock keeps working.`,
         'method.aiMore': `More about the project and its limitations — in the <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README on GitHub</a>.`,
         'method.privacyTitle': `<strong>Privacy and data</strong>`,
-        'method.privacy': `<strong>Privacy.</strong> Settings, translations and history in the browser are stored on your device. To score the news (AI is on by default), feed headlines and descriptions are sent to an external language-model service, and auto-translation sends them to a translation service; the “🤖 AI” button turns scoring off, but auto-translation keeps working. The shared reading and chart are loaded from the server; as with any web request, the server receives your IP address and technical headers. No personal data or account is required.`,
+        'method.privacy': `<strong>Privacy.</strong> Settings, translations and history in the browser are stored on your device. To score the news (AI is on by default), feed headlines and descriptions, as well as text entered in the Text Analyzer, are sent to an external language-model service; auto-translation sends headlines and descriptions to a translation service, which also runs when AI is off. The in-browser feed is loaded from news sources through third-party RSS gateways (rss2json, AllOrigins) and Reddit; these services, like the shared-reading server, receive your IP address and technical request headers. The “🤖 AI” button turns scoring off; no personal data or account is required.`,
         'method.translation': `<strong>Translation:</strong> headlines and descriptions from foreign-language feeds are translated automatically into your selected language. Translated cards are marked “🌐 translated”, and the original text is shown in the news window. Translation never affects the calculation.`,
         'method.example': `<strong>Example:</strong> “a ceasefire and disarmament treaty is signed” pushes the hand back, while “a missile test” moves midnight closer.`,
         'method.note': `This is an independent threat monitor and dynamic assessment from world news, not affiliated with the Bulletin. The real Bulletin has no formula — it sets the time once a year by a board of experts. What runs here is the project's own model.`,
@@ -1914,7 +1914,7 @@
         'method.totals': `<strong>然后计算整体时钟：</strong>只计入重要新闻——中性新闻不会稀释整体画面；新闻越新影响越大，旧新闻的影响随时间减弱。当重要新闻很少时，估计值会更接近中性中心，因此单条新闻无法让指针大幅移动。主要指标是项目自己的威胁指数 0–100；条件性的秒数刻度仅供参考，并在 Bulletin 参考点两侧对称限制。`,
         'method.basis': `<strong>Bulletin 参考点为距午夜 85 秒</strong>（《原子科学家公报》于 2026 年 1 月 27 日设定）。它只用于条件性的秒数刻度，不用于威胁指数。`,
         'method.confidence': `<strong>“置信度”</strong>是数据充分程度的度量，不是灾难概率。`,
-        'method.updated': `<strong>来源时间</strong>表示服务器上次检查新闻源或本地读数重新计算的时间；并不表示新闻刚刚发布。`,
+        'method.updated': `<strong>来源时间</strong>——服务器计算旁的「检查于 {时间}」表示服务器上次检查新闻源的时间（即使读数没有变化）；本地计算则表示重新计算读数的时间。这不是新闻发布时间。`,
         'method.historyTitle': `<strong>读数历史图表</strong>`,
         'method.historyWhy': `<strong>为什么需要：</strong>表盘显示现在的位置，图表显示威胁指数的走向：上升、下降还是保持平稳。`,
         'method.historyWhat': `<strong>含义：</strong>每个点是根据当时新闻计算并保存的威胁指数（0–100）。高于 50 为升级区，低于 50 为缓和区，50 为中性中心。`,
@@ -1926,10 +1926,10 @@
         'method.aiStep3': `它能理解上下文：「撤军」是缓和，「撕毁停火」是升级，而「讨论打击」还不等于打击；`,
         'method.aiStep4': `所得评估按与词典评分相同的一般规则推动指针；`,
         'method.aiStep5': `卡片中 🤖 图标旁显示简短理由，新闻窗口中显示完整理由。`,
-        'method.aiFallback': `<strong>若 AI 关闭或不可用</strong>（无网络或额度耗尽），则由关键词词典评分，表盘下方会提示准确度较低。时钟仍会继续计算。`,
+        'method.aiFallback': `<strong>若 AI 关闭或不可用</strong>，则由关键词词典评分。手动关闭 AI 时，表盘下方显示「AI 分析已关闭——正在使用算法」；若服务不可用或额度耗尽，则显示准确度较低的警告。时钟仍会继续计算。`,
         'method.aiMore': `关于项目和限制的更多内容，见 <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">GitHub 上的 README</a>。`,
         'method.privacyTitle': `<strong>隐私与数据</strong>`,
-        'method.privacy': `<strong>隐私。</strong>浏览器中的设置、翻译和历史保存在你的设备上。为新闻评分（AI 默认开启）时，新闻源的标题和描述会发送给外部语言模型服务，自动翻译时会发送给翻译服务；「🤖 AI」按钮可以关闭评分，但自动翻译仍会继续工作。共享读数和图表从服务器加载；与任何网页请求一样，服务器会收到 IP 地址和技术请求头。不需要个人数据或账户。`,
+        'method.privacy': `<strong>隐私。</strong>浏览器中的设置、翻译和历史保存在你的设备上。为新闻评分（AI 默认开启）时，新闻源的标题和描述以及「文本分析器」中输入的文本会发送给外部语言模型服务；自动翻译会把标题和描述发送给翻译服务，且即使关闭 AI 也会继续工作。浏览器中的新闻源通过第三方 RSS 网关（rss2json、AllOrigins）和 Reddit 加载；这些服务与共享读数的服务器一样，会收到 IP 地址和技术请求头。「🤖 AI」按钮可关闭评分；不需要个人数据或账户。`,
         'method.translation': `<strong>翻译：</strong>外语新闻源中的标题和描述会自动翻译成你选择的语言。翻译后的卡片标有「🌐 已翻译」，新闻窗口中会显示原文。翻译不影响计算。`,
         'method.example': `<strong>示例：</strong>「签署停火与裁军条约」会把指针推回去，而「导弹试验」会拉近午夜。`,
         'method.note': `这是一个独立的威胁监测与基于世界新闻的动态威胁评估，与《原子科学家公报》无关。真正的《原子科学家公报》并没有公式——它每年由专家委员会设定一次时间。这里运行的是项目自己的模型。`,
@@ -4349,6 +4349,31 @@
         if (e.target === newsModal) closeNewsModal();
       });
       document.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab') {
+          const dialog = document.querySelector('.modal-backdrop.open .modal-dialog');
+          if (dialog) {
+            const focusables = Array.from(dialog.querySelectorAll(
+              'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+            )).filter((el) => el.getClientRects().length > 0);
+            const active = document.activeElement;
+            if (focusables.length === 0) {
+              e.preventDefault();
+              dialog.focus();
+            } else {
+              const first = focusables[0];
+              const last = focusables[focusables.length - 1];
+              if (e.shiftKey) {
+                if (active === first || active === dialog || !dialog.contains(active)) {
+                  e.preventDefault();
+                  last.focus();
+                }
+              } else if (active === last || !dialog.contains(active)) {
+                e.preventDefault();
+                first.focus();
+              }
+            }
+          }
+        }
         if (e.key === 'Escape') {
           closeNewsModal();
           closeAnalyzer();

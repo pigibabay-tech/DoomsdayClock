@@ -9,7 +9,8 @@
     "calibrate": "node calibration.mjs",
     "benchmark": "node benchmark.mjs",
     "mutate": "node mutation-test.mjs",
-    "heldout": "node heldout.mjs"
+    "heldout": "node heldout.mjs",
+    "retrospective": "node retrospective.mjs"
   },
   "dependencies": {
     "@netlify/blobs": "^11.1.13"

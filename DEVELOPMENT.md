@@ -647,7 +647,7 @@ node calibration.mjs
   direction/severity/category, confidence null при неизвестности;
 - `event-layer.mjs`: хранимые записи событий, источники, обновления, отсутствие
   новостей не закрывает событие; будущее исключается по всем штампам, resolved
-  обнуляет direction (итого тесты 122/122 в v1.7);
+  обнуляет direction (итого тесты 125/125 в v1.7);
 - P2 `crisis-registry.mjs`: персистентный реестр кризисов, `resolves`/переоткрытие,
   `registryToClockItems`, сохранение в Netlify Blobs (`doomsday-crisis-registry-v1`)
   и питание снимка общей истории из реестра;
@@ -676,6 +676,17 @@ node calibration.mjs
   или конечное число), `id:{}`/`summary:0` не считаются содержимым; очистка кэша
   ИИ отбрасывает пустые/`__proto__`/`constructor`/`prototype` ключи и не падает на
   не-объектном корне или не-объектных записях;
+- v1.7 (блок 6, по находкам скрытой проверки и ревью): `buildSharedSnapshot`
+  сам кладёт компактные `events` и `checkedAt` (инвариант пересчёта не зависит
+  от сервисной обёртки); словарь — причастие `ending` рядом с угрозой и не
+  вплотную к договору не превращает «ceasefire» в BREAK, трудовой/спортивный
+  `strike` (`workers on strike`, `strike over pay`, `players … strike`) не удар,
+  опровержение после слова («Military denies…») и после противопоставления
+  (`but`) обрабатывается корректно; в справке/README приватность дополнена
+  текстом «Анализатора» и сторонними RSS-шлюзами (rss2json, AllOrigins) и
+  Reddit, уточнены подпись «проверено» и текст при выключенном ИИ; модалки
+  удерживают Tab внутри диалога; ретроспектива воспроизводится
+  `node retrospective.mjs` (тест + мутационная копия), тесты 125/125;
 - v1.7 UI/доступность/офлайн: `h1`, чипы-фильтры `button` с `aria-pressed`,
   модалки `role="dialog"`/`aria-modal`/фокус/возврат фокуса/Escape, `toast`
   `role="status"`, видимый `:focus-visible`, `prefers-reduced-motion`, шапка на
@@ -752,6 +763,7 @@ event-layer.mjs  слой хранимых событий: normalizeEventRecord,
 crisis-registry.mjs P2-реестр кризисов: applyEventsToRegistry, registryCrisisStates,
                 registryToClockItems, registrySummary, sanitizeRegistry
 benchmark.mjs   бенчмарк модели и наивных баз на метках калибровки
+retrospective.mjs ретроспектива Bulletin MVP (историческая разметка vs точки Bulletin; ориентир)
 mutation-test.mjs мини-мутатор (34 смысловых мутанта, отчёт killed/survived/timeout)
 heldout.mjs     прогон отложенного набора (heldout-v1/v2; --fixture=...)
 netlify.toml    единый деплой из корня: functions=netlify/functions, publish=ai-proxy/public

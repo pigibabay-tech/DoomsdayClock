@@ -123,8 +123,6 @@ export async function refreshSharedHistory({
   }
   const built = buildSharedSnapshot(snapshotItems, asOf);
   if (!built) throw new Error('bad_items');
-  built.checkedAt = asOf;
-  built.events = snapshotItems;
   const snapshot = applySourceMeta(built, sourceMeta);
   if (!snapshot) throw new Error('bad_items');
   const appended = appendSharedSnapshot(existing, snapshot, limit);

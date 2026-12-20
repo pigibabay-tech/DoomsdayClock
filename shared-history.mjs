@@ -23,12 +23,18 @@ export function buildSharedSnapshot(items, asOf, baseSeconds = model.BASE_SECOND
       count: v.count || 0
     };
   });
-  return {
+  // Доказательность контракта: чистый билдер сам кладёт компактные входные
+  // события и время проверки, чтобы снимок пересчитывался из `events` без
+  // сервисной обёртки; старые снимки без них остаются валидными.
+  const built = {
     ...snap,
     schemaVersion: SHARED_HISTORY_SCHEMA_VERSION,
     crisisCounts: assessment ? assessment.crisisCounts : {},
-    vectors: vectors
+    vectors: vectors,
+    checkedAt: asOf
   };
+  if (items.length > 0) built.events = items;
+  return model.normalizeSnapshotEntry(built) || null;
 }
 
 export function sanitizeSharedHistory(value, limit = SHARED_HISTORY_LIMIT) {

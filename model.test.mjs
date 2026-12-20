@@ -37,6 +37,7 @@ import {
   buildEventRecords
 } from './event-layer.mjs';
 import { runBenchmark } from './benchmark.mjs';
+import { runRetrospective } from './retrospective.mjs';
 import { MUTANTS } from './mutation-test.mjs';
 import {
   CRISIS_REGISTRY_SCHEMA_VERSION,
@@ -4232,6 +4233,8 @@ test('UI/a11y/тексты/версии: h1, кнопки-фильтры, мод
   assert.ok(html.includes('@media (max-width: 600px)'));
   assert.ok(html.includes('rel="icon"'));
   assert.ok(html.includes('closeModalElement'));
+  assert.ok(html.includes("e.key === 'Tab'"), 'Tab удерживается внутри модалки');
+  assert.ok(html.includes(".modal-backdrop.open .modal-dialog"));
   assert.ok(html.includes("aria-label=\"Фильтр категорий\" data-i18n-aria=\"filter.groupLabel\""));
 
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
@@ -4265,12 +4268,73 @@ test('UI/a11y/тексты/версии: h1, кнопки-фильтры, мод
   ];
   forbidden.forEach((bad) => assert.ok(!helpText.includes(bad), `внутренность в справке: ${bad}`));
   assert.ok(helpText.includes('Приватность') && helpText.includes('Privacy') && helpText.includes('隐私'));
+  assert.ok(helpText.includes('Анализатор') && helpText.includes('Analyzer') && helpText.includes('文本分析器'),
+    'приватность упоминает текст из анализатора');
+  assert.ok(helpText.includes('rss2json') && helpText.includes('AllOrigins') && helpText.includes('Reddit'),
+    'приватность упоминает сторонние RSS-шлюзы/Reddit');
+  assert.ok(helpText.includes('проверено') && helpText.includes('checked time'),
+    'справка описывает фактическую подпись «проверено»');
   for (const doc of [readme, readmeEn]) {
     ['±2.2', 'полураспад', 'half-life', '14 дней', '14 days', '1.25', '1.12', '0.68',
-      'посредник', 'AI_PROXY', 'rss2json', 'Netlify'].forEach((bad) => {
+      'посредник', 'AI_PROXY', 'Netlify'].forEach((bad) => {
       assert.ok(!doc.includes(bad), `внутренность в README: ${bad}`);
     });
   }
   assert.ok(readme.includes('Приватность и данные'));
   assert.ok(readmeEn.includes('Privacy and data'));
+  assert.ok(readme.includes('rss2json') && readmeEn.includes('rss2json'));
+});
+
+test('dictionary EN: ending shelling, трудовой/спортивный strike, отрицание после слова', () => {
+  const cf = model.analyzeArticle('Ceasefire agreement signed, ending months of artillery shelling', '');
+  assert.ok(cf.itemDeltaSec < -0.2, `ожидалась разрядка, получено ${cf.itemDeltaSec}`);
+  const cfEnd = model.analyzeArticle('Ceasefire ends, shelling continues', '');
+  assert.ok(cfEnd.itemDeltaSec > 0.2, `«Ceasefire ends» — эскалация, получено ${cfEnd.itemDeltaSec}`);
+  const strike = model.analyzeArticle('League players threaten strike over pay dispute', '');
+  assert.ok(Math.abs(strike.itemDeltaSec) < C.SIGNIFICANT_DELTA, `трудовой strike нейтрален: ${strike.itemDeltaSec}`);
+  assert.equal(strike.category, null);
+  const combatStrike = model.analyzeArticle('Forward strikes hit the city', '');
+  assert.ok(combatStrike.itemDeltaSec > 0.2, 'боевой strike не подавлен');
+  const denied = model.analyzeArticle('Military denies reports of mobilization near border', '');
+  assert.ok(Math.abs(denied.itemDeltaSec) < C.SIGNIFICANT_DELTA, `отрицание после Military: ${denied.itemDeltaSec}`);
+  assert.equal(denied.category, null);
+  const contrast = model.analyzeArticle('Military denies reports, but attack continues', '');
+  assert.ok(contrast.itemDeltaSec > 0.2, 'противопоставление «but» разрывает отрицание');
+});
+
+test('shared-history: чистый buildSharedSnapshot сам содержит events/checkedAt и пересчитывается', () => {
+  const items = [
+    escalationItem({ id: 'ev-direct-1', date: '2026-12-19', sourceKey: 'feed.label.un' }),
+    { id: 'ev-direct-2', title: 'Подписание мирного соглашения и отвод войск', summary: '', date: '2026-12-19', sourceKey: 'feed.label.bbc' }
+  ];
+  const snap = plain(buildSharedSnapshot(items, AS_OF));
+  assert.ok(Array.isArray(snap.events) && snap.events.length === 2, 'события есть уже у чистого билдера');
+  assert.equal(snap.checkedAt, AS_OF);
+  const re = model.computeClock(snap.events, snap.baseSeconds, snap.asOf);
+  const reAssessment = model.assessmentFromClockResult(re);
+  assert.equal(re.seconds, snap.seconds);
+  assert.equal(re.shift, snap.shift);
+  assert.equal(reAssessment.index, snap.index);
+  assert.equal(reAssessment.status, snap.status);
+  const empty = plain(buildSharedSnapshot([], AS_OF));
+  assert.equal('events' in empty, false);
+});
+
+test('ретроспектива Bulletin MVP воспроизводится из репозитория', () => {
+  const r = runRetrospective();
+  assert.equal(r.historicalCases, 30);
+  assert.equal(r.bulletinPoints, 28);
+  assert.equal(r.intervals, 27);
+  assert.equal(r.coveredIntervals, 19);
+  assert.equal(r.signCompared, 26);
+  assert.equal(r.signAgree, 15);
+  assert.equal(r.windows[1].coveredPoints, 19);
+  assert.equal(r.windows[1].compared, 14);
+  assert.equal(r.windows[1].agree, 9);
+  assert.equal(r.windows[3].coveredPoints, 25);
+  assert.equal(r.windows[3].compared, 17);
+  assert.equal(r.windows[3].agree, 10);
+  assert.equal(r.indexRange.count, 27);
+  assert.equal(r.indexRange.min, 41.3);
+  assert.equal(r.indexRange.max, 58.7);
 });

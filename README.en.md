@@ -152,14 +152,16 @@ in [DEVELOPMENT.md](DEVELOPMENT.md).
 
 - Settings (language, sound, whether AI is on), translations and history in the
   browser are stored on your device.
-- To score the news, feed headlines and descriptions are sent to an external
-  language-model service (AI is on by default). The “🤖 AI” button turns scoring
-  off; the news is then scored by the dictionary on your device.
+- To score the news, feed headlines and descriptions, as well as text entered in
+  the Text Analyzer, are sent to an external language-model service (AI is on by
+  default). The “🤖 AI” button turns scoring off; the news is then scored by the
+  dictionary on your device.
 - Auto-translation sends headlines and descriptions to a translation service; it
   keeps working when AI is off.
-- The shared reading and chart are loaded from the server; as with any web
-  request, the server receives your IP address and technical request headers. No
-  personal data or account is required.
+- The in-browser feed is loaded from news sources through third-party RSS gateways
+  (rss2json, AllOrigins) and Reddit; these services, like the shared-reading
+  server, receive your IP address and technical request headers. No personal data
+  or account is required.
 
 ### DEFCON and threat level
 
