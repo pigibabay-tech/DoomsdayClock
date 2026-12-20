@@ -38,7 +38,7 @@ export default async function handler() {
   };
   // Журналируем итог планового запуска: без этого «пустой» тик неотличим от
   // успешного. Секретов в логе нет — только счётчики и ключи источников.
-  console.log('[history-snapshot]', JSON.stringify(summary));
+  console.log('[history-snapshot] ' + JSON.stringify(summary));
   return new Response(JSON.stringify(Object.assign({}, summary, {
     schemaVersion: result.schemaVersion,
     modelVersion: result.modelVersion,
