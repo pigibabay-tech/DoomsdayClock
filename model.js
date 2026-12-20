@@ -22,7 +22,8 @@
           "разоружени", "магатэ", "снв", "нераспространени", "инспекци", "денуклеаризаци",
           "ликвидац ракет средней и меньшей дальности",
           "нераспространени ядерн оружи", "ограничени стратегических вооружени",
-          "ограничени вооружени", "соглашени по ядерн программе"
+          "ограничени вооружени", "соглашени по ядерн программе",
+          "сокращени ядерн арсенал", "сокращени арсенал"
         ],
         // Договоры и инспекции: их нарушение — эскалация, даже если рядом стоит
         // слово «соглашение». Обычная разрядка («разоружение») сюда не входит.
@@ -52,7 +53,8 @@
           "спецопераци", "сво", "военн операци", "специальн военн", "вооруженн конфликт",
           "переворот", "путч", "протест", "беспорядк", "оккуп", "боеготовност",
           "теракт", "повстанц", "мятеж",
-          "присоединени", "аннекси", "ввод войск"
+          "присоединени", "аннекси", "ввод войск",
+          "санкц", "sanction"
         ],
         deescalationKeywords: [
           "ceasefire", "peace talks", "truce", "peace treaty", "peace accord", "diplomacy", "prisoner exchange",
@@ -60,7 +62,8 @@
           "перемири", "мирн", "дипломати", "обмен пленными",
           "ликвидац ракет средней и меньшей дальности",
           "демилитаризаци", "переговор", "соглашени",
-          "деэскалаци", "разрядк", "прекращени огня", "огонь прекращ", "отмен санкций"
+          "деэскалаци", "разрядк", "прекращени огня", "огонь прекращ", "отмен санкц",
+          "сняти санкц", "ослаблени санкц"
         ],
         // Перемирие, переговоры, соглашения: «разрыв», «срыв», «выход», «отказ»
         // рядом с ними — это эскалация, а не разрядка.
@@ -85,9 +88,10 @@
         ],
         deescalationKeywords: [
           "renewable", "emissions cut", "green energy", "reforestation", "climate pact", "paris agreement",
-          "limit global warming",
+          "limit global warming", "cut carbon emissions", "cut emissions", "reduce emissions",
+          "emissions reduction", "phase out coal", "phase out fossil", "climate agreement",
           "возобновляем", "сокращение выбросов", "зеленая энергетик", "лесовосстановлени", "климатическ пакт",
-          "снижение выбросов", "снизить выброс", "энергопереход"
+          "снижение выбросов", "снизить выброс", "энергопереход", "климатическое соглашение"
         ],
         treatyKeywords: [
           "climate pact", "paris agreement", "климатическ пакт"
@@ -192,13 +196,13 @@
     const STOP_MARKERS = [
       "прекращени", "прекращен", "окончани", "окончан", "завершени", "завершен",
       "остановк", "остановл", "остановлен", "отвод", "отход", "вывод", "сняти",
-      "деэскалаци", "разрядк", "снижени", "замирени", "прекращени огня", "отказ",
-      "запрет", "запрещени", "моратори",
+      "деэскалаци", "разрядк", "снижени", "сокращ", "замирени", "прекращени огня", "окончани огня", "отказ",
+      "запрет", "запрещ", "запрещени", "моратори", "останов", "прекрат", "отмен",
       // «cease» здесь НЕТ намеренно: оно совпало бы с «ceasefire» (перемирие —
       // это слово-договор, а не маркер остановки) и переворачивало бы смысл.
       "end", "ends", "ended", "ending", "stop", "stops", "stopped", "halt",
       "halts", "halted", "withdraw", "pullout", "lift", "reduce", "reduces",
-      "reduced", "de-escalat", "deescalat"
+      "reduced", "de-escalat", "deescalat", "ban", "bann", "phase out"
     ];
     const BREAK_MARKERS = [
       "разрыв", "разорв", "нарушени", "нарушен", "срыв", "сорван", "провал",
@@ -207,7 +211,7 @@
       // «break» заменено на точные формы: «break» совпало бы с «breakthrough»
       // («прорыв в переговорах» — это хорошо, а не срыв).
       "breakdown", "broke", "breaks", "violat", "collaps", "resum", "suspend",
-      "exit", "fail", "scrap", "abandon"
+      "exit", "fail", "scrap", "abandon", "withdraw from"
     ];
 
     // Отрицания: «war does NOT stop» — это не остановка войны, а её продолжение.
@@ -218,7 +222,9 @@
     // Отсутствие события: «обстрелов не было», «missile tests were not observed».
     const ABSENCE_WORDS = [
       "наблюда", "зафиксирова", "зарегистрирова", "отмеча", "обнаруж", "подтвержд",
-      "observed", "reported", "detected", "recorded", "registered", "seen", "confirmed"
+      "выявл", "следов", "признак", "доказательств",
+      "observed", "reported", "detected", "recorded", "registered", "seen", "confirmed",
+      "evidence", "sign", "signs", "indication", "indications", "trace", "traces", "suspicion"
     ];
     // Гипотеза/обсуждение/слух: это ещё не событие (оценка около 0).
     const HYPOTHESIS_STEMS = [
@@ -235,7 +241,8 @@
       "войн", "боев", "атак", "удар", "обстрел", "наступл", "наступат", "бомб", "фронт",
       "артобстрел", "миномет", "штурм", "war", "wars", "attack", "strike", "strikes",
       "airstrike", "airstrikes", "shelling", "offensive", "invasion", "bombing",
-      "combat", "fighting", "clashes", "mobiliz", "missile test", "nuclear test"
+      "combat", "fighting", "clashes", "mobiliz", "missile test", "nuclear test",
+      "hostilit"
     ];
     const SPORT_CONTEXT_WORDS = [
       "match", "matches", "game", "games", "goal", "goals", "forward", "striker",
@@ -351,12 +358,16 @@
     function tokenStartsWithAny(word, stems) {
       return stems.some((stem) => word === stem || word.indexOf(stem) === 0);
     }
-    function spanIsHypothetical(words, span) {
+    function spanIsHypothetical(words, span, breaks) {
       for (let k = 1; k <= 3; k++) {
-        const before = words[span[0] - k];
-        if (before && (HYPOTHESIS_EXACT.indexOf(before) >= 0 || tokenStartsWithAny(before, HYPOTHESIS_STEMS))) return true;
-        const after = words[span[1] + k];
-        if (after && (HYPOTHESIS_EXACT.indexOf(after) >= 0 || tokenStartsWithAny(after, HYPOTHESIS_STEMS))) return true;
+        const idxBefore = span[0] - k;
+        const before = words[idxBefore];
+        if (before && !(breaks && hasBreakBetween(breaks, idxBefore, span[0])) &&
+            (HYPOTHESIS_EXACT.indexOf(before) >= 0 || tokenStartsWithAny(before, HYPOTHESIS_STEMS))) return true;
+        const idxAfter = span[1] + k;
+        const after = words[idxAfter];
+        if (after && !(breaks && hasBreakBetween(breaks, span[1], idxAfter)) &&
+            (HYPOTHESIS_EXACT.indexOf(after) >= 0 || tokenStartsWithAny(after, HYPOTHESIS_STEMS))) return true;
       }
       return false;
     }
@@ -371,6 +382,17 @@
       const to = Math.max(a, b) - 1;
       for (let i = from; i <= to; i++) {
         if (CONTRAST_WORDS.indexOf(words[i]) >= 0) return true;
+      }
+      return false;
+    }
+    // Жёсткая граница клаузы/предложения (точка, ; : ! ?): отрицание,
+    // опровержение и отсутствие не перескакивают через неё.
+    function hasBreakBetween(breaks, a, b) {
+      if (!breaks || !breaks.size) return false;
+      const from = Math.min(a, b) + 1;
+      const to = Math.max(a, b);
+      for (let i = from; i <= to; i++) {
+        if (breaks.has(i)) return true;
       }
       return false;
     }
@@ -389,12 +411,13 @@
     // Отрицание, опровержение или констатация отсутствия рядом со словом:
     // «обстрелов не было», «missile tests were not observed», «denies reports».
     // Такое слово не считается ни эскалацией, ни разрядкой.
-    function spanIsNegatedOrAbsent(words, span, otherSpans, kind) {
+    function spanIsNegatedOrAbsent(words, span, otherSpans, kind, breaks) {
       for (let k = 1; k <= 3; k++) {
         const idx = span[0] - k;
         const w = words[idx];
         if (!w || NEGATION_WORDS.indexOf(w) < 0) continue;
         if (contrastBetween(words, idx, span[0])) continue;
+        if (breaks && hasBreakBetween(breaks, idx, span[0])) continue;
         if (!negationCrossed(otherSpans, idx, span, kind)) return true;
       }
       // «denies reports that … preparing a nuclear strike» — опровержение может
@@ -404,6 +427,7 @@
         const w = words[idx];
         if (!w || !DENIAL_WORDS.some((d) => w.indexOf(d) === 0)) continue;
         if (contrastBetween(words, idx, span[0])) continue;
+        if (breaks && hasBreakBetween(breaks, idx, span[0])) continue;
         if (!negationCrossed(otherSpans, idx, span, kind)) return true;
       }
       // «Military denies reports of mobilization»: подлежащее-источник перед
@@ -414,30 +438,34 @@
         const w = words[idx];
         if (!w || !DENIAL_WORDS.some((d) => w.indexOf(d) === 0)) continue;
         if (contrastBetween(words, span[1], idx)) continue;
+        if (breaks && hasBreakBetween(breaks, span[1], idx)) continue;
         return true;
       }
-      const from = Math.max(0, span[0] - 3);
-      const to = Math.min(words.length - 1, span[1] + 3);
+      const from = Math.max(0, span[0] - 6);
+      const to = Math.min(words.length - 1, span[1] + 4);
       for (let pos = from; pos <= to; pos++) {
+        if (breaks && pos < span[0] && hasBreakBetween(breaks, pos, span[0])) continue;
+        if (breaks && pos > span[1] && hasBreakBetween(breaks, span[1], pos)) continue;
         const w = words[pos] || '';
         const next = words[pos + 1] || '';
         if (pos < span[0] && negationCrossed(otherSpans, pos, span, kind)) continue;
-        if ((w === 'не' || w === 'not') && (next === 'было' || tokenStartsWithAny(next, ABSENCE_WORDS))) return true;
+        if ((w === 'не' || w === 'not' || w === 'no') &&
+            (next === 'было' || tokenStartsWithAny(next, ABSENCE_WORDS))) return true;
         if ((w === 'were' || w === 'was' || w === 'are' || w === 'is' || w === 'be') && next === 'not') {
           const next2 = words[pos + 2] || '';
           if (tokenStartsWithAny(next2, ABSENCE_WORDS)) return true;
         }
         if (tokenStartsWithAny(w, ABSENCE_WORDS) &&
-            (words[pos - 1] === 'не' || words[pos - 1] === 'not')) return true;
+            (words[pos - 1] === 'не' || words[pos - 1] === 'not' || words[pos - 1] === 'no')) return true;
       }
       return false;
     }
-    function extractKeywordMatches(words, keywords, spanFilter, otherSpans, kind) {
+    function extractKeywordMatches(words, keywords, spanFilter, otherSpans, kind, breaks) {
       const out = [];
       (keywords || []).forEach((kw) => {
         const spans = keywordSpans(words, kw).filter((span) => {
-          if (spanIsHypothetical(words, span)) return false;
-          if (spanIsNegatedOrAbsent(words, span, otherSpans, kind)) return false;
+          if (spanIsHypothetical(words, span, breaks)) return false;
+          if (spanIsNegatedOrAbsent(words, span, otherSpans, kind, breaks)) return false;
           if (spanFilter && !spanFilter(span, kw)) return false;
           return true;
         });
@@ -489,8 +517,41 @@
       }
       return false;
     }
+    // Переговоры/диалог в трудовом или уличном контексте (забастовка,
+    // зарплата, профсоюз, работники) — не международная разрядка.
+    function isLaborNegotiationContext(words, span, kw) {
+      const kwNorm = normalizeText(kw);
+      const isNegotiation = kwNorm.indexOf('переговор') === 0 || kwNorm.indexOf('negotiat') === 0 ||
+        kwNorm === 'talks' || kwNorm === 'dialogue';
+      if (!isNegotiation) return false;
+      const laborStems = [
+        'забастов', 'протест', 'зарплат', 'требован', 'работник', 'профсоюз', 'митинг',
+        'worker', 'union', 'strike', 'pay', 'wage', 'salary', 'employee', 'staff', 'labor', 'labour', 'protest'
+      ];
+      const from = Math.max(0, span[0] - 6);
+      const to = Math.min(words.length - 1, span[1] + 6);
+      for (let pos = from; pos <= to; pos++) {
+        if (tokenStartsWithAny(words[pos] || '', laborStems)) return true;
+      }
+      return false;
+    }
     function analyzeArticle(title, summary = "") {
-      const words = normalizeText(title + " " + summary).split(/[^a-zа-я0-9]+/).filter(Boolean);
+      const rawText = normalizeText(title + " " + summary);
+      const words = [];
+      const breaks = new Set();
+      let sep = '';
+      let tokenMatch;
+      const tokenRe = /[a-zа-я0-9]+|[^a-zа-я0-9]+/g;
+      while ((tokenMatch = tokenRe.exec(rawText))) {
+        const tok = tokenMatch[0];
+        if (/^[a-zа-я0-9]/.test(tok)) {
+          if (words.length && /[.;:!?]/.test(sep)) breaks.add(words.length);
+          words.push(tok);
+          sep = '';
+        } else {
+          sep += tok;
+        }
+      }
 
       // Все сырые совпадения по словарю с типом (esc/de/treaty) — нужны, чтобы
       // отрицание не перескакивало через другое ключевое слово к чужой фразе.
@@ -506,7 +567,8 @@
 
       const prepared = Object.entries(THREAT_CATEGORIES).map(([catKey, cat]) => {
         const deMatches = extractKeywordMatches(words, cat.deescalationKeywords,
-          (span, kw) => !isFalsePeacfulContext(words, span, kw), allRawSpans, 'de');
+          (span, kw) => !isFalsePeacfulContext(words, span, kw) && !isLaborNegotiationContext(words, span, kw),
+          allRawSpans, 'de', breaks);
         // Обмен/возврат пленных (в т.ч. «exchange 200 prisoners of war», где
         // слова разнесены числом) — гуманитарная разрядка.
         if (catKey === 'conflict') {
@@ -526,7 +588,7 @@
         // «сокращение выбросов», «ai» внутри «ai safety»), не считаем
         // отдельной эскалацией — фраза разрядки поглощает их.
         const escMatches = extractKeywordMatches(words, cat.escalationKeywords,
-          (span, kw) => !isNonThreatContext(words, span, kw, catKey), allRawSpans, 'esc')
+          (span, kw) => !isNonThreatContext(words, span, kw, catKey), allRawSpans, 'esc', breaks)
           .map((m) => ({
             kw: m.kw,
             spans: m.spans.filter((span) => {
@@ -535,7 +597,7 @@
             })
           }))
           .filter((m) => m.spans.length > 0);
-        const treatyMatches = extractKeywordMatches(words, cat.treatyKeywords || [], null, allRawSpans, 'treaty');
+        const treatyMatches = extractKeywordMatches(words, cat.treatyKeywords || [], null, allRawSpans, 'treaty', breaks);
         return { catKey, cat, deMatches, escMatches, treatyMatches };
       });
 
@@ -581,7 +643,11 @@
           // угрозы в остальном тексте.
           if (nearAnySpan(sp, breakSpans, BREAK_SCOPE_WINDOW) &&
               nearAnySpan(sp, allDeSpans, STOP_SCOPE_WINDOW)) return;
-          stopSpans.push(sp);
+          // «запрет/ban» действует вплотную к угрозе (≤2 слов): иначе
+          // «санкции … и запретил импорт нефти» гасило бы санкции.
+          const prohibition = normKw.indexOf('запрет') === 0 || normKw.indexOf('запрещ') === 0 ||
+            normKw.indexOf('ban') === 0;
+          stopSpans.push({ span: sp, window: prohibition ? 2 : STOP_SCOPE_WINDOW });
         });
       });
 
@@ -599,7 +665,8 @@
         // Правило 1 (в пределах фразы): STOP рядом со словом-угрозой гасит
         // именно его — «прекращение обстрелов, однако удар» не отменяет удар.
         escMatches.forEach((m) => {
-          const stopped = m.spans.some((sp) => nearAnySpan(sp, stopSpans, STOP_SCOPE_WINDOW));
+          const stopped = m.spans.some((sp) =>
+            stopSpans.some((entry) => spanDistance(sp, entry.span) <= entry.window));
           if (stopped) { de++; marks.push({ kw: m.kw, mark: "✓ " }); }
           else { esc++; marks.push({ kw: m.kw, mark: "" }); }
         });

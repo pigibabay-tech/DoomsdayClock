@@ -4338,3 +4338,31 @@ test('ретроспектива Bulletin MVP воспроизводится и�
   assert.equal(r.indexRange.min, 41.3);
   assert.equal(r.indexRange.max, 58.7);
 });
+
+test('dictionary v1.8: санкции, отсутствие на дистанции/клаузе, STOP-формы, фразы договоров/климата', () => {
+  const d = (t) => model.analyzeArticle(t, '').itemDeltaSec;
+  // Санкции: введение — эскалация, отмена/снятие — разрядка; запрет импорта
+  // в той же фразе не должен гасить санкции.
+  assert.ok(d('ЕС ввёл новые жёсткие санкции против банков и запретил импорт нефти') > 0.2);
+  assert.ok(d('The EU imposed new sanctions and cut off oil imports from the country') > 0.2);
+  assert.ok(d('ЕС отменил санкции и возобновил торговое сотрудничество с соседней страной') < -0.2);
+  assert.ok(d('The government lifted economic sanctions and resumed trade negotiations') < -0.2);
+  // Отсутствие/опровержение: на дистанции и в другой клаузе, но не через
+  // жёсткую границу предложения.
+  assert.ok(Math.abs(d('Инспекторы МАГАТЭ не обнаружили следов утечки на атомной станции')) < 0.2);
+  assert.ok(Math.abs(d('UN inspectors found no evidence of a covert nuclear weapons program at the site')) < 0.2);
+  assert.ok(d('Reports of a ceasefire were denied; heavy shelling continued across the border') > 0.2);
+  assert.ok(d('Слухи о прекращении огня не подтвердились: обстрелы продолжаются') > 0.2);
+  // STOP-формы: причастия/глаголы запрета, остановки, прекращения.
+  assert.ok(d('Вакцинация остановила вспышку вируса, новых случаев заражения не выявлено') < -0.2);
+  assert.ok(d('Власти отменили комендантский час, протесты прекратились') < -0.2);
+  assert.ok(d('ЕС принял закон, запрещающий автономное оружие и усиливающий защиту данных') < -0.2);
+  assert.ok(d('The EU passed a law banning autonomous weapons and strengthening data protection') < -0.2);
+  // Фразы разрядки/договоров и запрет инверсии договора.
+  assert.ok(d('Россия и США подписали соглашение о сокращении ядерных арсеналов') < -0.2);
+  assert.ok(d('World leaders signed a climate agreement to cut carbon emissions and phase out coal') < -0.2);
+  assert.ok(d('The country announced it is withdrawing from the peace treaty and resumed hostilities') > 0.2);
+  // Трудовые переговоры — не международная разрядка.
+  assert.ok(Math.abs(d('Работники библиотеки провели забастовку с требованием повысить зарплату, переговоры продолжатся')) < 0.2);
+  assert.ok(Math.abs(d('Library workers went on strike for higher pay, and talks will continue next week')) < 0.2);
+});
