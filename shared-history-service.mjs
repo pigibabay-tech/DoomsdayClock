@@ -24,13 +24,17 @@ import {
 function parseFetchResult(raw) {
   if (Array.isArray(raw)) return { items: raw, meta: null };
   if (raw && Array.isArray(raw.items)) {
-    const meta = raw.sources
-      ? {
-        sources: raw.sources,
-        sourcesComplete: raw.complete === true
-      }
-      : null;
-    return { items: raw.items, meta: meta };
+    const meta = {};
+    if (raw.sources) {
+      meta.sources = raw.sources;
+      meta.sourcesComplete = raw.complete === true;
+    }
+    const aiRaw = Number(raw.aiScored);
+    if (raw.aiScored !== null && raw.aiScored !== undefined && raw.aiScored !== '' &&
+        Number.isFinite(aiRaw) && aiRaw >= 0) {
+      meta.aiScored = Math.round(aiRaw);
+    }
+    return { items: raw.items, meta: Object.keys(meta).length ? meta : null };
   }
   return { items: [], meta: null };
 }
@@ -73,7 +77,8 @@ export async function refreshSharedHistory({
       skipped: true,
       reason: 'empty_fetch',
       sources: sourceMeta ? emptySnapshot.sources || null : null,
-      sourcesComplete: sourceMeta ? emptySnapshot.sourcesComplete === true : null
+      sourcesComplete: sourceMeta ? emptySnapshot.sourcesComplete === true : null,
+      aiScored: sourceMeta && typeof emptySnapshot.aiScored === 'number' ? emptySnapshot.aiScored : null
     };
   }
 
@@ -99,7 +104,8 @@ export async function refreshSharedHistory({
     skipped: false,
     registryCounts: useRegistry ? registrySummary(nextRegistry).counts : null,
     sources: sourceMeta ? snapshot.sources || null : null,
-    sourcesComplete: sourceMeta ? snapshot.sourcesComplete === true : null
+    sourcesComplete: sourceMeta ? snapshot.sourcesComplete === true : null,
+    aiScored: sourceMeta && typeof snapshot.aiScored === 'number' ? snapshot.aiScored : null
   };
 }
 

@@ -127,7 +127,7 @@ export const MUTANTS = [
     replace: 'if (false && fetched.length === 0) {'
   },
   {
-    id: 'M20', critical: true, file: 'ai-proxy/netlify/functions/score.js',
+    id: 'M20', critical: true, file: 'ai-contract.cjs',
     description: 'нулевой score ИИ превращается в +1',
     find: 'if (direction === 0) score = 0;',
     replace: 'if (direction === 0) score = 1;'
@@ -185,6 +185,18 @@ export const MUTANTS = [
     description: 'событие без даты снова добавляет update и омолаживает lastSeen на каждом сборе',
     find: 'if (eventOwnTimeMs(ev) === null) {',
     replace: 'if (false && eventOwnTimeMs(ev) === null) {'
+  },
+  {
+    id: 'M30', critical: true, file: 'server-ai.mjs',
+    description: 'кэш ИИ больше не используется (повторный запрос за кэшированные оценки)',
+    find: 'if (hit && Number.isFinite(hit.t) && hit.t > 0 && (nowMs - hit.t) <= ttlMs) {',
+    replace: 'if (false && hit && Number.isFinite(hit.t) && hit.t > 0 && (nowMs - hit.t) <= ttlMs) {'
+  },
+  {
+    id: 'M31', critical: true, file: 'server-ai.mjs',
+    description: 'ошибка upstream ИИ роняет плановый снимок вместо тихого отката',
+    find: "    } catch (e) {\n      // Тихий откат к словарю: не роняем плановый снимок из-за ИИ.\n      break;\n    }",
+    replace: "    } catch (e) {\n      throw e;\n    }"
   }
 ];
 
@@ -192,7 +204,8 @@ const COPY_ITEMS = [
   'model.js', 'index.html', 'model-harness.mjs', 'model.test.mjs',
   'shared-history.mjs', 'shared-history-service.mjs', 'shared-history-netlify.mjs',
   'server-feeds.mjs', 'event-layer.mjs', 'benchmark.mjs', 'sw.js', 'manifest.json',
-  'calibration', 'ai-proxy/netlify/functions/score.js', 'package.json',
+  'calibration', 'ai-contract.cjs', 'server-ai.mjs',
+  'ai-proxy/netlify/functions/score.js', 'package.json',
   'netlify.toml', 'netlify/functions/score.js', 'mutation-test.mjs',
   'RELEASE-NOTES.md', 'crisis-registry.mjs'
 ];

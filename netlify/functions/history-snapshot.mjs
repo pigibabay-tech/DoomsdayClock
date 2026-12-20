@@ -12,7 +12,16 @@ export const config = {
 
 export default async function handler() {
   const store = getStore(SHARED_BLOBS_STORE);
-  const result = await runScheduledSharedHistory({ store });
+  // Серверный ИИ-скорер использует те же переменные окружения, что и
+  // ИИ-посредник; если ключа нет — тихий словарный откат.
+  const result = await runScheduledSharedHistory({
+    store,
+    ai: {
+      apiKey: process.env.AI_API_KEY || '',
+      apiUrl: process.env.AI_API_URL || undefined,
+      model: process.env.AI_MODEL || undefined
+    }
+  });
   const summary = {
     ok: true,
     count: result.count,
@@ -23,6 +32,8 @@ export default async function handler() {
     sources: result.sources || [],
     sourcesComplete: result.sourcesComplete === null || result.sourcesComplete === undefined
       ? null : result.sourcesComplete === true,
+    aiScored: result.aiScored || 0,
+    aiRequests: result.aiRequests || 0,
     registryCounts: result.registryCounts || null
   };
   // Журналируем итог планового запуска: без этого «пустой» тик неотличим от

@@ -1155,6 +1155,11 @@
       const sources = normalizeSnapshotSources(entry.sources);
       if (sources) snapshot.sources = sources;
       if (typeof entry.sourcesComplete === 'boolean') snapshot.sourcesComplete = entry.sourcesComplete;
+      const aiScoredRaw = Number(entry.aiScored);
+      if (entry.aiScored !== null && entry.aiScored !== undefined && entry.aiScored !== '' &&
+          Number.isFinite(aiScoredRaw) && aiScoredRaw >= 0) {
+        snapshot.aiScored = Math.round(aiScoredRaw);
+      }
       return snapshot;
     }
     function sanitizeHistory(value, limit = HISTORY_LIMIT) {

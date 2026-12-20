@@ -15,10 +15,20 @@ import { parseRssXml, isRssFeedXml, fetchServerFeedEvents, SERVER_RSS_ENDPOINTS 
 import {
   createBlobsHistoryAdapter,
   createBlobsRegistryAdapter,
+  createBlobsAiCacheAdapter,
   runScheduledSharedHistory,
   SHARED_BLOBS_KEY,
-  SHARED_REGISTRY_BLOBS_KEY
+  SHARED_REGISTRY_BLOBS_KEY,
+  SHARED_AI_CACHE_BLOBS_KEY
 } from './shared-history-netlify.mjs';
+import {
+  scoreEventsWithAi,
+  aiCacheKey,
+  sanitizeAiCache,
+  pruneAiCache,
+  applyAiResultToEvent,
+  AI_CACHE_TTL_MS
+} from './server-ai.mjs';
 import {
   EVENT_RECORD_SCHEMA_VERSION,
   normalizeEventRecord,
@@ -37,6 +47,7 @@ import {
 } from './crisis-registry.mjs';
 
 const requireFromHere = createRequire(import.meta.url);
+const aiContract = requireFromHere(path.join(ROOT, 'ai-contract.cjs'));
 
 const AS_OF = '2026-12-20T12:00:00.000Z';
 
@@ -367,6 +378,11 @@ test('shared-history-service: метаданные источников в сн�
   const legacy = model.sanitizeHistory([historySnapshot('2026-12-20T09:00:00.000Z', 80)])[0];
   assert.equal('sources' in legacy, false);
   assert.equal('sourcesComplete' in legacy, false);
+  // aiScored: неотрицательное целое сохраняется, мусор отбрасывается.
+  const withAi = model.sanitizeHistory([historySnapshot('2026-12-20T10:00:00.000Z', 80, { aiScored: 3 })])[0];
+  assert.equal(withAi.aiScored, 3);
+  const badAi = model.sanitizeHistory([historySnapshot('2026-12-20T10:00:00.000Z', 80, { aiScored: -2 })])[0];
+  assert.equal('aiScored' in badAi, false);
 });
 
 test('server-feeds: прямой XML-парсер RSS и фиксированный канонический состав лент', async () => {
@@ -562,6 +578,187 @@ test('shared-history-netlify: адаптер Blobs и плановый прог�
   assert.equal((await regAdapter.load()).crises.length, 0);
   await regAdapter.save({ crises: registryPayload.crises });
   assert.equal((await regAdapter.load()).crises.length, 1);
+});
+
+test('server-ai: батчи, кэш в хранилище, тихий откат и язык в ключе кэша', async () => {
+  const events = [];
+  for (let i = 0; i < 14; i++) {
+    events.push({
+      id: 'sai-' + i, title: 'Испытание ядерной ракеты номер ' + i, summary: 'описание ' + i,
+      sourceKey: 'feed.label.un', publishedAt: '2026-12-19T10:00:00Z'
+    });
+  }
+  const makeFetch = (callsLog) => async (url, opts) => {
+    callsLog.push({ url, opts, body: JSON.parse(opts.body) });
+    const userItems = JSON.parse(JSON.parse(opts.body).messages[1].content).items;
+    const results = userItems.map((it) => ({
+      id: it.id, score: -4, direction: -1, magnitude: 0.8, confidence: 0.75,
+      category: 'conflict', eventKey: 'evt-cache', resolves: 'cluster:old', reason: 'мир'
+    }));
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ results }) } }] }) };
+  };
+  let saved = null;
+  const calls = [];
+  const first = await scoreEventsWithAi(events, {
+    apiUrl: 'https://ai.example.test/chat', apiKey: 'k', model: 'test-model',
+    fetchImpl: makeFetch(calls),
+    loadCache: async () => ({}), saveCache: async (cache) => { saved = cache; },
+    now: () => '2026-12-20T12:00:00.000Z'
+  });
+  assert.equal(first.aiScored, 14);
+  assert.equal(first.aiRequests, 2, '14 событий — два батча по 12');
+  assert.equal(first.items[0].aiScore, -4);
+  assert.equal(first.items[0].severity, 0.8);
+  assert.equal(first.items[0].aiConfidence, 0.75);
+  assert.equal(first.items[0].aiCategory, 'conflict');
+  assert.equal(first.items[0].eventKey, 'evt-cache');
+  assert.deepEqual(first.items[0].resolves, ['cluster:old']);
+  assert.equal(first.items[0].direction, -1);
+  assert.equal(calls[0].url, 'https://ai.example.test/chat');
+  assert.equal(calls[0].body.model, 'test-model');
+  assert.equal(calls[0].opts.headers.Authorization, 'Bearer k');
+  assert.match(calls[0].body.messages[0].content, /Отвечай СТРОГО JSON/);
+  assert.ok(saved && Object.keys(saved).length === 14);
+  assert.ok(saved[aiCacheKey(events[0], 'ru')]);
+  assert.notEqual(aiCacheKey(events[0], 'en'), aiCacheKey(events[0], 'ru'),
+    'язык причины входит в ключ кэша');
+
+  // Второй запуск в пределах TTL — из кэша, без сети.
+  const calls2 = [];
+  const second = await scoreEventsWithAi(events, {
+    apiUrl: 'https://ai.example.test/chat', apiKey: 'k',
+    fetchImpl: makeFetch(calls2),
+    loadCache: async () => saved, saveCache: async () => { throw new Error('не должен сохранять'); },
+    now: () => '2026-12-20T13:00:00.000Z'
+  });
+  assert.equal(calls2.length, 0);
+  assert.equal(second.aiScored, 14);
+  assert.equal(second.aiRequests, 0);
+  assert.equal(second.items[3].aiScore, -4);
+
+  // Без ключа — словарный режим, сеть не дёргается.
+  let noKeyCalls = 0;
+  const noKey = await scoreEventsWithAi(events, {
+    fetchImpl: async () => { noKeyCalls++; throw new Error('no'); }
+  });
+  assert.equal(noKey.aiScored, 0);
+  assert.equal(noKeyCalls, 0);
+  assert.equal(noKey.items, events, 'исходные события возвращаются без изменений');
+
+  // Ошибка/таймаут upstream — тихий откат, без исключения.
+  const failed = await scoreEventsWithAi(events, {
+    apiKey: 'k', fetchImpl: async () => ({ ok: false, status: 500, json: async () => ({}) }),
+    loadCache: async () => ({}), saveCache: async () => {}
+  });
+  assert.equal(failed.aiScored, 0);
+  assert.equal(failed.aiRequests, 0);
+  const hung = await scoreEventsWithAi(events.slice(0, 2), {
+    apiKey: 'k', timeoutMs: 10, budgetMs: 50,
+    fetchImpl: (url, opts) => new Promise((resolve, reject) => {
+      opts.signal.addEventListener('abort', () => reject(new Error('aborted')));
+    }),
+    loadCache: async () => ({}), saveCache: async () => {}
+  });
+  assert.equal(hung.aiScored, 0);
+
+  // Битый кэш и истёкший TTL не ломают и не используются.
+  assert.deepEqual(plain(sanitizeAiCache(null)), {});
+  assert.deepEqual(plain(sanitizeAiCache({ bad: { s: 'x' } })), {});
+  const expired = pruneAiCache(saved, Date.parse('2026-12-20T12:00:00.000Z') + AI_CACHE_TTL_MS + 1, AI_CACHE_TTL_MS, 500);
+  assert.equal(Object.keys(expired).length, 0);
+  assert.equal(applyAiResultToEvent({ id: 'x', title: 't' }, { s: NaN }), null);
+}, { timeout: 5000 });
+
+test('ai-contract: язык причины в промпте и нормализация языка', () => {
+  assert.equal(aiContract.sanitizeLang('ru-RU'), 'ru');
+  assert.equal(aiContract.sanitizeLang('EN'), 'en');
+  assert.equal(aiContract.sanitizeLang('zh-CN'), 'zh');
+  assert.equal(aiContract.sanitizeLang('de'), 'ru');
+  assert.match(aiContract.buildSystemPrompt('ru'), /на русском языке/);
+  assert.match(aiContract.buildSystemPrompt('en'), /на английском языке/);
+  assert.match(aiContract.buildSystemPrompt('zh'), /на китайском \(упрощённом\) языке/);
+  assert.notEqual(aiContract.buildSystemPrompt('en'), aiContract.buildSystemPrompt('ru'));
+});
+
+test('shared-history-netlify: серверный ИИ в плановом снимке, кэш в Blobs и словарный откат', async () => {
+  const unXml = `<rss version="2.0"><channel><title>UN News</title>
+<item><title>Испытание ядерной ракеты</title><description>текст</description>
+<pubDate>Sat, 19 Dec 2026 12:00:00 GMT</pubDate><link>https://example.test/ai-un</link><guid>aiu</guid></item>
+</channel></rss>`;
+  const bbcXml = `<rss version="2.0"><channel><title>BBC World</title>
+<item><title>Испытание ядерной ракеты на полигоне</title><description>текст</description>
+<pubDate>Sat, 19 Dec 2026 13:00:00 GMT</pubDate><link>https://example.test/ai-bbc</link><guid>aib</guid></item>
+</channel></rss>`;
+  const feedFetch = async (url) => {
+    if (String(url).includes('news.un.org')) return { ok: true, text: async () => unXml };
+    if (String(url).includes('bbci.co.uk')) return { ok: true, text: async () => bbcXml };
+    throw new Error('unexpected url ' + url);
+  };
+  let aiCalls = 0;
+  const aiFetch = async (url, opts) => {
+    aiCalls++;
+    const body = JSON.parse(opts.body);
+    const items = JSON.parse(body.messages[1].content).items;
+    const results = items.map((it) => ({
+      id: it.id, score: -4, direction: -1, magnitude: 0.8, confidence: 0.7,
+      category: 'conflict', reason: 'мир'
+    }));
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ results }) } }] }) };
+  };
+  const fetchImpl = (url, opts) => {
+    if (String(url).startsWith('https://ai.example.test')) return aiFetch(url, opts);
+    return feedFetch(url);
+  };
+  const storeMap = new Map();
+  const store = {
+    get: async (k) => storeMap.get('ai-' + k) ?? null,
+    set: async (k, v) => { storeMap.set('ai-' + k, v); }
+  };
+  const result = await runScheduledSharedHistory({
+    store, fetchImpl, now: () => '2026-12-20T12:00:00.000Z',
+    ai: { apiKey: 'k', apiUrl: 'https://ai.example.test/chat', model: 'test-model' }
+  });
+  assert.equal(result.fetchedCount, 2);
+  assert.equal(result.complete, true);
+  assert.equal(result.aiScored, 2);
+  assert.equal(aiCalls, 1);
+  assert.equal(result.snapshot.aiScored, 2);
+  assert.ok(result.snapshot.index < 50, 'ИИ оценил оба события как разрядку (index=' + result.snapshot.index + ')');
+  const historyPayload = JSON.parse(storeMap.get('ai-' + SHARED_BLOBS_KEY));
+  assert.equal(historyPayload.snapshots[0].aiScored, 2);
+  assert.equal(historyPayload.snapshots[0].sourcesComplete, true);
+  const cachePayload = JSON.parse(storeMap.get('ai-' + SHARED_AI_CACHE_BLOBS_KEY));
+  assert.equal(Object.keys(cachePayload).length, 2);
+  const cacheAdapter = createBlobsAiCacheAdapter(store);
+  assert.equal(Object.keys(await cacheAdapter.load()).length, 2);
+
+  // Второй тик в пределах TTL — оценки из кэша, новых запросов к ИИ нет.
+  const second = await runScheduledSharedHistory({
+    store, fetchImpl, now: () => '2026-12-20T12:30:00.000Z',
+    ai: { apiKey: 'k', apiUrl: 'https://ai.example.test/chat', model: 'test-model' }
+  });
+  assert.equal(aiCalls, 1, 'кэш ИИ не тратит запросы повторно');
+  assert.equal(second.snapshot.aiScored, 2);
+
+  // Сбой ИИ (upstream 500) — тихий словарный откат: снимок считается, aiScored=0.
+  const failStore = {
+    get: async (k) => storeMap.get('fail-' + k) ?? null,
+    set: async (k, v) => { storeMap.set('fail-' + k, v); }
+  };
+  const failed = await runScheduledSharedHistory({
+    store: failStore,
+    fetchImpl: async (url, opts) => {
+      if (String(url).startsWith('https://ai.example.test')) {
+        return { ok: false, status: 500, json: async () => ({}) };
+      }
+      return feedFetch(url);
+    },
+    now: () => '2026-12-20T12:00:00.000Z',
+    ai: { apiKey: 'k', apiUrl: 'https://ai.example.test/chat', model: 'test-model' }
+  });
+  assert.equal(failed.snapshot.status, 'ok');
+  assert.equal(failed.snapshot.aiScored, 0);
+  assert.ok(failed.snapshot.index > 50, 'без ИИ словарь считает эскалацию');
 });
 
 test('client shared history: общая история — основной источник, локальная — fallback', async () => {
