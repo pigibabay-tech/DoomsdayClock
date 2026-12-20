@@ -15,10 +15,19 @@ export function buildSharedSnapshot(items, asOf, baseSeconds = model.BASE_SECOND
   const assessment = model.assessmentFromClockResult(result);
   const snap = model.snapshotFromClockResult(result, baseSeconds);
   if (!snap) return null;
+  const vectors = {};
+  Object.keys(result.vectorTotals || {}).forEach((cat) => {
+    const v = result.vectorTotals[cat] || {};
+    vectors[cat] = {
+      sumDelta: Math.round((v.sumDelta || 0) * 100) / 100,
+      count: v.count || 0
+    };
+  });
   return {
     ...snap,
     schemaVersion: SHARED_HISTORY_SCHEMA_VERSION,
-    crisisCounts: assessment ? assessment.crisisCounts : {}
+    crisisCounts: assessment ? assessment.crisisCounts : {},
+    vectors: vectors
   };
 }
 

@@ -1381,10 +1381,18 @@
         'clock.qualityHint': `Уверенность показывает достаточность данных: при малом числе значимых новостей оценка ближе к официальному базису. Это не вероятность.`,
         'clock.updatedAt': `Обновлено: {time}`,
         'clock.updatedHint': `Время последнего пересчёта часов по текущему списку новостей.`,
+        'source.server': `Серверный расчёт (общий) · {time}`,
+        'source.serverPartial': `Серверный расчёт (общий) · {time} · данные неполные`,
+        'source.local': `Локальный расчёт · {time}`,
+        'source.serverHint': `Показание часов — последний общий снимок сервера по расписанию; одинаково для всех посетителей.`,
+        'source.serverPartialHint': `Сервер получил не все канонические источники — показание может быть неполным.`,
+        'source.localHint': `Показан локальный расчёт по загруженным новостям: общая серверная история ещё не загружена или недоступна.`,
         'history.title': `ИСТОРИЯ ПОКАЗАНИЙ`,
         'history.empty': `Снимков пока нет — история появится после расчёта часов.`,
         'history.hint': `Каждая точка — замер индекса угрозы 0–100. Онлайн — общая история (сервер, раз в 30 минут); без сети — сохранённая в браузере.`,
         'history.meta': `Снимков: {n} · последнее изменение: {time}`,
+        'history.metaShared': `Снимков: {n} · последнее изменение: {time} · общая (сервер)`,
+        'history.metaLocal': `Снимков: {n} · последнее изменение: {time} · локальная`,
         'history.aria': `График истории показаний часов`,
         'telemetry.title': `ТЕЛЕМЕТРИЯ 5 ВЕКТОРОВ УГРОЗ`,
         'defcon.5': `СТАБИЛЬНЫЙ`,
@@ -1560,10 +1568,18 @@
         'clock.qualityHint': `Confidence shows how much data there is: with few significant items the estimate stays closer to the official baseline. It is not a probability.`,
         'clock.updatedAt': `Updated: {time}`,
         'clock.updatedHint': `Time of the latest recalculation of the clock from the current news list.`,
+        'source.server': `Server calculation (shared) · {time}`,
+        'source.serverPartial': `Server calculation (shared) · {time} · data incomplete`,
+        'source.local': `Local calculation · {time}`,
+        'source.serverHint': `The clock reading is the latest shared server snapshot on schedule; the same for all visitors.`,
+        'source.serverPartialHint': `The server missed some canonical sources — the reading may be incomplete.`,
+        'source.localHint': `Showing the local calculation from loaded news: shared server history is not loaded yet or unavailable.`,
         'history.title': `READING HISTORY`,
         'history.empty': `No snapshots yet — history will appear after the clock is calculated.`,
         'history.hint': `Each point is a threat-index reading from 0 to 100. Online — shared history (server, every 30 minutes); offline — the copy saved in this browser.`,
         'history.meta': `Snapshots: {n} · last change: {time}`,
+        'history.metaShared': `Snapshots: {n} · last change: {time} · shared (server)`,
+        'history.metaLocal': `Snapshots: {n} · last change: {time} · local`,
         'history.aria': `Clock reading history chart`,
         'telemetry.title': `5 THREAT VECTORS TELEMETRY`,
         'defcon.5': `STABLE`,
@@ -1739,10 +1755,18 @@
         'clock.qualityHint': `置信度表示数据的充分程度：重要新闻越少，估计越接近官方基准。这不是概率。`,
         'clock.updatedAt': `更新于 {time}`,
         'clock.updatedHint': `根据当前新闻列表最后一次重新计算时钟的时间。`,
+        'source.server': `服务器计算（共享）· {time}`,
+        'source.serverPartial': `服务器计算（共享）· {time} · 数据不完整`,
+        'source.local': `本地计算 · {time}`,
+        'source.serverHint': `时钟读数来自服务器按计划生成的最新共享快照，所有访客一致。`,
+        'source.serverPartialHint': `服务器缺少部分固定来源，读数可能不完整。`,
+        'source.localHint': `显示基于已加载新闻的本地计算：服务器共享历史尚未加载或不可用。`,
         'history.title': `读数历史`,
         'history.empty': `暂无快照——计算时钟后将显示历史。`,
         'history.hint': `每个点是一次 0–100 的威胁指数读数。在线时显示共享历史（服务器每 30 分钟更新）；离线时显示此浏览器保存的记录。`,
         'history.meta': `快照：{n} · 最近变化：{time}`,
+        'history.metaShared': `快照：{n} · 最近变化：{time} · 共享（服务器）`,
+        'history.metaLocal': `快照：{n} · 最近变化：{time} · 本地`,
         'history.aria': `时钟读数历史图表`,
         'telemetry.title': `五大威胁领域遥测`,
         'defcon.5': `稳定`,
@@ -2035,6 +2059,7 @@
       totalCount: 0,
       confidence: 0,
       assessment: null,
+      vectorTotals: null,
       // Момент расчёта и время последнего обновления показаний.
       // Системные часы читаются только на границе (recomputeClock), сам расчёт
       // получает asOf параметром и не зависит от текущего времени.
@@ -2750,6 +2775,65 @@
       } catch (e) {}
     }
 
+    // Каноническое показание часов: последний серверный снимок общей истории
+    // (одинаков для всех посетителей). Локальный расчёт — запасной вариант,
+    // когда сервер недоступен, и в сценарном режиме (вымышленные события не
+    // подменяются реальным снимком).
+    function latestSharedSnapshot() {
+      const shared = sanitizeHistory(state.sharedHistory || [], HISTORY_LIMIT)
+        .filter((s) => s.modelVersion === MODEL_VERSION);
+      return shared.length ? shared[shared.length - 1] : null;
+    }
+
+    function displayReading() {
+      if (!state.activeScenario) {
+        const snap = latestSharedSnapshot();
+        if (snap) {
+          const assessment = {
+            schemaVersion: 1,
+            modelVersion: snap.modelVersion,
+            asOf: snap.asOf,
+            status: snap.status,
+            index: snap.index,
+            direction: snap.direction,
+            confidence: snap.confidence,
+            significantCount: snap.significantCount,
+            totalCount: snap.totalCount,
+            excludedCount: 0,
+            crisisCounts: snap.crisisCounts || null
+          };
+          return {
+            source: 'server',
+            partial: snap.sourcesComplete === false,
+            snapshot: snap,
+            asOf: snap.asOf,
+            seconds: snap.seconds,
+            shift: snap.shift,
+            confidence: snap.confidence,
+            significantCount: snap.significantCount,
+            totalCount: snap.totalCount,
+            baseSeconds: snap.baseSeconds,
+            assessment: assessment,
+            vectorTotals: snap.vectors || null
+          };
+        }
+      }
+      return {
+        source: 'local',
+        partial: false,
+        snapshot: null,
+        asOf: state.asOf,
+        seconds: state.currentSeconds,
+        shift: state.calculatedShift,
+        confidence: state.confidence,
+        significantCount: state.significantCount,
+        totalCount: state.totalCount,
+        baseSeconds: state.baseSeconds,
+        assessment: state.assessment,
+        vectorTotals: state.vectorTotals || null
+      };
+    }
+
     // Подхватывает историю, которую обновила другая вкладка того же браузера
     // (событие storage приходит только в остальные вкладки).
     // Общая история (если SHARED_HISTORY_URL настроен): только чтение, при
@@ -2805,7 +2889,8 @@
         if (shared && shared.length > 0) {
           state.sharedHistory = shared;
           saveSharedHistoryCache(shared);
-          renderHistoryChart();
+          // Серверный снимок — основное показание: обновляем часы/индекс/DEFCON.
+          updateUI();
           return true;
         }
         if (attempt < SHARED_HISTORY_RETRIES) {
@@ -2833,6 +2918,7 @@
       state.totalCount = result.totalCount;
       state.confidence = result.confidence;
       state.assessment = assessmentFromClockResult(result);
+      state.vectorTotals = result.vectorTotals;
       state.asOf = result.asOf;
       state.updatedAt = result.asOf;
 
@@ -2998,7 +3084,9 @@
         typeof s.index === 'number' && Number.isFinite(s.index));
 
       if (metaEl) {
-        metaEl.textContent = t('history.meta', {
+        const sharedView = sanitizeHistory(state.sharedHistory || [], HISTORY_LIMIT)
+          .filter((s) => s.modelVersion === MODEL_VERSION);
+        metaEl.textContent = t(sharedView.length ? 'history.metaShared' : 'history.metaLocal', {
           n: all.length,
           time: all.length ? formatSnapshotTime(all[all.length - 1].asOf) : '—'
         });
@@ -3103,17 +3191,21 @@
     }
 
     function updateUI(vectorTotals) {
-      const timeStr = formatClockTime(state.currentSeconds);
-      document.getElementById('digitalClockTime').textContent = timeStr;
-      
-      document.getElementById('digitalSeconds').textContent = formatSecondsToMidnight(state.currentSeconds);
+      const timeEl = document.getElementById('digitalClockTime');
+      if (!timeEl) return; // тестовый vm-харнес без DOM: обновлять нечего
+      const reading = displayReading();
+      const readingAssessment = reading.assessment;
+      const timeStr = formatClockTime(reading.seconds);
+      timeEl.textContent = timeStr;
+
+      document.getElementById('digitalSeconds').textContent = formatSecondsToMidnight(reading.seconds);
 
       const defconEl = document.getElementById('defconBadge');
       const levelEl = document.getElementById('threatLevelBadge');
       const deltaMetaEl = document.getElementById('clockDeltaMeta');
 
-      const defcon = state.assessment && state.assessment.status === 'ok'
-        ? defconLevelForIndex(state.assessment.index) : null;
+      const defcon = readingAssessment && readingAssessment.status === 'ok'
+        ? defconLevelForIndex(readingAssessment.index) : null;
       const defconStyles = {
         1: { labelKey: 'defcon.1', bg: '#4a0f16', color: '#ff334b' },
         2: { labelKey: 'defcon.2', bg: '#421808', color: '#ff7537' },
@@ -3136,10 +3228,10 @@
       levelEl.style.color = defconColor;
 
       const assessEl = document.getElementById('threatAssessment');
-      if (assessEl && state.assessment) {
-        const a = state.assessment;
+      if (assessEl && readingAssessment) {
+        const a = readingAssessment;
         if (a.status === 'ok' && a.index !== null) {
-          // Для тренда берём объединённую локальную+общую историю текущей версии.
+          // Тренд — по той же истории, что показана в графике (общая или локальная).
           const trend = computeThreatTrend(viewHistoryList());
           const trendKey = trend.status !== 'ok' ? 'assessment.trendNew'
             : (trend.direction > 0 ? 'assessment.trendUp'
@@ -3157,19 +3249,19 @@
         assessEl.setAttribute('aria-label', assessEl.textContent);
       }
       const crisisEl = document.getElementById('threatCrisisSummary');
-      if (crisisEl && state.assessment) {
-        const c = state.assessment.crisisCounts || {};
-        crisisEl.textContent = t('assessment.crises', {
+      if (crisisEl && readingAssessment) {
+        const c = readingAssessment.crisisCounts;
+        crisisEl.textContent = c ? t('assessment.crises', {
           active: c.active || 0,
           stale: c.stale || 0,
           conflict: c.conflict || 0
-        });
+        }) : '';
       }
 
-      const shiftPrefix = state.calculatedShift >= 0 ? "+" : "";
+      const shiftPrefix = reading.shift >= 0 ? "+" : "";
       deltaMetaEl.textContent = t('clock.basis', {
-        base: state.baseSeconds,
-        shift: shiftPrefix + state.calculatedShift
+        base: reading.baseSeconds,
+        shift: shiftPrefix + reading.shift
       });
 
       // Прозрачность расчёта: сколько новостей реально влияет и насколько
@@ -3177,9 +3269,9 @@
       const qualityEl = document.getElementById('clockDataQuality');
       if (qualityEl) {
         qualityEl.textContent = t('clock.quality', {
-          sig: state.significantCount || 0,
-          total: state.totalCount || 0,
-          conf: Math.round((state.confidence || 0) * 100)
+          sig: reading.significantCount || 0,
+          total: reading.totalCount || 0,
+          conf: Math.round((reading.confidence || 0) * 100)
         });
         qualityEl.title = t('clock.qualityHint');
         qualityEl.setAttribute('aria-label', t('clock.qualityHint'));
@@ -3187,18 +3279,28 @@
 
       const updatedEl = document.getElementById('vectorLastUpdate');
       if (updatedEl) {
-        updatedEl.textContent = t('clock.updatedAt', {
-          time: new Date(state.updatedAt || Date.now()).toLocaleTimeString()
-        });
-        updatedEl.title = t('clock.updatedHint');
-        updatedEl.setAttribute('aria-label', t('clock.updatedHint'));
+        if (reading.source === 'server') {
+          const time = formatSnapshotTime(reading.asOf);
+          updatedEl.textContent = t(reading.partial ? 'source.serverPartial' : 'source.server', { time: time });
+          const hint = t(reading.partial ? 'source.serverPartialHint' : 'source.serverHint');
+          updatedEl.title = hint;
+          updatedEl.setAttribute('aria-label', hint);
+        } else {
+          updatedEl.textContent = t('source.local', {
+            time: new Date(reading.asOf || Date.now()).toLocaleTimeString()
+          });
+          const hint = t('source.localHint');
+          updatedEl.title = hint;
+          updatedEl.setAttribute('aria-label', hint);
+        }
       }
 
+      const vectorsData = reading.vectorTotals || vectorTotals || state.vectorTotals;
       const container = document.getElementById('vectorsContainer');
       container.innerHTML = '';
 
       for (const [key, cat] of Object.entries(THREAT_CATEGORIES)) {
-        const data = vectorTotals ? vectorTotals[key] : { sumDelta: 0, count: 0 };
+        const data = vectorsData ? vectorsData[key] : { sumDelta: 0, count: 0 };
         const rawImpact = data ? Math.round(data.sumDelta * 10) / 10 : 0;
         
         let percent = Math.min(100, Math.max(10, Math.round(50 + rawImpact * 5)));
@@ -3227,7 +3329,7 @@
 
       renderNewsList();
       renderHistoryChart();
-      drawClockCanvas(state.currentSeconds);
+      drawClockCanvas(reading.seconds);
     }
 
     // Метка «оценено ИИ» для карточки новости.
@@ -4059,7 +4161,7 @@
       });
 
       setInterval(() => {
-        drawClockCanvas(state.currentSeconds);
+        drawClockCanvas(displayReading().seconds);
       }, 1000);
 
       // При изменении ширины окна перерисовываем мини-график истории,

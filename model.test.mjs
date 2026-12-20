@@ -383,6 +383,23 @@ test('shared-history-service: метаданные источников в сн�
   assert.equal(withAi.aiScored, 3);
   const badAi = model.sanitizeHistory([historySnapshot('2026-12-20T10:00:00.000Z', 80, { aiScored: -2 })])[0];
   assert.equal('aiScored' in badAi, false);
+
+  // crisisCounts и vectors серверного снимка сохраняются и санируются.
+  const built = buildSharedSnapshot([escalationItem({ id: 'ss-1' })], AS_OF);
+  assert.ok(built.vectors && built.vectors.nuclear.count === 1, 'векторы есть в снимке');
+  const ss = plain(model.sanitizeHistory([built])[0]);
+  assert.equal(ss.crisisCounts.stale, 1, 'событие 10 дней назад — stale, не active');
+  assert.equal(ss.crisisCounts.active, 0);
+  assert.ok(ss.vectors && ss.vectors.nuclear.sumDelta > 0);
+  assert.equal(ss.vectors.conflict.sumDelta, 0);
+  const badVec = plain(model.sanitizeHistory([historySnapshot('2026-12-20T10:00:00.000Z', 80, {
+    crisisCounts: { active: 'x', stale: -1 },
+    vectors: { nuclear: { sumDelta: 'bad', count: -3 } }
+  })])[0]);
+  assert.deepEqual(badVec.crisisCounts, { active: 0, stale: 0, resolved: 0, conflict: 0 });
+  assert.equal(badVec.vectors.nuclear.sumDelta, 0);
+  assert.equal(badVec.vectors.nuclear.count, 0);
+  assert.equal('vectors' in plain(model.sanitizeHistory([historySnapshot('2026-12-20T09:00:00.000Z', 80)])[0]), false);
 });
 
 test('server-feeds: прямой XML-парсер RSS и фиксированный канонический состав лент', async () => {
@@ -789,6 +806,100 @@ test('client shared history: общая история — основной ис
   assert.equal(out.ok, true);
   assert.equal(out.failed, null);
   assert.deepEqual(out.localOnlyAsOf, [tLocal], 'без сервера — запасная локальная история');
+});
+
+test('client canonical: серверный снимок — основное показание UI, локальный — fallback', async () => {
+  const fresh = loadModel();
+  const snap = historySnapshot('2026-12-20T10:00:00.000Z', 81, {
+    index: 58.5, direction: -1, status: 'ok', confidence: 0.2,
+    significantCount: 1, totalCount: 2,
+    sourcesComplete: false, aiScored: 1,
+    crisisCounts: { active: 1, stale: 1, resolved: 0, conflict: 0 },
+    vectors: {
+      nuclear: { sumDelta: -1.5, count: 1 }, conflict: { sumDelta: 0, count: 0 },
+      climate: { sumDelta: 0, count: 0 }, technology: { sumDelta: 0, count: 0 },
+      biology: { sumDelta: 0, count: 0 }
+    }
+  });
+  const out = plain(fresh.evaluate(`(() => {
+    renderNewsList = function () {};
+    renderHistoryChart = function () {};
+    drawClockCanvas = function () {};
+    document.createElement = () => ({ innerHTML: '', appendChild() {} });
+    const els = {};
+    ['digitalClockTime', 'digitalSeconds', 'defconBadge', 'threatLevelBadge',
+      'threatAssessment', 'threatCrisisSummary', 'clockDeltaMeta', 'clockDataQuality',
+      'vectorLastUpdate', 'vectorsContainer'].forEach((id) => {
+      els[id] = { textContent: '', innerHTML: '', title: '', style: {}, attrs: {},
+        setAttribute(k, v) { this.attrs[k] = v; }, appendChild() {} };
+    });
+    document.getElementById = (id) => els[id] || null;
+    state.lang = 'ru';
+    state.activeScenario = null;
+    state.sharedHistory = [];
+    state.assessment = {
+      schemaVersion: 1, modelVersion: MODEL_VERSION, asOf: '2026-12-20T09:00:00.000Z',
+      status: 'ok', index: 70, direction: 1, confidence: 0.5,
+      significantCount: 2, totalCount: 2,
+      crisisCounts: { active: 2, stale: 0, resolved: 0, conflict: 0 }
+    };
+    state.currentSeconds = 70;
+    state.calculatedShift = 15;
+    state.asOf = '2026-12-20T09:00:00.000Z';
+    state.updatedAt = '2026-12-20T09:00:00.000Z';
+    state.confidence = 0.5;
+    state.significantCount = 2;
+    state.totalCount = 2;
+    state.vectorTotals = { nuclear: { sumDelta: 1, count: 1 } };
+    const localReading = displayReading();
+    updateUI(state.vectorTotals);
+    const localUi = {
+      assess: els.threatAssessment.textContent,
+      updated: els.vectorLastUpdate.textContent,
+      crisis: els.threatCrisisSummary.textContent
+    };
+    state.sharedHistory = [${JSON.stringify(snap)}];
+    const serverReading = displayReading();
+    updateUI();
+    const serverUi = {
+      assess: els.threatAssessment.textContent,
+      updated: els.vectorLastUpdate.textContent,
+      title: els.vectorLastUpdate.title,
+      crisis: els.threatCrisisSummary.textContent,
+      defcon: els.defconBadge.textContent,
+      quality: els.clockDataQuality.textContent
+    };
+    state.activeScenario = 'caribbean';
+    const scenarioReading = displayReading();
+    state.activeScenario = null;
+    document.getElementById = () => null;
+    return {
+      localReading: { source: localReading.source, seconds: localReading.seconds },
+      localUi,
+      serverReading: {
+        source: serverReading.source, seconds: serverReading.seconds,
+        partial: serverReading.partial, nuclearSum: serverReading.vectorTotals.nuclear.sumDelta
+      },
+      serverUi,
+      scenarioSource: scenarioReading.source
+    };
+  })()`));
+  assert.equal(out.localReading.source, 'local', 'без общей истории — локальный расчёт');
+  assert.equal(out.localReading.seconds, 70);
+  assert.ok(out.localUi.assess.includes('70.0'), out.localUi.assess);
+  assert.equal(out.serverReading.source, 'server', 'с общей историей — серверный снимок');
+  assert.equal(out.serverReading.seconds, 81);
+  assert.equal(out.serverReading.partial, true);
+  assert.equal(out.serverReading.nuclearSum, -1.5, 'векторы берутся из серверного снимка');
+  assert.ok(out.serverUi.assess.includes('58.5'), out.serverUi.assess);
+  assert.ok(out.serverUi.updated.includes('Серверный расчёт'), out.serverUi.updated);
+  assert.ok(out.serverUi.updated.includes('неполные'), out.serverUi.updated);
+  assert.ok(out.serverUi.crisis.includes('активных 1'), out.serverUi.crisis);
+  assert.ok(out.serverUi.crisis.includes('устаревших 1'), out.serverUi.crisis);
+  assert.equal(out.serverUi.defcon, 'DEFCON 3', 'индекс 58.5 → ≥50 → DEFCON 3');
+  assert.ok(out.serverUi.quality.includes('из 2'), out.serverUi.quality);
+  assert.ok(out.serverUi.quality.includes('20%'), out.serverUi.quality);
+  assert.equal(out.scenarioSource, 'local', 'в сценарном режиме серверный снимок не подменяет сценарий');
 });
 
 test('viewHistoryList: локальный fallback прорежен до шага 30 минут', () => {

@@ -1114,6 +1114,29 @@
       });
       return out.length ? out : null;
     }
+    function normalizeSnapshotCrisisCounts(value) {
+      if (!value || typeof value !== 'object') return null;
+      const out = {};
+      ['active', 'stale', 'resolved', 'conflict'].forEach((key) => {
+        const n = Number(value[key]);
+        out[key] = Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+      });
+      return out;
+    }
+    function normalizeSnapshotVectors(value) {
+      if (!value || typeof value !== 'object') return null;
+      const out = {};
+      Object.keys(THREAT_CATEGORIES).forEach((cat) => {
+        const raw = value[cat];
+        const sum = raw && typeof raw === 'object' ? Number(raw.sumDelta) : NaN;
+        const cnt = raw && typeof raw === 'object' ? Number(raw.count) : NaN;
+        out[cat] = {
+          sumDelta: Number.isFinite(sum) ? Math.round(sum * 100) / 100 : 0,
+          count: Number.isFinite(cnt) && cnt >= 0 ? Math.round(cnt) : 0
+        };
+      });
+      return out;
+    }
     function normalizeSnapshotEntry(entry) {
       if (!entry || typeof entry !== 'object') return null;
       const time = Date.parse(entry.asOf);
@@ -1160,6 +1183,10 @@
           Number.isFinite(aiScoredRaw) && aiScoredRaw >= 0) {
         snapshot.aiScored = Math.round(aiScoredRaw);
       }
+      const crisisCounts = normalizeSnapshotCrisisCounts(entry.crisisCounts);
+      if (crisisCounts) snapshot.crisisCounts = crisisCounts;
+      const vectors = normalizeSnapshotVectors(entry.vectors);
+      if (vectors) snapshot.vectors = vectors;
       return snapshot;
     }
     function sanitizeHistory(value, limit = HISTORY_LIMIT) {
