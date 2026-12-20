@@ -1,6 +1,6 @@
 {
   "name": "doomsday-clock",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "private": true,
   "description": "DoomsdayClock — статический монитор угроз; пакет нужен только для Netlify Scheduled Function общей истории",
   "license": "MIT",

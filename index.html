@@ -2425,14 +2425,27 @@
 
 
     // Подпись даты для карточки/окна: пустая дата показывается как
-    // «Дата не указана», а не как «Сегодня».
+    // «Дата не указана», а не как «Сегодня». Даты в ленте приходят в ISO
+    // (YYYY-MM-DD) — на экране показываем привычный для языка порядок:
+    // RU 20.12.2026, EN 20 Dec 2026, ZH 2026年12月20日 (не «сначала год»).
     function newsDateLabel(item) {
       if (!item) return t('news.unknownDate');
       const raw = item.date || item.publishedAt || null;
       if (!raw) return t('news.unknownDate');
       const text = String(raw);
-      if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
-      return text;
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+      if (!m) return text;
+      const year = m[1];
+      const monthNum = Number(m[2]);
+      const dayNum = Number(m[3]);
+      if (!(monthNum >= 1 && monthNum <= 12) || !(dayNum >= 1 && dayNum <= 31)) return text;
+      if (state.lang === 'zh') return `${year}年${monthNum}月${dayNum}日`;
+      if (state.lang === 'en') {
+        const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+          'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return `${dayNum} ${months[monthNum - 1]} ${year}`;
+      }
+      return `${m[3]}.${m[2]}.${year}`;
     }
 
     // Вес источника по ключу (см. SOURCE_WEIGHTS).

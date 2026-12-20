@@ -1127,10 +1127,10 @@ test('деплой: netlify.toml, обёртка score и URL общей ист�
   assert.equal(wrapper.handler, direct.handler, 'обёртка указывает на тот же обработчик');
   const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  assert.equal(manifest.version, '1.6.0');
-  assert.equal(pkg.version, '1.6.0');
+  assert.equal(manifest.version, '1.6.1');
+  assert.equal(pkg.version, '1.6.1');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v17'"));
+  assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v18'"));
   assert.ok(fs.existsSync(path.join(ROOT, 'RELEASE-NOTES.md')));
 });
 
@@ -2912,6 +2912,37 @@ test('fetchLiveNews: RSS без pubDate не получает сегодняшн
   assert.equal(result.precision, 'unknown');
   assert.equal(result.label, 'Дата не указана');
   assert.equal(result.availableAt !== null, true);
+});
+
+test('newsDateLabel: даты в ленте показываются по-человечески и по языку, а не ISO', () => {
+  const fresh = loadModel();
+  const out = plain(fresh.evaluate(`(() => {
+    const item = { date: '2026-03-05', publishedAt: '2026-03-05T10:00:00.000Z' };
+    const isoOnly = { publishedAt: '2026-12-20T08:00:00.000Z' };
+    state.lang = 'ru';
+    const ru = newsDateLabel(item);
+    state.lang = 'en';
+    const en = newsDateLabel(item);
+    state.lang = 'zh';
+    const zh = newsDateLabel(item);
+    state.lang = 'ru';
+    return {
+      ru: ru, en: en, zh: zh,
+      isoOnlyRu: newsDateLabel(isoOnly),
+      unknown: newsDateLabel({}),
+      missing: newsDateLabel(null),
+      freeText: newsDateLabel({ date: 'Дата сценария' }),
+      bad: newsDateLabel({ date: '2026-13-40' })
+    };
+  })()`));
+  assert.equal(out.ru, '05.03.2026');
+  assert.equal(out.en, '5 Mar 2026');
+  assert.equal(out.zh, '2026年3月5日');
+  assert.equal(out.isoOnlyRu, '20.12.2026');
+  assert.equal(out.unknown, 'Дата не указана');
+  assert.equal(out.missing, 'Дата не указана');
+  assert.equal(out.freeText, 'Дата сценария');
+  assert.equal(out.bad, '2026-13-40');
 });
 
 test('fetchLiveNews: прямой Reddit получает publishedAt/availableAt и схему v1', async () => {
