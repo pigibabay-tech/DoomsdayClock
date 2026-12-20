@@ -555,8 +555,9 @@ Lambda-обработчик получал fail-closed 503), `d98dc9a` (свод
 `sourcesComplete=true`, `aiScored=52`, `vectors`/`crisisCounts`); живой POST
 посредника с разрешённым Origin → 200 (причина на английском при `lang=en`),
 без/чужой Origin → 403; реальный браузер показывает «Серверный расчёт (общий)»
-и DEFCON 2. Тег/GitHub Release/снимок `_archive` на момент записи ещё не
-выпущены — по отдельному «да».
+и DEFCON 2. Релиз опубликован 20.12.2026 (после отдельного «да»): тег `v1.6.0`,
+GitHub Release Latest с ассетом `doomsday-clock-v1.6.0.zip`, локальный снимок
+`_archive\doomsday-clock-v1.6.0-2026-12-20.zip`.
 
 ## Проверка модели
 
