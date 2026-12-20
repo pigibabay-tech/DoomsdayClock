@@ -62,7 +62,7 @@ calculation still work.
   shown (labelled “local”). The two are never merged; snapshots from an older
   model version are not shown. Fictional scenarios are not written to the
   history, and removing a news item by hand does not add a point to the chart.
-- **News list** — the events currently taken into account.
+- **News list** — the feed in this browser; the shared server clock reading is calculated separately from the server's own events (the local calculation uses this feed).
 
 ### Interface language
 
