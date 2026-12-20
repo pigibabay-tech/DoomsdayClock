@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import { loadModel, HTML_PATH, ROOT } from './model-harness.mjs';
 import {
@@ -4059,4 +4060,217 @@ test('прозрачность UI: дисклеймер, скрытые сцен
     assert.ok(en.includes(key), `EN: нет ключа ${key}`);
     assert.ok(zh.includes(key), `ZH: нет ключа ${key}`);
   }
+});
+
+test('края N1/N2: пригодность события только по строкам/id-числу; чистка кэша ИИ от пустых и опасных ключей', async () => {
+  assert.equal(model.normalizeEvent({ id: {} }), null, 'id-объект не содержимое');
+  assert.equal(model.normalizeEvent({ summary: 0 }), null, 'числовой summary 0 не содержимое');
+  assert.equal(model.normalizeEvent({ title: ['x'] }), null);
+  assert.ok(model.normalizeEvent({ id: 'n1-ok' }));
+  assert.ok(model.normalizeEvent({ id: 42 }));
+
+  let saved = null;
+  const res = await refreshSharedHistory({
+    load: async () => [],
+    save: async (h) => { saved = h; },
+    fetchItems: async () => [
+      { id: {}, summary: 0 },
+      escalationItem({ id: 'n1-real', date: '2026-12-20', sourceKey: 'feed.label.un' })
+    ],
+    now: () => '2026-12-20T12:00:00.000Z'
+  });
+  assert.equal(res.skipped, false);
+  assert.equal(res.snapshot.events.length, 1);
+  assert.equal(saved.length, 1);
+
+  const good = {
+    s: 2, c: 'conflict', r: '', dir: 1, mag: 0.4, conf: 0.5,
+    ek: null, res: null, t: Date.parse('2026-12-20T00:00:00.000Z')
+  };
+  const raw = { '': good, 'ok:key': good, 'bad': null };
+  Object.defineProperty(raw, '__proto__', { value: good, enumerable: true });
+  Object.defineProperty(raw, 'constructor', { value: good, enumerable: true });
+  const clean = plain(sanitizeAiCache(raw));
+  assert.deepEqual(Object.keys(clean), ['ok:key']);
+  assert.deepEqual(plain(pruneAiCache(null, 1)), {});
+  assert.deepEqual(plain(pruneAiCache([], 1)), {});
+  const pruned = plain(pruneAiCache(raw, Date.parse('2026-12-21T00:00:00.000Z'), AI_CACHE_TTL_MS, 10));
+  assert.deepEqual(Object.keys(pruned), ['ok:key']);
+});
+
+test('ИИ-посредник: 502 не отдаёт detail upstream; IP только из x-nf-client-connection-ip', async () => {
+  const { createScoreHandler } = requireFromHere(path.join(ROOT, 'ai-proxy', 'netlify', 'functions', 'score.js'));
+  const values = new Map();
+  const makeStore = () => ({
+    get: async (key) => values.get(key),
+    set: async (key, val) => { values.set(key, val); return { modified: true }; }
+  });
+  const okFetch = async () => ({
+    ok: true,
+    json: async () => ({ choices: [{ message: { content: JSON.stringify({ results: [
+      { id: 'i1', score: 1, direction: 1, magnitude: 0.2, confidence: 0.5, category: 'nuclear', reason: 'x' }
+    ] }) } }] })
+  });
+  const env = {
+    AI_API_KEY: 'k', ALLOWED_ORIGINS: 'https://site.test',
+    PER_IP_DAILY: '1', GLOBAL_DAILY: '10'
+  };
+  const body = JSON.stringify({ items: [{ id: 'i1', title: 't', summary: '' }] });
+  const make = (overrides = {}) => createScoreHandler(Object.assign({
+    env, fetchImpl: okFetch, getStore: () => makeStore(),
+    now: () => new Date('2026-12-20T12:00:00.000Z')
+  }, overrides));
+  const parse = (r) => ({ status: r.statusCode, body: JSON.parse(r.body || 'null') });
+
+  // Поддельный x-forwarded-for при отсутствии заголовка Netlify не даёт новый
+  // IP-лимит: оба запроса попадают в общую корзину 'unknown'.
+  const hSpoof = make();
+  let r = parse(await hSpoof({
+    httpMethod: 'POST',
+    headers: { origin: 'https://site.test', 'x-forwarded-for': '1.1.1.1' }, body
+  }));
+  assert.equal(r.status, 200);
+  assert.ok(values.has('2026-12-20:unknown'));
+  assert.ok(!values.has('2026-12-20:1.1.1.1'));
+  r = parse(await hSpoof({
+    httpMethod: 'POST',
+    headers: { origin: 'https://site.test', 'x-forwarded-for': '2.2.2.2' }, body
+  }));
+  assert.equal(r.status, 429, 'смена x-forwarded-for не обходит лимит');
+
+  // Валидный заголовок Netlify учитывается по IP и чистится от порта.
+  const hNetlify = make();
+  r = parse(await hNetlify({
+    httpMethod: 'POST',
+    headers: { origin: 'https://site.test', 'x-nf-client-connection-ip': '3.4.5.6:1234' }, body
+  }));
+  assert.equal(r.status, 200);
+  assert.ok(values.has('2026-12-20:3.4.5.6'));
+
+  // Ошибка upstream: статус и error есть, текста detail клиенту нет.
+  const logs = [];
+  const oldWarn = console.warn;
+  console.warn = (...args) => logs.push(args.join(' '));
+  try {
+    const hFail = make({
+      fetchImpl: async () => ({ ok: false, status: 500, text: async () => 'SECRET_UPSTREAM_BODY' })
+    });
+    r = parse(await hFail({
+      httpMethod: 'POST',
+      headers: { origin: 'https://site.test', 'x-nf-client-connection-ip': '7.7.7.7' }, body
+    }));
+    assert.equal(r.status, 502);
+    assert.equal(r.body.error, 'upstream_error');
+    assert.equal(r.body.status, 500);
+    assert.equal('detail' in r.body, false, 'detail upstream не уходит клиенту');
+    assert.ok(logs.some((line) => line.includes('SECRET_UPSTREAM_BODY')), 'ошибка попала в лог');
+  } finally {
+    console.warn = oldWarn;
+  }
+});
+
+test('SW: не-ok ответ навигации не перезаписывает кэш, ok — обновляет', async () => {
+  const listeners = {};
+  const cacheStore = new Map();
+  const puts = [];
+  let fetchResponse = null;
+  const context = {
+    self: {
+      location: { origin: 'https://site.test' },
+      addEventListener: (type, fn) => { listeners[type] = fn; },
+      skipWaiting: async () => {},
+      clients: { claim: async () => {} }
+    },
+    caches: {
+      open: async () => ({
+        put: async (req, res) => { puts.push(req); cacheStore.set(String(req), res); },
+        addAll: async () => {}
+      }),
+      match: async (key) => cacheStore.get(String(key)),
+      keys: async () => [],
+      delete: async () => true
+    },
+    fetch: async () => fetchResponse,
+    URL: URL,
+    Promise: Promise
+  };
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8'), context);
+  const cached = { ok: true, status: 200, body: 'cached' };
+  cacheStore.set('./index.html', cached);
+  const respond = async (response) => {
+    fetchResponse = response;
+    let promise = null;
+    listeners.fetch({
+      request: { method: 'GET', url: 'https://site.test/', mode: 'navigate' },
+      respondWith: (p) => { promise = p; }
+    });
+    return promise;
+  };
+  const bad = { ok: false, status: 503, clone() { return { bad: true }; } };
+  const resBad = await respond(bad);
+  assert.equal(resBad, cached, 'при 503 отдаём сохранённую оболочку');
+  assert.equal(puts.length, 0, 'не-ok ответ не кладётся в кэш');
+  const good = { ok: true, status: 200, clone() { return { cloned: true }; } };
+  const resGood = await respond(good);
+  assert.equal(resGood, good);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(puts, ['./index.html']);
+  assert.deepEqual(cacheStore.get('./index.html'), { cloned: true });
+});
+
+test('UI/a11y/тексты/версии: h1, кнопки-фильтры, модалки, фокус, версии, README без внутренностей', () => {
+  const html = fs.readFileSync(HTML_PATH, 'utf8');
+  assert.match(html, /<h1[^>]*class="header-title"[^>]*>/);
+  assert.ok(!/<div class="filter-chip/.test(html));
+  assert.equal((html.match(/class="filter-chip/g) || []).length, 6);
+  assert.equal((html.match(/aria-pressed="(true|false)"/g) || []).length, 6);
+  assert.ok(html.includes('id="methodologyModal" aria-hidden="true"'));
+  assert.equal((html.match(/role="dialog" aria-modal="true"/g) || []).length, 3);
+  assert.ok(/<div id="toast" role="status" aria-live="polite">/.test(html));
+  assert.ok(html.includes(':focus-visible'));
+  assert.ok(html.includes('prefers-reduced-motion'));
+  assert.ok(html.includes('@media (max-width: 600px)'));
+  assert.ok(html.includes('rel="icon"'));
+  assert.ok(html.includes('closeModalElement'));
+  assert.ok(html.includes("aria-label=\"Фильтр категорий\" data-i18n-aria=\"filter.groupLabel\""));
+
+  const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.equal(manifest.version, pkg.version);
+  const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  const readmeEn = fs.readFileSync(path.join(ROOT, 'README.en.md'), 'utf8');
+  assert.ok(readme.includes('Версия: ' + pkg.version));
+  assert.ok(readmeEn.includes('Version: ' + pkg.version));
+  const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  const swMatch = sw.match(/const CACHE_NAME = '(doomsday-clock-v\d+)';/);
+  assert.ok(swMatch);
+  const deploy = fs.readFileSync(path.join(ROOT, 'DEPLOY.md'), 'utf8');
+  assert.ok(deploy.includes(swMatch[1]), 'DEPLOY.md упоминает актуальный кэш SW');
+
+  const dict = model.evaluate(`(() => {
+    const out = {};
+    Object.keys(I18N).forEach((l) => {
+      out[l] = Object.keys(I18N[l])
+        .filter((k) => k.indexOf('method.') === 0 || k === 'filter.groupLabel')
+        .map((k) => I18N[l][k]).join('\\n');
+    });
+    return out;
+  })()`);
+  const modal = html.slice(html.indexOf('id="methodologyModal"'), html.indexOf('id="newsModal"'));
+  const helpText = [modal, ...Object.values(plain(dict))].join('\n');
+  const forbidden = [
+    '±2.2', '± 2.2', '2.2 сек', '2.2 seconds', 'полураспад', 'half-life', 'half life',
+    '14 дней', '14 days', '14-day', '1.25', '1.12', '0.68', '2.5', '2.0', '1.5',
+    'посредник', 'mediator', 'калибров', 'calibrat', 'асимметр', 'asymmetr', '−5', '+5'
+  ];
+  forbidden.forEach((bad) => assert.ok(!helpText.includes(bad), `внутренность в справке: ${bad}`));
+  assert.ok(helpText.includes('Приватность') && helpText.includes('Privacy') && helpText.includes('隐私'));
+  for (const doc of [readme, readmeEn]) {
+    ['±2.2', 'полураспад', 'half-life', '14 дней', '14 days', '1.25', '1.12', '0.68',
+      'посредник', 'AI_PROXY', 'rss2json', 'Netlify'].forEach((bad) => {
+      assert.ok(!doc.includes(bad), `внутренность в README: ${bad}`);
+    });
+  }
+  assert.ok(readme.includes('Приватность и данные'));
+  assert.ok(readmeEn.includes('Privacy and data'));
 });

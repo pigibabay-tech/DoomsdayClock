@@ -24,6 +24,7 @@
  *   UPSTREAM_TIMEOUT_MS  — таймаут запроса к модели, мс (по умолчанию 8000)
  */
 
+const net = require('net');
 const contract = require('../../../ai-contract.cjs');
 
 const RATE_LIMIT_STORE = 'ai-ratelimit';
@@ -83,6 +84,20 @@ function headerValue(headers, name) {
   if (!key) return '';
   const value = headers[key];
   return value === null || value === undefined ? '' : String(value);
+}
+
+// IP клиента берём только из заголовка платформы Netlify
+// (`x-nf-client-connection-ip`), очищая от пробелов/порта/скобок и проверяя
+// формат. Произвольный `x-forwarded-for` не используем: его легко подделать
+// и обойти лимит на IP. Нет валидного заголовка — общая корзина 'unknown'.
+function normalizeClientIp(rawValue) {
+  const first = String(rawValue || '').split(',')[0].trim();
+  if (!first) return '';
+  let candidate = first;
+  const bracket = candidate.match(/^\[([^\]]+)\](?::\d+)?$/);
+  if (bracket) candidate = bracket[1];
+  else if (/^\d{1,3}(\.\d{1,3}){3}:\d+$/.test(candidate)) candidate = candidate.split(':')[0];
+  return net.isIP(candidate) ? candidate : '';
 }
 
 // Одно чтение счётчика: с ETag (условная запись) или простым get (совместимость).
@@ -226,9 +241,7 @@ function createScoreHandler(options) {
     }
     const lang = contract.sanitizeLang(payload.lang);
 
-    const ipRaw = headerValue(headers, 'x-nf-client-connection-ip') ||
-      headerValue(headers, 'x-forwarded-for');
-    const ip = String(ipRaw || 'unknown').split(',')[0].trim() || 'unknown';
+    const ip = normalizeClientIp(headerValue(headers, 'x-nf-client-connection-ip')) || 'unknown';
     const dateRaw = now();
     const date = dateRaw instanceof Date && !isNaN(dateRaw.getTime())
       ? dateRaw : new Date(dateRaw || Date.now());
@@ -271,12 +284,14 @@ function createScoreHandler(options) {
         })
       });
       if (!modelResp || !modelResp.ok) {
+        const status = modelResp ? modelResp.status : 0;
         const detail = modelResp && typeof modelResp.text === 'function'
           ? await modelResp.text().catch(() => '') : '';
+        // Текст ошибки upstream пишем только в лог функции, клиенту не отдаём.
+        console.warn('[score] upstream error:', status, String(detail).slice(0, 500));
         return reply(502, {
           error: 'upstream_error',
-          status: modelResp ? modelResp.status : 0,
-          detail: String(detail).slice(0, 200)
+          status: status
         }, origin, config);
       }
       try { data = await modelResp.json(); }

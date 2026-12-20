@@ -16,7 +16,10 @@ Netlify и наружу не выходит.
 - **лимит на IP** и **общий суточный потолок** — атомарные условные записи
   Netlify Blobs (`onlyIfNew` / `onlyIfMatch`, повтор при гонке); если хранилище
   лимитов недоступно, функция честно отвечает 503 (`fail-closed`), а сайт тихо
-  переходит на словарь;
+  переходит на словарь; IP берётся только из платформенного заголовка
+  `x-nf-client-connection-ip` и проверяется по формату, поддельный
+  `x-forwarded-for` не учитывается (без валидного заголовка — общая корзина
+  `unknown`);
 - **таймаут запроса к модели** (`UPSTREAM_TIMEOUT_MS`, по умолчанию 8000 мс) —
   зависший движок не держит функцию до платформенного лимита;
 - запрос к модели идёт «из-за бугра», поэтому движок может быть **любым**,
@@ -103,7 +106,7 @@ Visitor access → Public), иначе функция отдаёт 401.
 | 413 | `payload_too_large` | тело больше 64 КБ |
 | 429 | `rate_limited` (`ip_limit` / `global_limit`) | исчерпан лимит на IP или общий суточный потолок |
 | 500 | `server_not_configured` | не задан `AI_API_KEY` (проверяется после Origin) |
-| 502 | `upstream_error` / `upstream_unreachable` / `upstream_bad_json` / `no_results` | ошибка движка или его ответа |
+| 502 | `upstream_error` / `upstream_unreachable` / `upstream_bad_json` / `no_results` | ошибка движка или его ответа; текст `upstream_error` пишется только в лог функции, клиенту не отдаётся |
 | 503 | `rate_limit_unavailable` | хранилище лимитов недоступно — **fail-closed** |
 | 504 | `upstream_timeout` | движок не ответил за `UPSTREAM_TIMEOUT_MS` |
 
@@ -137,8 +140,9 @@ curl -s -X POST https://doomsday-clock-ai.netlify.app/.netlify/functions/score \
 - **`401` и страница входа вместо ответа** — у сайта включена защита (SSO).
   Отключите: Netlify → **Site configuration → Access & security → Visitor
   access → Public**. Для посредника сайт обязан быть публичным.
-- **`502 upstream_error`, в деталях «You need a subscription»** — у движка
-  нет бесплатного API. Так у Mistral на плане Free. Возьмите Gemini или Groq.
+- **`502 upstream_error`** — у движка нет бесплатного API или он отклонил
+  запрос; текст ошибки движка ищите в логах функции (клиенту он не отдаётся).
+  Так у Mistral на плане Free. Возьмите Gemini или Groq.
 - **`504 upstream_timeout`** — модель отвечает дольше таймаута (по умолчанию
   8 с). Возьмите быструю модель: `gemini-3.5-flash-lite` отвечает за 1–2
   секунды, а, например, `gemini-flash-latest` может думать больше минуты.

@@ -33,14 +33,23 @@ export function aiCacheKey(item, lang = SERVER_AI_LANG) {
   return digest + ':' + contract.sanitizeLang(lang);
 }
 
+const RESERVED_CACHE_KEYS = ['__proto__', 'constructor', 'prototype'];
+
+function safeCacheKey(rawKey) {
+  const key = String(rawKey).trim().slice(0, 120);
+  if (!key || RESERVED_CACHE_KEYS.indexOf(key) >= 0) return null;
+  return key;
+}
+
 export function sanitizeAiCache(raw) {
   const out = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   Object.keys(raw).slice(0, 4000).forEach((rawKey) => {
     const entry = raw[rawKey];
-    if (!entry || typeof entry !== 'object') return;
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
     if (typeof entry.s !== 'number' || !Number.isFinite(entry.s)) return;
-    const key = String(rawKey).slice(0, 120);
+    const key = safeCacheKey(rawKey);
+    if (!key) return;
     const s = Math.max(-5, Math.min(5, Math.round(entry.s)));
     const dir = entry.dir === -1 || entry.dir === 0 || entry.dir === 1
       ? entry.dir : (s > 0 ? 1 : (s < 0 ? -1 : 0));
@@ -63,15 +72,23 @@ export function sanitizeAiCache(raw) {
 }
 
 export function pruneAiCache(cache, nowMs, ttlMs = AI_CACHE_TTL_MS, limit = AI_CACHE_MAX_ENTRIES) {
-  const keys = Object.keys(cache || {});
-  const fresh = keys.filter((key) => {
-    const t = Number(cache[key] && cache[key].t);
+  if (!cache || typeof cache !== 'object' || Array.isArray(cache)) return {};
+  const keys = Object.keys(cache);
+  const fresh = keys.filter((rawKey) => {
+    const key = safeCacheKey(rawKey);
+    if (!key) return false;
+    const entry = cache[rawKey];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return false;
+    const t = Number(entry.t);
     return Number.isFinite(t) && t > 0 && t <= nowMs && (nowMs - t) <= ttlMs;
   });
   fresh.sort((a, b) => cache[a].t - cache[b].t);
   const kept = fresh.length > limit ? fresh.slice(fresh.length - limit) : fresh;
   const out = {};
-  kept.forEach((key) => { out[key] = cache[key]; });
+  kept.forEach((rawKey) => {
+    const key = safeCacheKey(rawKey);
+    if (key) out[key] = cache[rawKey];
+  });
   return out;
 }
 

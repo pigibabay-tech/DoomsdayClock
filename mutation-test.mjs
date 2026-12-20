@@ -225,7 +225,8 @@ const COPY_ITEMS = [
   'calibration', 'ai-contract.cjs', 'server-ai.mjs',
   'ai-proxy/netlify/functions/score.js', 'package.json',
   'netlify.toml', 'netlify/functions/score.js', 'mutation-test.mjs',
-  'RELEASE-NOTES.md', 'crisis-registry.mjs'
+  'RELEASE-NOTES.md', 'crisis-registry.mjs',
+  'README.md', 'README.en.md', 'DEPLOY.md'
 ];
 
 function copyProject(dest) {

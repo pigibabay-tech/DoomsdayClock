@@ -46,7 +46,11 @@ function isUsableEventItem(item) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) return false;
   return ['title', 'summary', 'id', 'url', 'link'].some((key) => {
     const value = item[key];
-    return value !== undefined && value !== null && String(value).trim() !== '';
+    if (key === 'id') {
+      return (typeof value === 'string' && value.trim() !== '') ||
+        (typeof value === 'number' && Number.isFinite(value));
+    }
+    return typeof value === 'string' && value.trim() !== '';
   });
 }
 

@@ -54,13 +54,20 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   // Навигация по страницам: сначала сеть (свежая версия), при офлайне — кэш.
+  // В кэш кладём только успешный ответ (response.ok), иначе ошибка сети/сервера
+  // (404, 502, 503…) могла бы навсегда заменить офлайн-оболочку.
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
-          return response;
+          if (response && response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy));
+            return response;
+          }
+          return caches.match('./index.html')
+            .then((cached) => cached || caches.match('./'))
+            .then((cached) => cached || response);
         })
         .catch(() => caches.match('./index.html').then((cached) => cached || caches.match('./')))
     );

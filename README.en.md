@@ -6,8 +6,8 @@ An online "Doomsday Clock" monitor: it shows how many symbolic seconds remain un
 **A threat monitor and dynamic assessment of threats from world news.**
 
 A static site in HTML/CSS/JS: no build step. Runs in the browser and as an
-installable PWA with an offline mode; Netlify functions are used only for AI
-scoring and (once deployed) shared reading history.
+installable PWA with an offline mode; the server side is used only for AI
+scoring and the shared reading history.
 
 - Live version: https://pigibabay-tech.github.io/DoomsdayClock/
 - Version: 1.6.1 (December 2026)
@@ -45,10 +45,11 @@ calculation still work.
   centre, above is escalation, below is de-escalation, plus its direction. With
   too little significant data it says “not enough data”, not “calm”.
 - **Reading source** — the label next to the telemetry: “Server calculation
-  (shared) · time” means the shared server snapshot, the same for every visitor;
-  “Local calculation · time” is the fallback when the shared history is not
-  loaded yet or is unavailable. If the server missed some sources, the label adds
-  “data incomplete”.
+  (shared) · checked time” means the shared server snapshot, the same for every
+  visitor, and the time is when the server last checked the feed. If the check is
+  long overdue, the label adds “stale data”; if the server missed some sources,
+  it adds “data incomplete”. “Local calculation · time” is the fallback when the
+  shared history is not loaded yet or is unavailable.
 - **Dial and digital time** — a conditional scale from the Bulletin reference
   mark: seconds remaining until midnight (for example, `70 seconds to midnight`
   → `23:58:20`). Not the official Clock and not a probability.
@@ -114,14 +115,14 @@ from cue words and therefore sometimes errs.
 The overall position is computed as follows:
 
 - only significant items count — neutral ones do not dilute the picture;
-- fresh news counts more, and the weight of older news halves every 14 days
-  (a 14-day half-life);
-- with few significant items the estimate is pulled toward the neutral centre;
-- in the baseline policy escalation and de-escalation are equal; asymmetry is a
-  separate calibration parameter, not a hidden multiplier;
+- fresh news counts more and older news counts less over time;
+- with few significant items the estimate stays closer to the neutral centre, so
+  a single headline cannot sharply move the hand;
+- escalation and de-escalation are treated equally, with no hidden boost for
+  either side;
 - "confidence" under the dial is a measure of how much data there is, not a
-  probability of catastrophe; the source label shows the time of the latest
-  server snapshot (or local recalculation).
+  probability of catastrophe; the source time shows when the server last checked
+  the feed (or when the reading was recalculated locally).
 
 The main clock reading is the shared server snapshot: every 30 minutes the server
 fetches fresh feeds, scores the news and stores the result for everyone. The page
@@ -136,16 +137,29 @@ the main output is the model's own threat index. Formulas and constants are in
 
 ### AI analysis
 
-On by default. The headline of each news item is sent to an external language-model
-service, which scores the impact on global security on a scale from −5 (strong
-de-escalation) to +5 (catastrophe). The clock uses the same formula as with the
-dictionary — only the item's score changes.
+On by default. News headlines and descriptions are sent to an external
+language-model service, which assesses whether an event brings catastrophe closer
+or pushes it away, assigns a threat topic and briefly explains the score. The
+assessment moves the hand under the same general rules as the dictionary score.
 
 If the service is unavailable or the quota is exhausted, the app falls back to the
 dictionary and shows a warning under the dial. Items scored by the model show a
 short reason in the card (for example, "troops withdrawn — de-escalation") in the
 interface language; the full reason is in the news window. Technical details are
 in [DEVELOPMENT.md](DEVELOPMENT.md).
+
+### Privacy and data
+
+- Settings (language, sound, whether AI is on), translations and history in the
+  browser are stored on your device.
+- To score the news, feed headlines and descriptions are sent to an external
+  language-model service (AI is on by default). The “🤖 AI” button turns scoring
+  off; the news is then scored by the dictionary on your device.
+- Auto-translation sends headlines and descriptions to a translation service; it
+  keeps working when AI is off.
+- The shared reading and chart are loaded from the server; as with any web
+  request, the server receives your IP address and technical request headers. No
+  personal data or account is required.
 
 ### DEFCON and threat level
 
@@ -165,7 +179,7 @@ in [DEVELOPMENT.md](DEVELOPMENT.md).
 - A language model can err, and its answer is not bit-for-bit reproducible.
 - The dictionary mode does not understand text: where there is no cue word, the sign
   can be wrong.
-- The model's numbers are set by eye; they can be calibrated.
+- The model's numbers are an initial setting; they are refined as data accumulates.
 - The threat index is a relative estimate from news, not a probability of
   catastrophe or a scientific forecast; probabilistic forecasting needs separate
   calibration.

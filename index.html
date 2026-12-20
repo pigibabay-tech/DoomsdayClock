@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#ff2a4b">
   <meta name="description" content="Часы Судного дня (DoomsdayClock) — динамическая оценка угроз по мировым новостям: собственный индекс 0–100 и кризисная лента.">
   <title>Часы Судного дня // Doomsday Clock Live</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='29' fill='%23090c10' stroke='%23ff334b' stroke-width='3'/%3E%3Cpath d='M32 7 A25 25 0 0 1 57 32' fill='none' stroke='%23ff334b' stroke-width='4' stroke-linecap='round'/%3E%3Ccircle cx='32' cy='32' r='2.5' fill='%23ff334b'/%3E%3Cline x1='32' y1='32' x2='32' y2='14' stroke='%23ffffff' stroke-width='2.5' stroke-linecap='round'/%3E%3Cline x1='32' y1='32' x2='36' y2='15' stroke='%23ff334b' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="manifest" href="./manifest.json">
   <style>
     :root {
@@ -26,6 +27,11 @@
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :focus-visible {
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 2px;
+    }
 
     body {
       background-color: var(--bg-dark);
@@ -525,6 +531,7 @@
     .news-filters { display: flex; gap: 6px; flex-wrap: wrap; }
 
     .filter-chip {
+      appearance: none;
       background: var(--bg-card);
       border: 1px solid var(--border-color);
       color: var(--text-muted);
@@ -532,6 +539,7 @@
       border-radius: 20px;
       font-size: 0.8rem;
       font-family: var(--font-mono);
+      line-height: 1.4;
       cursor: pointer;
       transition: all 0.2s ease;
     }
@@ -831,6 +839,39 @@
     }
 
     #toast.show { opacity: 1; transform: translateY(0); }
+
+    .lang-option:focus-visible,
+    .input-field:focus-visible {
+      outline: 2px solid var(--accent-cyan);
+      outline-offset: 2px;
+    }
+
+    /* Узкие экраны (360px): шапка переносится, кнопки не вылезают за край. */
+    @media (max-width: 600px) {
+      header {
+        padding: 10px 12px;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .header-logo { gap: 8px; min-width: 0; }
+      .header-title { font-size: 0.95rem; letter-spacing: 0.8px; }
+      .header-sub { font-size: 0.62rem; letter-spacing: 0.4px; }
+      .header-actions { flex-wrap: wrap; gap: 6px; width: 100%; }
+      .header-actions .btn { padding: 6px 8px; font-size: 0.74rem; }
+      main { padding: 14px 10px; gap: 14px; }
+      .card { padding: 14px; }
+      .news-section-header { gap: 10px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+        scroll-behavior: auto !important;
+      }
+      .logo-pulse { animation: none; }
+    }
   </style>
 </head>
 <body>
@@ -839,7 +880,7 @@
     <div class="header-logo">
       <div class="logo-pulse"></div>
       <div>
-        <div class="header-title" data-i18n="app.title">ЧАСЫ СУДНОГО ДНЯ</div>
+        <h1 class="header-title" data-i18n="app.title">ЧАСЫ СУДНОГО ДНЯ</h1>
         <div class="header-sub" data-i18n="app.subtitle">DOOMSDAY CLOCK // ДИНАМИЧЕСКАЯ ОЦЕНКА УГРОЗ ПО МИРОВЫМ НОВОСТЯМ</div>
       </div>
     </div>
@@ -975,13 +1016,13 @@
       </div>
 
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
-        <div class="news-filters">
-          <div class="filter-chip active" data-filter="all"><span data-i18n="filter.all">Все категории</span> (<span id="countAll">0</span>)</div>
-          <div class="filter-chip" data-filter="nuclear"><span data-i18n="filter.nuclear">Ядерные</span> (<span id="countNuclear">0</span>)</div>
-          <div class="filter-chip" data-filter="conflict"><span data-i18n="filter.conflict">Конфликты</span> (<span id="countConflict">0</span>)</div>
-          <div class="filter-chip" data-filter="climate"><span data-i18n="filter.climate">Климат</span> (<span id="countClimate">0</span>)</div>
-          <div class="filter-chip" data-filter="technology"><span data-i18n="filter.technology">ИИ & Кибер</span> (<span id="countTechnology">0</span>)</div>
-          <div class="filter-chip" data-filter="biology"><span data-i18n="filter.biology">Био</span> (<span id="countBiology">0</span>)</div>
+        <div class="news-filters" role="group" aria-label="Фильтр категорий" data-i18n-aria="filter.groupLabel">
+          <button type="button" class="filter-chip active" data-filter="all" aria-pressed="true"><span data-i18n="filter.all">Все категории</span> (<span id="countAll">0</span>)</button>
+          <button type="button" class="filter-chip" data-filter="nuclear" aria-pressed="false"><span data-i18n="filter.nuclear">Ядерные</span> (<span id="countNuclear">0</span>)</button>
+          <button type="button" class="filter-chip" data-filter="conflict" aria-pressed="false"><span data-i18n="filter.conflict">Конфликты</span> (<span id="countConflict">0</span>)</button>
+          <button type="button" class="filter-chip" data-filter="climate" aria-pressed="false"><span data-i18n="filter.climate">Климат</span> (<span id="countClimate">0</span>)</button>
+          <button type="button" class="filter-chip" data-filter="technology" aria-pressed="false"><span data-i18n="filter.technology">ИИ & Кибер</span> (<span id="countTechnology">0</span>)</button>
+          <button type="button" class="filter-chip" data-filter="biology" aria-pressed="false"><span data-i18n="filter.biology">Био</span> (<span id="countBiology">0</span>)</button>
         </div>
         <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
           <button class="btn" id="toggleNeutralBtn" style="padding: 2px 8px; font-size: 0.72rem;" data-i18n-title="filter.neutralTitle" title="Показывать новости без влияния на часы"><span data-i18n="filter.showNeutral">👁 Показать нейтральные</span></button>
@@ -995,81 +1036,57 @@
     </div>
   </main>
 
-  <div class="modal-backdrop" id="methodologyModal">
-    <div class="modal-dialog">
-      <h3 data-i18n="method.title">КАК ЭТО РАБОТАЕТ</h3>
-      <p data-i18n-html="method.intro">
-        <strong>«Часы Судного дня» (Doomsday Clock)</strong> — образ, придуманный журналом <em>Bulletin of the Atomic Scientists</em>: полночь символизирует катастрофу цивилизации. Здесь он используется как визуальная шкала для собственной прозрачной модели, которая считает <strong>динамическую оценку угроз по мировым новостям</strong> (индекс 0–100).
-      </p>
-      <p data-i18n-html="method.principle">
-        <strong>Главный принцип: каждая новость либо двигает стрелку к полуночи, либо от неё.</strong>
-      </p>
+  <div class="modal-backdrop" id="methodologyModal" aria-hidden="true">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="methodologyTitle" tabindex="-1">
+      <h3 id="methodologyTitle" data-i18n="method.title">КАК ЭТО РАБОТАЕТ</h3>
+      <p data-i18n-html="method.intro"><strong>«Часы Судного дня» (Doomsday Clock)</strong> — образ, придуманный журналом <em>Bulletin of the Atomic Scientists</em>: полночь символизирует катастрофу цивилизации. Здесь он используется как визуальная шкала для собственной модели, которая считает <strong>динамическую оценку угроз по мировым новостям</strong> (индекс 0–100).</p>
+      <p data-i18n-html="method.principle"><strong>Главный принцип: каждая новость либо двигает стрелку к полуночи, либо от неё.</strong></p>
       <ul>
         <li data-i18n-html="method.liEscalation"><strong>Угроза (эскалация) — «+»:</strong> война, испытания ракет, кибератаки, таяние ледников, вспышки болезней. Такая новость <em>приближает</em> полночь.</li>
         <li data-i18n-html="method.liDeescalation"><strong>Разрядка — «−»:</strong> перемирие, договор о разоружении, инспекции МАГАТЭ, снижение выбросов. Такая новость <em>отодвигает</em> стрелку назад.</li>
-        <li data-i18n-html="method.liWeight"><strong>Эскалация и разрядка в словаре весят одинаково.</strong> Скрытого усиления разрядки больше нет; асимметрия модели — отдельный параметр для калибровки.</li>
+        <li data-i18n-html="method.liWeight"><strong>Эскалация и разрядка рассматриваются на равных:</strong> у модели нет скрытого усиления в пользу разрядки.</li>
       </ul>
-      <p data-i18n-html="method.ai">
-        <strong>🤖 По умолчанию новости оценивает ИИ.</strong> Языковая модель понимает смысл, а словарь ключевых слов — нет.
-      </p>
+      <p data-i18n-html="method.ai"><strong>🤖 По умолчанию новости оценивает языковая модель.</strong> Она понимает смысл, контекст и масштаб события, а словарь ключевых слов — нет.</p>
       <ol>
-        <li data-i18n-html="method.aiStep1">приложение отправляет заголовки новостей на оценку языковой модели;</li>
-        <li data-i18n-html="method.aiStep2">модель оценивает каждую новость по шкале от <strong>−5</strong> (сильная разрядка) до <strong>+5</strong> (катастрофа), определяет вектор угрозы и коротко объясняет оценку;</li>
-        <li data-i18n-html="method.aiStep3">модель понимает то, чего не умеет словарь: <em>направление</em> («отвод войск» — разрядка, «разрыв перемирия» — эскалация), <em>масштаб</em> (число жертв, охват) и разницу между событием и упоминанием («обсуждают удар» — это ещё не удар);</li>
-        <li data-i18n-html="method.aiStep4">дальше оценка идёт по той же формуле, что и у словаря, — поэтому часы считаются одинаково, меняется только оценка новости;</li>
-        <li data-i18n-html="method.aiStep5">в карточке рядом со значком 🤖 показана короткая причина от модели, а в окне новости — она же целиком.</li>
+        <li data-i18n-html="method.aiStep1">приложение отправляет заголовки и описания новостей внешнему сервису языковой модели;</li>
+        <li data-i18n-html="method.aiStep2">модель решает, приближает ли событие катастрофу или отодвигает её, определяет тему угрозы и коротко объясняет оценку;</li>
+        <li data-i18n-html="method.aiStep3">она понимает контекст: «отвод войск» — разрядка, «разрыв перемирия» — эскалация, а «обсуждают удар» — ещё не удар;</li>
+        <li data-i18n-html="method.aiStep4">полученная оценка переводится в положение стрелки по тем же общим правилам, что и словарная;</li>
+        <li data-i18n-html="method.aiStep5">в карточке рядом со значком 🤖 показана короткая причина, полностью — в окне новости.</li>
       </ol>
-      <p data-i18n-html="method.aiFallback">
-        <strong>Если ИИ недоступен</strong> (нет сети или исчерпана квота), приложение <em>молча</em> переходит на словарь и показывает об этом под циферблатом: «работает алгоритм, точность ниже». Часы при этом не ломаются.
-      </p>
-      <p data-i18n-html="method.aiMore">
-        Подробности — как всё устроено, какие есть ограничения и как поднять свой посредник — в <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README проекта на GitHub</a>.
-      </p>
-      <p data-i18n-html="method.totals">
-        <strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад <strong>только значимых новостей</strong> (свежие влияют сильнее, а вес старых уменьшается вдвое каждые 14 дней — полураспад). Нейтральные новости картину не разбавляют, а когда значимых новостей мало, оценка подтягивается к нейтральному центру — поэтому одна новость не может сдвинуть стрелку на десятки секунд. Основной показатель — собственный индекс угрозы; условная шкала секунд симметрично ограничена 60 секундами в обе стороны от справочной отметки Bulletin.
-      </p>
-      <p data-i18n-html="method.confidence">
-        <strong>«Уверенность»</strong> — мера достаточности данных, а не вероятность катастрофы: чем меньше значимых новостей, тем ближе оценка к официальному базису.
-      </p>
-      <p data-i18n-html="method.updated">
-        <strong>«Обновлено»</strong> — время последнего пересчёта показаний по текущему списку новостей; оно не означает, что новости только что вышли.
-      </p>
+      <p data-i18n-html="method.aiFallback"><strong>Если ИИ выключен или недоступен</strong> (нет сети или исчерпана квота), новости оценивает словарь ключевых слов, а под циферблатом появляется предупреждение о снижении точности. Часы продолжают считаться.</p>
+      <p data-i18n-html="method.aiMore">Подробнее о проекте и ограничениях — в <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README на GitHub</a>.</p>
+      <p data-i18n-html="method.privacyTitle"><strong>Приватность и данные</strong></p>
+      <p data-i18n-html="method.privacy"><strong>Приватность.</strong> Настройки, переводы и история в браузере хранятся на вашем устройстве. Для оценки новостей (ИИ включён по умолчанию) заголовки и описания ленты отправляются внешнему сервису языковой модели, а для автоперевода — сервису перевода; кнопкой «🤖 ИИ» оценку можно выключить, но автоперевод при этом продолжает работать. Общее показание и график загружаются с сервера; как в любом веб-запросе, сервер получает IP-адрес и технические заголовки. Личные данные и аккаунт не нужны.</p>
+      <p data-i18n-html="method.totals"><strong>Затем считаются общие часы:</strong> учитываются только значимые новости — нейтральные картину не разбавляют; свежие влияют сильнее, старые со временем слабее. При малом числе значимых новостей оценка ближе к нейтральному центру, поэтому одна новость не может резко сдвинуть стрелку. Основной показатель — собственный индекс угрозы 0–100; условная шкала секунд справочная и симметрично ограничена относительно отметки Bulletin.</p>
+      <p data-i18n-html="method.confidence"><strong>«Уверенность»</strong> — мера достаточности данных, а не вероятность катастрофы.</p>
+      <p data-i18n-html="method.updated"><strong>Время у источника</strong> — когда сервер последний раз проверил ленту или когда показание пересчитано локально; оно не означает, что новости только что вышли.</p>
       <p data-i18n-html="method.historyTitle"><strong>График истории показаний</strong></p>
       <ul>
         <li data-i18n-html="method.historyWhy"><strong>Зачем:</strong> циферблат показывает, где мы сейчас, а график — куда движется индекс угрозы: растёт, падает или держится на месте.</li>
         <li data-i18n-html="method.historyWhat"><strong>Что означает:</strong> каждая точка — сохранённый индекс угрозы (0–100), посчитанный по ленте новостей на тот момент. Выше 50 — область эскалации, ниже 50 — разрядки, 50 — нейтральный центр.</li>
         <li data-i18n-html="method.historyScale"><strong>Почему шкала всегда 0–100:</strong> мелкие колебания остаются мелкими — график не растягивает их на весь экран.</li>
-        <li data-i18n-html="method.historySource"><strong>Откуда данные:</strong> общая история — замеры на сервере раз в 30 минут, одинаковые показания не дублируются. График одинаков на всех устройствах и не зависит от того, как часто обновляется страница. Без сети показывается запасная история, сохранённая в браузере: она тоже ведётся с шагом в 30 минут и только при изменении показания.</li>
+        <li data-i18n-html="method.historySource"><strong>Откуда данные:</strong> общая история — замеры на сервере, одинаковые показания не дублируются; график одинаков на всех устройствах и не зависит от того, как часто обновляется страница. Без сети показывается запасная история, сохранённая в браузере.</li>
       </ul>
-      <p data-i18n-html="method.howTitle">
-        <strong>Запасной вариант — словарь.</strong> Если ИИ выключен или недоступен, новость оценивается по ключевым словам по 5 векторам угроз:
-      </p>
+      <p data-i18n-html="method.howTitle"><strong>Запасной вариант — словарь ключевых слов.</strong> Он проще языковой модели и иногда ошибается в направлении события:</p>
       <ul>
-        <li data-i18n-html="method.liScore">по каждому вектору: <em>число слов угрозы − число слов разрядки</em>;</li>
-        <li data-i18n-html="method.liDirection">направление события: маркеры остановки превращают слова угрозы в разрядку, а маркеры нарушения рядом со словом-договором — наоборот;</li>
-        <li data-i18n-html="method.liWeights">умножаем на вес вектора (ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5);</li>
-        <li data-i18n-html="method.liCap">складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±2.2 секунды</strong>. Отдельно учитывается вес источника: ООН 1.25, BBC 1.12, Reddit 0.68.</li>
+        <li data-i18n-html="method.liScore">словарь ищет слова-подсказки по пяти направлениям: ядерная угроза, конфликты, климат, технологии, биология;</li>
+        <li data-i18n-html="method.liDirection">он различает отвод войск и разрыв перемирия по словам-маркерам, но хуже понимает контекст и отрицания;</li>
+        <li data-i18n-html="method.liWeights">вес новости зависит от её значимости и свежести: свежие влияют сильнее, старые — слабее;</li>
+        <li data-i18n-html="method.liCap">вклад одной новости ограничен, поэтому одна заметка не может резко сдвинуть стрелку;</li>
       </ul>
-      <p data-i18n-html="method.basis">
-        <strong>Справочная отметка Bulletin — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года). Она используется только для условной шкалы секунд, а не для индекса угрозы.
-      </p>
-      <p data-i18n-html="method.translation">
-        <strong>Перевод:</strong> заголовки и описания из иноязычных лент автоматически переводятся на выбранный язык интерфейса. Переведённая карточка помечена значком «🌐 перевод», а в окне новости показан оригинальный текст для сверки. На расчёт перевод не влияет — часы всегда считаются по исходному тексту.
-      </p>
-      <p data-i18n-html="method.example">
-        <strong>Пример:</strong> новость «подписано перемирие и договор о разоружении» содержит слова разрядки → её вклад <em>отрицательный</em>, и часов до полуночи становится больше. А новость «испытание ракеты» содержит слова угрозы → вклад <em>положительный</em>, и часы идут вперёд.
-      </p>
-      <p style="font-size: 0.8rem; color: var(--text-muted); border-top: 1px solid var(--border-color); padding-top: 10px;" data-i18n="method.note">
-        Важно: у настоящего Bulletin формулы нет — он ставит время раз в год решением совета экспертов. Здесь работает наша собственная прозрачная модель.
-      </p>
+      <p data-i18n-html="method.basis"><strong>Справочная отметка Bulletin — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года). Она используется только для условной шкалы секунд, а не для индекса угрозы.</p>
+      <p data-i18n-html="method.translation"><strong>Перевод:</strong> заголовки и описания иноязычных новостей автоматически переводятся на выбранный язык интерфейса. Переведённая карточка помечена «🌐 перевод», оригинал — в окне новости. На расчёт перевод не влияет.</p>
+      <p data-i18n-html="method.example"><strong>Пример:</strong> «подписано перемирие и договор о разоружении» отодвигает стрелку назад, а «испытание ракеты» — приближает полночь.</p>
+      <p style="font-size: 0.8rem; color: var(--text-muted); border-top: 1px solid var(--border-color); padding-top: 10px;" data-i18n="method.note">Это независимый монитор и динамическая оценка угроз по мировым новостям, не связанный с Bulletin. У настоящего Bulletin формулы нет — он ставит время раз в год решением совета экспертов. Здесь работает собственная модель проекта.</p>
       <div style="text-align: right; margin-top: 16px;">
         <button class="btn btn-primary" id="closeMethodologyBtn" data-i18n="method.ok">Понятно</button>
       </div>
     </div>
   </div>
 
-  <div class="modal-backdrop" id="newsModal">
-    <div class="modal-dialog">
+  <div class="modal-backdrop" id="newsModal" aria-hidden="true">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="newsModalTitle" tabindex="-1">
       <h3 id="newsModalTitle" data-i18n="modal.newsTitle">НОВОСТЬ</h3>
       <div class="news-detail-meta" id="newsModalMeta"></div>
       <div class="news-detail-summary" id="newsModalSummary"></div>
@@ -1083,9 +1100,9 @@
     </div>
   </div>
 
-  <div class="modal-backdrop" id="analyzerModal">
-    <div class="modal-dialog">
-      <h3 data-i18n="analyzer.title">АНАЛИЗАТОР ТЕКСТА</h3>
+  <div class="modal-backdrop" id="analyzerModal" aria-hidden="true">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="analyzerTitle" tabindex="-1">
+      <h3 id="analyzerTitle" data-i18n="analyzer.title">АНАЛИЗАТОР ТЕКСТА</h3>
       <p style="font-size: 0.85rem; color: var(--text-muted);" data-i18n="analyzer.intro">
         Введите заголовок или текст — приложение покажет, какие ключевые слова сработают и какой вклад событие дало бы. В список новостей и в расчёт часов ничего не добавляется.
       </p>
@@ -1098,7 +1115,7 @@
     </div>
   </div>
 
-  <div id="toast">Уведомление</div>
+  <div id="toast" role="status" aria-live="polite">Уведомление</div>
 
   <footer>
     <div data-i18n="footer.line">Часы Судного Дня // Doomsday Clock Online Monitor &bull; PWA Ready</div>
@@ -1427,6 +1444,7 @@
         'news.analyze': `🧪 Анализатор текста`,
         'news.analyzeTitle': `Проверить свой текст по ключевым словам (без добавления в список)`,
         'filter.all': `Все категории`,
+        'filter.groupLabel': `Фильтр категорий`,
         'filter.nuclear': `Ядерные`,
         'filter.conflict': `Конфликты`,
         'filter.climate': `Климат`,
@@ -1489,36 +1507,38 @@
         'analyzer.empty': `Введите текст для проверки.`,
         'analyzer.close': `Закрыть`,
         'method.title': `КАК ЭТО РАБОТАЕТ`,
-        'method.intro': `<strong>«Часы Судного дня» (Doomsday Clock)</strong> — образ, придуманный журналом <em>Bulletin of the Atomic Scientists</em>: полночь символизирует катастрофу цивилизации. Здесь он используется как визуальная шкала для собственной прозрачной модели, которая считает <strong>динамическую оценку угроз по мировым новостям</strong> (индекс 0–100).`,
+        'method.intro': `<strong>«Часы Судного дня» (Doomsday Clock)</strong> — образ, придуманный журналом <em>Bulletin of the Atomic Scientists</em>: полночь символизирует катастрофу цивилизации. Здесь он используется как визуальная шкала для собственной модели, которая считает <strong>динамическую оценку угроз по мировым новостям</strong> (индекс 0–100).`,
         'method.principle': `<strong>Главный принцип: каждая новость либо двигает стрелку к полуночи, либо от неё.</strong>`,
         'method.liEscalation': `<strong>Угроза (эскалация) — «+»:</strong> война, испытания ракет, кибератаки, таяние ледников, вспышки болезней. Такая новость <em>приближает</em> полночь.`,
         'method.liDeescalation': `<strong>Разрядка — «−»:</strong> перемирие, договор о разоружении, инспекции МАГАТЭ, снижение выбросов. Такая новость <em>отодвигает</em> стрелку назад.`,
-        'method.liWeight': `<strong>Эскалация и разрядка в словаре весят одинаково.</strong> Скрытого усиления разрядки больше нет; асимметрия модели — отдельный параметр для калибровки.`,
-        'method.howTitle': `<strong>Запасной вариант — словарь.</strong> Если ИИ выключен или недоступен, новость оценивается по ключевым словам по 5 векторам угроз:`,
-        'method.liScore': `по каждому вектору: <em>число слов угрозы − число слов разрядки</em>;`,
-        'method.liDirection': `направление события: маркеры <em>остановки</em> (окончание, завершение, отвод, вывод, прекращение, снятие, запрет) превращают слова угрозы в разрядку — «отвод войск», «прекращение испытаний»; а маркеры <em>нарушения</em> (разрыв, срыв, нарушение, выход, возобновление) рядом со словом-договором (перемирие, переговоры, соглашение) — наоборот, в угрозу. Отрицание перед маркером («война <strong>не</strong> прекращается») его отменяет;`,
-        'method.liWeights': `умножаем на вес вектора (ядерная 2.5, климат 2.0, технологии 2.0, биология 1.5, конфликты 1.5);`,
-        'method.liCap': `складываем по всем векторам и сжимаем — вклад одной новости <strong>не больше ±2.2 секунды</strong>. Отдельно учитывается вес источника: ООН 1.25, BBC 1.12, Reddit 0.68.`,
-        'method.totals': `<strong>Затем считаются общие часы:</strong> берётся средневзвешенный вклад <strong>только значимых новостей</strong> (свежие влияют сильнее, а вес старых уменьшается вдвое каждые 14 дней — полураспад). Нейтральные новости картину не разбавляют, а когда значимых новостей мало, оценка подтягивается к нейтральному центру — поэтому одна новость не может сдвинуть стрелку на десятки секунд. Основной показатель — собственный индекс угрозы; условная шкала секунд симметрично ограничена 60 секундами в обе стороны от справочной отметки Bulletin.`,
+        'method.liWeight': `<strong>Эскалация и разрядка рассматриваются на равных:</strong> у модели нет скрытого усиления в пользу разрядки.`,
+        'method.howTitle': `<strong>Запасной вариант — словарь ключевых слов.</strong> Он проще языковой модели и иногда ошибается в направлении события:`,
+        'method.liScore': `словарь ищет слова-подсказки по пяти направлениям: ядерная угроза, конфликты, климат, технологии, биология;`,
+        'method.liDirection': `он различает отвод войск и разрыв перемирия по словам-маркерам, но хуже понимает контекст и отрицания;`,
+        'method.liWeights': `вес новости зависит от её значимости и свежести: свежие влияют сильнее, старые — слабее;`,
+        'method.liCap': `вклад одной новости ограничен, поэтому одна заметка не может резко сдвинуть стрелку;`,
+        'method.totals': `<strong>Затем считаются общие часы:</strong> учитываются только значимые новости — нейтральные картину не разбавляют; свежие влияют сильнее, старые со временем слабее. При малом числе значимых новостей оценка ближе к нейтральному центру, поэтому одна новость не может резко сдвинуть стрелку. Основной показатель — собственный индекс угрозы 0–100; условная шкала секунд справочная и симметрично ограничена относительно отметки Bulletin.`,
         'method.basis': `<strong>Справочная отметка Bulletin — 85 секунд до полуночи</strong> (положение, установленное Bulletin 27 января 2026 года). Она используется только для условной шкалы секунд, а не для индекса угрозы.`,
-        'method.confidence': `<strong>«Уверенность»</strong> — мера достаточности данных, а не вероятность катастрофы: чем меньше значимых новостей, тем ближе оценка к официальному базису.`,
-        'method.updated': `<strong>«Обновлено»</strong> — время последнего пересчёта показаний по текущему списку новостей; оно не означает, что новости только что вышли.`,
+        'method.confidence': `<strong>«Уверенность»</strong> — мера достаточности данных, а не вероятность катастрофы.`,
+        'method.updated': `<strong>Время у источника</strong> — когда сервер последний раз проверил ленту или когда показание пересчитано локально; оно не означает, что новости только что вышли.`,
         'method.historyTitle': `<strong>График истории показаний</strong>`,
         'method.historyWhy': `<strong>Зачем:</strong> циферблат показывает, где мы сейчас, а график — куда движется индекс угрозы: растёт, падает или держится на месте.`,
         'method.historyWhat': `<strong>Что означает:</strong> каждая точка — сохранённый индекс угрозы (0–100), посчитанный по ленте новостей на тот момент. Выше 50 — область эскалации, ниже 50 — разрядки, 50 — нейтральный центр.`,
         'method.historyScale': `<strong>Почему шкала всегда 0–100:</strong> мелкие колебания остаются мелкими — график не растягивает их на весь экран.`,
-        'method.historySource': `<strong>Откуда данные:</strong> общая история — замеры на сервере раз в 30 минут, одинаковые показания не дублируются. График одинаков на всех устройствах и не зависит от того, как часто обновляется страница. Без сети показывается запасная история, сохранённая в браузере: она тоже ведётся с шагом в 30 минут и только при изменении показания.`,
-        'method.ai': `<strong>🤖 По умолчанию новости оценивает ИИ.</strong> Языковая модель понимает смысл, а словарь ключевых слов — нет.`,
-        'method.aiStep1': `приложение отправляет заголовки новостей на оценку языковой модели;`,
-        'method.aiStep2': `модель оценивает каждую новость по шкале от <strong>−5</strong> (сильная разрядка) до <strong>+5</strong> (катастрофа), определяет вектор угрозы и коротко объясняет оценку;`,
-        'method.aiStep3': `модель понимает то, чего не умеет словарь: <em>направление</em> («отвод войск» — разрядка, «разрыв перемирия» — эскалация), <em>масштаб</em> (число жертв, охват) и разницу между событием и упоминанием («обсуждают удар» — это ещё не удар);`,
-        'method.aiStep4': `дальше оценка идёт по той же формуле, что и у словаря, — поэтому часы считаются одинаково, меняется только оценка новости;`,
-        'method.aiStep5': `в карточке рядом со значком 🤖 показана короткая причина от модели, а в окне новости — она же целиком.`,
-        'method.aiFallback': `<strong>Если ИИ недоступен</strong> (нет сети или исчерпана квота), приложение <em>молча</em> переходит на словарь и показывает об этом под циферблатом: «работает алгоритм, точность ниже». Часы при этом не ломаются.`,
-        'method.aiMore': `Подробнее о том, как всё устроено и какие есть ограничения, — в <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README проекта на GitHub</a>.`,
-        'method.translation': `<strong>Перевод:</strong> заголовки и описания из иноязычных лент автоматически переводятся на выбранный язык интерфейса. Переведённая карточка помечена значком «🌐 перевод», а в окне новости показан оригинальный текст для сверки. На расчёт перевод не влияет — часы всегда считаются по исходному тексту.`,
-        'method.example': `<strong>Пример:</strong> новость «подписано перемирие и договор о разоружении» содержит слова разрядки → её вклад <em>отрицательный</em>, и часов до полуночи становится больше. А новость «испытание ракеты» содержит слова угрозы → вклад <em>положительный</em>, и часы идут вперёд.`,
-        'method.note': `Это независимый монитор и динамическая оценка угроз по мировым новостям, не связанный с Bulletin. У настоящего Bulletin формулы нет — он ставит время раз в год решением совета экспертов. Здесь работает наша собственная прозрачная модель.`,
+        'method.historySource': `<strong>Откуда данные:</strong> общая история — замеры на сервере, одинаковые показания не дублируются; график одинаков на всех устройствах и не зависит от того, как часто обновляется страница. Без сети показывается запасная история, сохранённая в браузере.`,
+        'method.ai': `<strong>🤖 По умолчанию новости оценивает языковая модель.</strong> Она понимает смысл, контекст и масштаб события, а словарь ключевых слов — нет.`,
+        'method.aiStep1': `приложение отправляет заголовки и описания новостей внешнему сервису языковой модели;`,
+        'method.aiStep2': `модель решает, приближает ли событие катастрофу или отодвигает её, определяет тему угрозы и коротко объясняет оценку;`,
+        'method.aiStep3': `она понимает контекст: «отвод войск» — разрядка, «разрыв перемирия» — эскалация, а «обсуждают удар» — ещё не удар;`,
+        'method.aiStep4': `полученная оценка переводится в положение стрелки по тем же общим правилам, что и словарная;`,
+        'method.aiStep5': `в карточке рядом со значком 🤖 показана короткая причина, полностью — в окне новости.`,
+        'method.aiFallback': `<strong>Если ИИ выключен или недоступен</strong> (нет сети или исчерпана квота), новости оценивает словарь ключевых слов, а под циферблатом появляется предупреждение о снижении точности. Часы продолжают считаться.`,
+        'method.aiMore': `Подробнее о проекте и ограничениях — в <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README на GitHub</a>.`,
+        'method.privacyTitle': `<strong>Приватность и данные</strong>`,
+        'method.privacy': `<strong>Приватность.</strong> Настройки, переводы и история в браузере хранятся на вашем устройстве. Для оценки новостей (ИИ включён по умолчанию) заголовки и описания ленты отправляются внешнему сервису языковой модели, а для автоперевода — сервису перевода; кнопкой «🤖 ИИ» оценку можно выключить, но автоперевод при этом продолжает работать. Общее показание и график загружаются с сервера; как в любом веб-запросе, сервер получает IP-адрес и технические заголовки. Личные данные и аккаунт не нужны.`,
+        'method.translation': `<strong>Перевод:</strong> заголовки и описания иноязычных новостей автоматически переводятся на выбранный язык интерфейса. Переведённая карточка помечена «🌐 перевод», оригинал — в окне новости. На расчёт перевод не влияет.`,
+        'method.example': `<strong>Пример:</strong> «подписано перемирие и договор о разоружении» отодвигает стрелку назад, а «испытание ракеты» — приближает полночь.`,
+        'method.note': `Это независимый монитор и динамическая оценка угроз по мировым новостям, не связанный с Bulletin. У настоящего Bulletin формулы нет — он ставит время раз в год решением совета экспертов. Здесь работает собственная модель проекта.`,
         'method.ok': `Понятно`,
         'install.done': `Ярлык приложения установлен!`,
         'install.instructions': `Чтобы установить ярлык:\n• На ПК: Нажмите иконку ⊕ в адресной строке браузера или Меню -> Создать ярлык\n• На смартфоне: Нажмите Поделиться или меню браузера -> На экран Домой`,
@@ -1621,6 +1641,7 @@
         'news.analyze': `🧪 Text analyzer`,
         'news.analyzeTitle': `Test your own text against the keywords (not added to the list)`,
         'filter.all': `All categories`,
+        'filter.groupLabel': `Category filter`,
         'filter.nuclear': `Nuclear`,
         'filter.conflict': `Conflicts`,
         'filter.climate': `Climate`,
@@ -1683,36 +1704,38 @@
         'analyzer.empty': `Enter some text to check.`,
         'analyzer.close': `Close`,
         'method.title': `HOW IT WORKS`,
-        'method.intro': `The <strong>Doomsday Clock</strong> is an image coined by the <em>Bulletin of the Atomic Scientists</em>: midnight symbolizes the collapse of civilization. Here it is used as a visual scale for our own transparent model, which computes a <strong>dynamic threat assessment from world news</strong> (index 0–100).`,
+        'method.intro': `The <strong>Doomsday Clock</strong> is an image coined by the <em>Bulletin of the Atomic Scientists</em>: midnight symbolizes the collapse of civilization. Here it is used as a visual scale for the project's own model, which computes a <strong>dynamic threat assessment from world news</strong> (index 0–100).`,
         'method.principle': `<strong>Core idea: every news item either moves the hand toward midnight or away from it.</strong>`,
         'method.liEscalation': `<strong>Threat (escalation) — “+”:</strong> war, missile tests, cyberattacks, melting glaciers, disease outbreaks. Such news <em>moves</em> midnight closer.`,
         'method.liDeescalation': `<strong>De-escalation — “−”:</strong> a ceasefire, an arms-control treaty, IAEA inspections, lower emissions. Such news <em>pushes the hand back</em>.`,
-        'method.liWeight': `<strong>Escalation and de-escalation weigh equally in the dictionary.</strong> There is no hidden de-escalation boost; asymmetry is a separate calibration parameter.`,
-        'method.howTitle': `<strong>Fallback — the dictionary.</strong> If AI is off or unavailable, a story is scored by keywords across 5 threat vectors:`,
-        'method.liScore': `per vector: <em>number of threat words − number of de-escalation words</em>;`,
-        'method.liDirection': `direction of the event: <em>stop</em> markers (end, halt, withdrawal, pullout, cessation, lifting, ban) turn threat words into de-escalation — "troops withdrawn", "tests halted"; while <em>break</em> markers (breakdown, collapse, violation, exit, resumption) next to a treaty word (ceasefire, talks, agreement) turn it into escalation. A negation before a marker ("the war does <strong>not</strong> stop") cancels it;`,
-        'method.liWeights': `multiplied by the vector weight (nuclear 2.5, climate 2.0, technology 2.0, biology 1.5, conflicts 1.5);`,
-        'method.liCap': `summed across vectors and compressed — one story contributes <strong>no more than ±2.2 seconds</strong>. The source weight is applied separately: UN 1.25, BBC 1.12, Reddit 0.68.`,
-        'method.totals': `<strong>Then the overall clock is computed:</strong> the weighted average is taken over <strong>significant items only</strong> (fresh news counts more, and the weight of older news halves every 14 days — a 14-day half-life). Neutral items do not dilute the picture, and when there are few significant items the estimate is pulled toward the neutral centre — so a single headline cannot move the hand by tens of seconds. The main metric is the model's own threat index; the conditional seconds scale is symmetrically capped at 60 seconds each way from the Bulletin reference mark.`,
+        'method.liWeight': `<strong>Escalation and de-escalation are treated equally:</strong> the model has no hidden boost in favour of de-escalation.`,
+        'method.howTitle': `<strong>Fallback — a keyword dictionary.</strong> It is simpler than a language model and sometimes misreads the direction of an event:`,
+        'method.liScore': `the dictionary looks for cue words across five areas: nuclear threat, conflict, climate, technology and biology;`,
+        'method.liDirection': `it distinguishes “troops withdrawn” from “ceasefire broken” by marker words, but understands context and negation less well;`,
+        'method.liWeights': `an item's weight depends on its significance and freshness: fresh news counts more, older news counts less;`,
+        'method.liCap': `the contribution of one item is limited, so a single story cannot sharply move the hand;`,
+        'method.totals': `<strong>Then the overall clock is computed:</strong> only significant items count — neutral items do not dilute the picture; fresh news counts more and older news counts less over time. With few significant items the estimate stays closer to the neutral centre, so a single headline cannot sharply move the hand. The main metric is the project's own threat index 0–100; the conditional seconds scale is for reference and is symmetrically capped around the Bulletin reference mark.`,
         'method.basis': `<strong>The Bulletin reference mark is 85 seconds to midnight</strong> (set by the Bulletin on 27 January 2026). It is used only for the conditional seconds scale, not for the threat index.`,
-        'method.confidence': `<strong>“Confidence”</strong> is a measure of how much data there is, not a probability of catastrophe: with fewer significant items, the estimate stays closer to the official baseline.`,
-        'method.updated': `<strong>“Updated”</strong> is the time of the latest recalculation from the current news list; it does not mean the news was just published.`,
+        'method.confidence': `<strong>“Confidence”</strong> is a measure of how much data there is, not a probability of catastrophe.`,
+        'method.updated': `<strong>Source time</strong> is when the server last checked the feed or when the local reading was recalculated; it does not mean the news was just published.`,
         'method.historyTitle': `<strong>Reading history chart</strong>`,
         'method.historyWhy': `<strong>Why:</strong> the dial shows where we are now, and the chart shows where the threat index is heading: rising, falling or holding steady.`,
         'method.historyWhat': `<strong>What it means:</strong> each point is a saved threat index (0–100) computed from the news feed at that moment. Above 50 is the escalation zone, below 50 is de-escalation, 50 is the neutral centre.`,
         'method.historyScale': `<strong>Why the scale is always 0–100:</strong> small fluctuations stay small — the chart does not stretch them across the whole screen.`,
-        'method.historySource': `<strong>Where the data comes from:</strong> shared history is measured on the server every 30 minutes, and identical readings are not duplicated. The chart is the same on every device and does not depend on how often the page is refreshed. Offline, the fallback history saved in the browser is shown: it is also recorded at 30-minute steps and only when the reading changes.`,
-        'method.ai': `<strong>🤖 By default, AI scores the news.</strong> A language model understands meaning, a keyword dictionary does not.`,
-        'method.aiStep1': `the app sends news headlines to a language model for scoring;`,
-        'method.aiStep2': `the model scores each story on a scale from <strong>−5</strong> (strong de-escalation) to <strong>+5</strong> (catastrophe), assigns a threat vector and briefly explains the score;`,
-        'method.aiStep3': `the model understands what the dictionary cannot: <em>direction</em> ("troops withdrawn" — de-escalation, "ceasefire broken" — escalation), <em>scale</em> (death toll, reach) and the difference between an event and a mention ("a strike is discussed" is not a strike);`,
-        'method.aiStep4': `then the score goes through the same formula as the dictionary — so the clock is computed identically, only the item's score changes;`,
-        'method.aiStep5': `in the card, next to the 🤖 icon, a short reason from the model is shown; the news window shows it in full.`,
-        'method.aiFallback': `<strong>If AI is unavailable</strong> (no network or quota exhausted), the app <em>silently</em> falls back to the dictionary and shows this under the dial: "the algorithm is running, accuracy is lower". The clock never breaks.`,
-        'method.aiMore': `More on how it all works and what the limitations are — in the <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">project README on GitHub</a>.`,
-        'method.translation': `<strong>Translation:</strong> headlines and descriptions from foreign-language feeds are translated automatically into your selected language. Translated cards are marked “🌐 translated”, and the original text is shown in the news window for comparison. Translation never affects the calculation — the clock is always computed from the original text.`,
-        'method.example': `<strong>Example:</strong> the headline “ceasefire and disarmament treaty signed” contains de-escalation words → its contribution is <em>negative</em>, and more seconds remain. A “missile test” headline contains threat words → its contribution is <em>positive</em>, and the clock moves forward.`,
-        'method.note': `This is an independent threat monitor and dynamic assessment from world news, not affiliated with the Bulletin. The real Bulletin has no formula — it sets the time once a year by a board of experts. What runs here is our own transparent model.`,
+        'method.historySource': `<strong>Where the data comes from:</strong> shared history is measured on the server, and identical readings are not duplicated; the chart is the same on every device and does not depend on how often the page is refreshed. Offline, the fallback history saved in the browser is shown.`,
+        'method.ai': `<strong>🤖 By default, a language model scores the news.</strong> It understands meaning, context and the scale of an event; a keyword dictionary does not.`,
+        'method.aiStep1': `the app sends news headlines and descriptions to an external language-model service;`,
+        'method.aiStep2': `the model decides whether an event brings catastrophe closer or pushes it away, assigns a threat topic and briefly explains the score;`,
+        'method.aiStep3': `it understands context: “troops withdrawn” is de-escalation, “ceasefire broken” is escalation, and “a strike is discussed” is not a strike yet;`,
+        'method.aiStep4': `the resulting assessment moves the hand under the same general rules as the dictionary score;`,
+        'method.aiStep5': `the card next to the 🤖 icon shows a short reason; the news window shows it in full.`,
+        'method.aiFallback': `<strong>If AI is off or unavailable</strong> (no network or quota exhausted), a keyword dictionary scores the news and a warning under the dial notes lower accuracy. The clock keeps working.`,
+        'method.aiMore': `More about the project and its limitations — in the <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">README on GitHub</a>.`,
+        'method.privacyTitle': `<strong>Privacy and data</strong>`,
+        'method.privacy': `<strong>Privacy.</strong> Settings, translations and history in the browser are stored on your device. To score the news (AI is on by default), feed headlines and descriptions are sent to an external language-model service, and auto-translation sends them to a translation service; the “🤖 AI” button turns scoring off, but auto-translation keeps working. The shared reading and chart are loaded from the server; as with any web request, the server receives your IP address and technical headers. No personal data or account is required.`,
+        'method.translation': `<strong>Translation:</strong> headlines and descriptions from foreign-language feeds are translated automatically into your selected language. Translated cards are marked “🌐 translated”, and the original text is shown in the news window. Translation never affects the calculation.`,
+        'method.example': `<strong>Example:</strong> “a ceasefire and disarmament treaty is signed” pushes the hand back, while “a missile test” moves midnight closer.`,
+        'method.note': `This is an independent threat monitor and dynamic assessment from world news, not affiliated with the Bulletin. The real Bulletin has no formula — it sets the time once a year by a board of experts. What runs here is the project's own model.`,
         'method.ok': `Got it`,
         'install.done': `App shortcut installed!`,
         'install.instructions': `To install the shortcut:\n• On desktop: click the ⊕ icon in the browser address bar, or Menu → Create shortcut\n• On a phone: tap Share or the browser menu → Add to Home Screen`,
@@ -1815,6 +1838,7 @@
         'news.analyze': `🧪 文本分析器`,
         'news.analyzeTitle': `用关键词检测自己的文本（不会加入列表）`,
         'filter.all': `全部`,
+        'filter.groupLabel': `类别筛选`,
         'filter.nuclear': `核威胁`,
         'filter.conflict': `冲突`,
         'filter.climate': `气候`,
@@ -1877,36 +1901,38 @@
         'analyzer.empty': `请输入要检测的文本。`,
         'analyzer.close': `关闭`,
         'method.title': `工作原理`,
-        'method.intro': `<strong>末日时钟（Doomsday Clock）</strong>是《<em>原子科学家公报</em>》创造的意象：午夜象征文明崩溃。这里它被用作我们自己透明模型的可视化刻度，该模型计算<strong>基于世界新闻的动态威胁评估</strong>（指数 0–100）。`,
+        'method.intro': `<strong>末日时钟（Doomsday Clock）</strong>是《<em>原子科学家公报</em>》创造的意象：午夜象征文明崩溃。这里它被用作项目自有模型的可视化刻度，该模型计算<strong>基于世界新闻的动态威胁评估</strong>（指数 0–100）。`,
         'method.principle': `<strong>核心原则：每条新闻要么把指针推向午夜，要么把它推离午夜。</strong>`,
         'method.liEscalation': `<strong>威胁（升级）——“+”：</strong>战争、导弹试验、网络攻击、冰川融化、疾病暴发。此类新闻会<em>拉近</em>午夜。`,
         'method.liDeescalation': `<strong>缓和——“−”：</strong>停火、裁军条约、国际原子能机构核查、减排。此类新闻会<em>把指针推回去</em>。`,
-        'method.liWeight': `<strong>词典中升级与缓和的权重相同。</strong>不再有隐藏的缓和增益；不对称性作为单独参数留给校准。`,
-        'method.howTitle': `<strong>备用方案——词典。</strong>如果 AI 关闭或不可用，则按五大威胁领域的关键词为新闻评分：`,
-        'method.liScore': `每个领域：<em>威胁词数量 − 缓和词数量</em>；`,
-        'method.liDirection': `事件方向：<em>停止</em>标记（结束、终止、撤离、撤军、取消、禁令）会把威胁词变为缓和——"撤军"、"停止试验"；而<em>破坏</em>标记（撕毁、崩溃、违反、退出、恢复）与协议词（停火、谈判、协议）相邻时则相反，变为升级。标记前的否定词（"战争<strong>没有</strong>停止"）会将其取消；`,
-        'method.liWeights': `乘以领域权重（核 2.5、气候 2.0、技术 2.0、生物 1.5、冲突 1.5）；`,
-        'method.liCap': `在所有领域求和并压缩——单条新闻的影响<strong>不超过 ±2.2 秒</strong>。来源权重单独计算：联合国 1.25、BBC 1.12、Reddit 0.68。`,
-        'method.totals': `<strong>然后计算整体时钟：</strong>只对<strong>重要新闻</strong>取加权平均（新闻越新影响越大，旧新闻的权重每 14 天减半——即 14 天半衰期）。中性新闻不会稀释整体画面；当重要新闻很少时，估计值会向中性中心靠拢——因此单条新闻无法让指针移动数十秒。主要指标是模型自己的威胁指数；条件性的秒数刻度在 Bulletin 参考点两侧对称限制为最多 60 秒。`,
+        'method.liWeight': `<strong>升级与缓和被同等看待：</strong>模型不会暗中偏向缓和。`,
+        'method.howTitle': `<strong>备用方案——关键词词典。</strong>它比语言模型简单，有时会误判事件方向：`,
+        'method.liScore': `词典在五大领域寻找提示词：核威胁、冲突、气候、技术和生物；`,
+        'method.liDirection': `它通过标记词区分「撤军」和「撕毁停火」，但对上下文和否定的理解较差；`,
+        'method.liWeights': `新闻的权重取决于其重要性和新鲜度：新闻越新影响越大，旧新闻影响越小；`,
+        'method.liCap': `单条新闻的影响有限，因此一条报道无法让指针大幅移动；`,
+        'method.totals': `<strong>然后计算整体时钟：</strong>只计入重要新闻——中性新闻不会稀释整体画面；新闻越新影响越大，旧新闻的影响随时间减弱。当重要新闻很少时，估计值会更接近中性中心，因此单条新闻无法让指针大幅移动。主要指标是项目自己的威胁指数 0–100；条件性的秒数刻度仅供参考，并在 Bulletin 参考点两侧对称限制。`,
         'method.basis': `<strong>Bulletin 参考点为距午夜 85 秒</strong>（《原子科学家公报》于 2026 年 1 月 27 日设定）。它只用于条件性的秒数刻度，不用于威胁指数。`,
-        'method.confidence': `<strong>“置信度”</strong>是数据充分程度的度量，不是灾难概率：重要新闻越少，估计越接近官方基准。`,
-        'method.updated': `<strong>“更新时间”</strong>是根据当前新闻列表最后一次重新计算的时间；并不表示新闻刚刚发布。`,
+        'method.confidence': `<strong>“置信度”</strong>是数据充分程度的度量，不是灾难概率。`,
+        'method.updated': `<strong>来源时间</strong>表示服务器上次检查新闻源或本地读数重新计算的时间；并不表示新闻刚刚发布。`,
         'method.historyTitle': `<strong>读数历史图表</strong>`,
         'method.historyWhy': `<strong>为什么需要：</strong>表盘显示现在的位置，图表显示威胁指数的走向：上升、下降还是保持平稳。`,
         'method.historyWhat': `<strong>含义：</strong>每个点是根据当时新闻计算并保存的威胁指数（0–100）。高于 50 为升级区，低于 50 为缓和区，50 为中性中心。`,
         'method.historyScale': `<strong>为什么刻度始终是 0–100：</strong>小幅波动仍然显示为小幅波动——图表不会把它们拉伸到整个屏幕。`,
-        'method.historySource': `<strong>数据来源：</strong>共享历史由服务器每 30 分钟测量一次，相同读数不会重复记录。图表在所有设备上相同，也不取决于刷新页面的频率。离线时显示保存在浏览器中的备用历史：同样以 30 分钟为间隔，且仅在读数变化时记录。`,
-        'method.ai': `<strong>🤖 默认由 AI 为新闻评分。</strong>语言模型能理解含义，而关键词词典不能。`,
-        'method.aiStep1': `应用把新闻标题发送给语言模型评分；`,
-        'method.aiStep2': `模型按从 <strong>−5</strong>（强烈缓和）到 <strong>+5</strong>（灾难）的尺度为每条新闻打分，判定威胁领域并简短说明理由；`,
-        'method.aiStep3': `模型能理解词典做不到的事：<em>方向</em>（「撤军」是缓和，「撕毁停火」是升级）、<em>规模</em>（死亡人数、影响范围），以及事件与提及的区别（「讨论打击」并不等于打击）；`,
-        'method.aiStep4': `随后评分走与词典相同的公式——因此时钟算法一致，只是新闻评分改变；`,
-        'method.aiStep5': `卡片中 🤖 图标旁显示模型的简短理由，新闻窗口中显示完整理由。`,
-        'method.aiFallback': `<strong>若 AI 不可用</strong>（无网络或额度耗尽），应用会<em>静默</em>回退到词典，并在表盘下方显示「正在使用算法，准确度较低」。时钟不会因此出错。`,
-        'method.aiMore': `关于工作原理和限制的更多内容，见 <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">GitHub 上的项目 README</a>。`,
-        'method.translation': `<strong>翻译：</strong>外语新闻源中的标题和描述会自动翻译成你选择的语言。翻译后的卡片标有「🌐 已翻译」，新闻窗口中会显示原文以便对照。翻译不影响计算——时钟始终基于原文计算。`,
-        'method.example': `<strong>示例：</strong>标题「签署停火与裁军条约」包含缓和词 → 影响为<em>负</em>，剩余秒数增加。标题「导弹试验」包含威胁词 → 影响为<em>正</em>，时钟向前走。`,
-        'method.note': `这是一个独立的威胁监测与基于世界新闻的动态威胁评估，与《原子科学家公报》无关。真正的《原子科学家公报》并没有公式——它每年由专家委员会设定一次时间。这里运行的是我们自己透明的模型。`,
+        'method.historySource': `<strong>数据来源：</strong>共享历史由服务器测量，相同读数不会重复记录；图表在所有设备上相同，也不取决于刷新页面的频率。离线时显示保存在浏览器中的备用历史。`,
+        'method.ai': `<strong>🤖 默认由语言模型为新闻评分。</strong>它能理解含义、上下文和事件规模，而关键词词典不能。`,
+        'method.aiStep1': `应用把新闻标题和描述发送给外部语言模型服务；`,
+        'method.aiStep2': `模型判断该事件是拉近灾难还是推离灾难，确定威胁主题并简短说明评分理由；`,
+        'method.aiStep3': `它能理解上下文：「撤军」是缓和，「撕毁停火」是升级，而「讨论打击」还不等于打击；`,
+        'method.aiStep4': `所得评估按与词典评分相同的一般规则推动指针；`,
+        'method.aiStep5': `卡片中 🤖 图标旁显示简短理由，新闻窗口中显示完整理由。`,
+        'method.aiFallback': `<strong>若 AI 关闭或不可用</strong>（无网络或额度耗尽），则由关键词词典评分，表盘下方会提示准确度较低。时钟仍会继续计算。`,
+        'method.aiMore': `关于项目和限制的更多内容，见 <a href="https://github.com/pigibabay-tech/DoomsdayClock" target="_blank" rel="noopener">GitHub 上的 README</a>。`,
+        'method.privacyTitle': `<strong>隐私与数据</strong>`,
+        'method.privacy': `<strong>隐私。</strong>浏览器中的设置、翻译和历史保存在你的设备上。为新闻评分（AI 默认开启）时，新闻源的标题和描述会发送给外部语言模型服务，自动翻译时会发送给翻译服务；「🤖 AI」按钮可以关闭评分，但自动翻译仍会继续工作。共享读数和图表从服务器加载；与任何网页请求一样，服务器会收到 IP 地址和技术请求头。不需要个人数据或账户。`,
+        'method.translation': `<strong>翻译：</strong>外语新闻源中的标题和描述会自动翻译成你选择的语言。翻译后的卡片标有「🌐 已翻译」，新闻窗口中会显示原文。翻译不影响计算。`,
+        'method.example': `<strong>示例：</strong>「签署停火与裁军条约」会把指针推回去，而「导弹试验」会拉近午夜。`,
+        'method.note': `这是一个独立的威胁监测与基于世界新闻的动态威胁评估，与《原子科学家公报》无关。真正的《原子科学家公报》并没有公式——它每年由专家委员会设定一次时间。这里运行的是项目自己的模型。`,
         'method.ok': `明白了`,
         'install.done': `应用快捷方式已安装！`,
         'install.instructions': `安装快捷方式：\n• 电脑：点击浏览器地址栏的 ⊕ 图标，或菜单 → 创建快捷方式\n• 手机：点按「分享」或浏览器菜单 → 添加到主屏幕`,
@@ -3587,13 +3613,39 @@
       recomputeClock({ recordHistory: false });
     }
 
+    // Открытие/закрытие модального окна: aria-hidden, фокус внутрь и возврат
+    // фокуса на элемент, с которого окно открыли (доступность с клавиатуры).
+    function openModalElement(modal, focusTargetId) {
+      if (!modal) return;
+      if (!modal.classList.contains('open')) modal._returnFocus = document.activeElement;
+      modal.classList.add('open');
+      modal.setAttribute('aria-hidden', 'false');
+      const dialog = modal.querySelector('.modal-dialog');
+      const target = focusTargetId ? document.getElementById(focusTargetId) : null;
+      const focusable = target || dialog;
+      if (focusable && typeof focusable.focus === 'function') {
+        try { focusable.focus(); } catch (e) {}
+      }
+    }
+
+    function closeModalElement(modal) {
+      if (!modal || !modal.classList.contains('open')) return;
+      modal.classList.remove('open');
+      modal.setAttribute('aria-hidden', 'true');
+      const back = modal._returnFocus;
+      modal._returnFocus = null;
+      if (back && typeof back.focus === 'function' && document.contains(back)) {
+        try { back.focus(); } catch (e) {}
+      }
+    }
+
     function openNewsModal(id) {
       const item = state.newsList.find(n => n.id === id);
       if (!item) return;
 
       state.openNewsId = id;
       fillNewsModal(item);
-      document.getElementById('newsModal').classList.add('open');
+      openModalElement(document.getElementById('newsModal'));
 
       // Если чего-то из перевода ещё не хватает (например, описания) — догружаем,
       // ставя открытую новость в начало очереди.
@@ -3667,7 +3719,7 @@
 
     function closeNewsModal() {
       state.openNewsId = null;
-      document.getElementById('newsModal').classList.remove('open');
+      closeModalElement(document.getElementById('newsModal'));
     }
 
     async function fetchLiveNews(options) {
@@ -3887,13 +3939,12 @@
      */
     function openAnalyzer() {
       state.analyzerOpen = true;
-      document.getElementById('analyzerModal').classList.add('open');
-      document.getElementById('analyzerInput').focus();
+      openModalElement(document.getElementById('analyzerModal'), 'analyzerInput');
     }
 
     function closeAnalyzer() {
       state.analyzerOpen = false;
-      document.getElementById('analyzerModal').classList.remove('open');
+      closeModalElement(document.getElementById('analyzerModal'));
     }
 
     // Оценка одного текста языковой моделью (для анализатора).
@@ -4186,8 +4237,12 @@
 
       document.querySelectorAll('.filter-chip').forEach(chip => {
         chip.addEventListener('click', () => {
-          document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+          document.querySelectorAll('.filter-chip').forEach(c => {
+            c.classList.remove('active');
+            c.setAttribute('aria-pressed', 'false');
+          });
           chip.classList.add('active');
+          chip.setAttribute('aria-pressed', 'true');
           state.currentFilter = chip.getAttribute('data-filter');
           renderNewsList();
           playTickSound();
@@ -4275,10 +4330,10 @@
       });
 
       const modal = document.getElementById('methodologyModal');
-      document.getElementById('methodologyBtn').addEventListener('click', () => modal.classList.add('open'));
-      document.getElementById('closeMethodologyBtn').addEventListener('click', () => modal.classList.remove('open'));
+      document.getElementById('methodologyBtn').addEventListener('click', () => openModalElement(modal));
+      document.getElementById('closeMethodologyBtn').addEventListener('click', () => closeModalElement(modal));
       modal.addEventListener('click', (e) => {
-        if (e.target === modal) modal.classList.remove('open');
+        if (e.target === modal) closeModalElement(modal);
       });
 
       const newsModal = document.getElementById('newsModal');
@@ -4297,6 +4352,7 @@
         if (e.key === 'Escape') {
           closeNewsModal();
           closeAnalyzer();
+          closeModalElement(modal);
         }
       });
 

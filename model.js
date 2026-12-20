@@ -809,11 +809,18 @@
       }
       return { value: null, precision: 'unknown' };
     }
+    // Пригодность записи события: текст — только непустая строка, id — строка
+    // или конечное число. Объекты/массивы/число 0 в summary не считаются
+    // содержимым (края N1: `id:{}`, `summary:0`).
     function isEmptyEventItem(item) {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return true;
       return !['title', 'summary', 'id', 'url', 'link'].some((key) => {
         const value = item[key];
-        return value !== undefined && value !== null && String(value).trim() !== '';
+        if (key === 'id') {
+          return (typeof value === 'string' && value.trim() !== '') ||
+            (typeof value === 'number' && Number.isFinite(value));
+        }
+        return typeof value === 'string' && value.trim() !== '';
       });
     }
     function normalizeEvent(item, options) {
