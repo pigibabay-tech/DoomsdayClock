@@ -134,8 +134,43 @@ DEFCON 5. Все пять уровней достижимы на 0…100.
 
 - Посредник — Netlify Function: `ai-proxy/netlify/functions/score.js`, развёрнут на
   `https://doomsday-clock-ai.netlify.app`; адрес в константе `AI_PROXY_URL`.
-- Ограничения посредника: CORS по домену, лимит на IP (`PER_IP_DAILY`) и общий
-  суточный потолок (`GLOBAL_DAILY`) через Netlify Blobs.
+- Общий контракт модели и посредника — `ai-contract.cjs`: промпт (`buildSystemPrompt`
+  с языком причины `lang`: ru/en/zh), нормализация ответа (`normalizeAiResults`),
+  разбор JSON, `MAX_ITEMS = 12`, список категорий, язык причины (`sanitizeLang`).
+  Им же пользуется серверный скорер планового снимка.
+- Посредник (`createScoreHandler({ env, fetchImpl, getStore, now })`, для тестов —
+  с инъекцией зависимостей; `handler` — экземпляр по умолчанию из `process.env`):
+  - POST и OPTIONS принимаются только с разрешённого Origin (`ALLOWED_ORIGINS`);
+    без/чужой Origin → 403 `origin_not_allowed` без CORS-заголовков;
+  - вход: тело ≤ 64 КБ (413 `payload_too_large`), JSON-объект (400 `bad_json`),
+    `items` ≤ 12 (каждый с непустыми `id` и `title`; иначе 400 `no_items` /
+    `bad_items`), `lang` нормализуется (`ai-contract.sanitizeLang`);
+  - таймаут запроса к модели — `UPSTREAM_TIMEOUT_MS` (по умолчанию 8000 мс,
+    `AbortController`); по таймауту → 504 `upstream_timeout`, ошибки upstream →
+    502 `upstream_unreachable`/`upstream_error`/`upstream_bad_json`/`no_results`;
+  - лимиты: отдельный на IP (`PER_IP_DAILY`) и общий суточный (`GLOBAL_DAILY`)
+    по UTC-дате; инкремент — оптимистичная блокировка по ETag через
+    `getWithMetadata` + `onlyIfNew`/`onlyIfMatch` с повтором при проигранной
+    гонке (до 6 попыток); превышение → 429 `rate_limited` (`ip_limit`/
+    `global_limit`);
+  - **fail-closed**: любая ошибка хранилища лимитов (или его отсутствие) → 503
+    `rate_limit_unavailable`; upstream при этом не вызывается, сайт тихо уходит
+    на словарь и показывает предупреждение.
+- Серверный ИИ-скорер планового снимка — `server-ai.mjs`:
+  - `scoreEventsWithAi(items, { apiUrl, apiKey, model, lang, fetchImpl, loadCache,
+    saveCache, now, timeoutMs, budgetMs, cacheTtlMs })` — чистый слой с инъекцией
+    сети/хранилища; без ключа/сети молча возвращает исходные события;
+  - кэш оценок в Netlify Blobs (`doomsday-ai-cache-v1`): ключ — sha256 от
+    `title + "\0" + summary.slice(0,200)` + `":" + lang`; TTL 7 дней; лимит 500
+    записей; будущие метки `t > now` считаются невалидными и вычищаются;
+  - батчи по 12, таймаут запроса 7 с, общий бюджет 12 с на тик; ошибка/таймаут
+    любого батча → тихий откат к словарю (остальные события не оценены ИИ,
+    снимок считается), частично полученные оценки сохраняются;
+  - `applyAiResultToEvent` применяет ответ к событию так же, как клиентский
+    `applyAiResultToItem` (aiScore/aiCategory, direction, severity, aiConfidence,
+    eventKey, resolves); `runScheduledSharedHistory` передаёт AI-конфиг из
+    `history-snapshot` (`AI_API_KEY`, `AI_API_URL`, `AI_MODEL`), оценённые события
+    попадают в реестр кризисов, а число оценённых событий — в снимок (`aiScored`).
 - Движок задаётся переменными окружения:
 
   | Движок | `AI_API_URL` | `AI_MODEL` | Карта |
@@ -150,7 +185,10 @@ DEFCON 5. Все пять уровней достижимы на 0…100.
   (и даёт 504).
 - Клиент: батчи по `AI_BATCH_SIZE` (10), кэш оценок в `localStorage`
   (`doomsday-clock-ai-cache-v1`), таймаут `AI_TIMEOUT_MS`, флаг включения
-  `doomsday-clock-ai-enabled`. Оценка −5…+5 переводится в секунды как
+  `doomsday-clock-ai-enabled`. Ключ кэша включает язык причины (`aiReasonLang()`:
+  `:ru` / `:en` / `:zh`); в запрос к посреднику уходит `lang: aiReasonLang()`,
+  чтобы причины возвращались на языке интерфейса; анализатор использует тот же
+  язык и ключ. Оценка −5…+5 переводится в секунды как
   `2.2 × tanh(оценка / 2.5) × вес источника`.
 - При ошибке — переход на словарь; в интерфейсе появляется предупреждение.
 
@@ -223,6 +261,10 @@ DEFCON 5. Все пять уровней достижимы на 0…100.
 авторитетен и не смешивается с другим `clusterId`; без него — id/URL/длинный
 заголовок), возвращает отсортированный по `id` массив состояний. В каждом
 состоянии есть `eventIndices` и `latestEventIndices` для связи со слоем индекса.
+Дедупликация по длинному заголовку ограничена временным окном
+`TITLE_DEDUP_DAY_RADIUS = 1` (±1 сутки вокруг даты события: ключ —
+`title:<нормализованный заголовок>@<номер дня±1>`); одинаковые заголовки разных
+дней — разные события.
 
 - `status`: `active` | `stale` | `resolved` | `conflict`;
   `resolved`/`stale` — отдельные булевы флаги.
@@ -404,7 +446,7 @@ node calibration.mjs --json    # то же в JSON
 
 - `shared-history.mjs`:
   - `buildSharedSnapshot(items, asOf, baseSeconds)` — снимок через `computeClock` /
-    `snapshotFromClockResult` + `crisisCounts`, `schemaVersion = 1`,
+    `snapshotFromClockResult` + `crisisCounts`, `vectors`, `schemaVersion = 1`,
     `modelVersion`;
   - `sanitizeSharedHistory` — только снимки текущей `MODEL_VERSION`;
   - `mergeSharedHistory(local, shared)` — слияние с приоритетом общей истории
@@ -418,44 +460,74 @@ node calibration.mjs --json    # то же в JSON
     `registryToClockItems(registry)`; пустой сбор (`items=[]`) возвращает
     `skipped: true`, `reason: 'empty_fetch'` и не перезаписывает ни историю, ни
     реестр;
+  - `fetchItems` может вернуть массив (совместимость) или объект
+    `{ items, sources, complete, aiScored }`; метаданные попадают в снимок как
+    `sources` (`key`, `status` ok/empty/failed, `count`), `sourcesComplete`,
+    `aiScored` (целое ≥ 0); `model.normalizeSnapshotEntry` их валидирует, поля
+    `crisisCounts`/`vectors` тоже сохраняются; старые снимки без этих полей
+    остаются валидными;
+  - при совпадении показания (`snapshotsShareReading`) новая точка не
+    добавляется, но метаданные последнего сохранённого снимка освежаются, а его
+    `asOf` (время самого показания) не двигается — `/history` и UI видят
+    актуальные полноту/`aiScored`; возвращаемый `snapshot` содержит
+    `schemaVersion: 1`;
   - `buildSharedHistoryPayload(history)` — публичный read-only JSON для клиента
     (`schemaVersion`, `modelVersion`, `updatedAt`, `snapshots`).
 
-- `server-feeds.mjs`: `parseRss2JsonPayload`, `parseRedditPayload` (события
-  нормализуются `normalizeEvent`, `availableAt` — момент сбора), `fetchServerFeedEvents`
-  с таймаутом каждого запроса (`httpGetJson`, `SERVER_FETCH_TIMEOUT_MS = 8с`),
-  параллельным опросом RSS-лент (`Promise.all` — чтобы уложиться в 30-секундный
-  лимит планировщика Netlify) и резервным Reddit (AllOrigins → прямой) только
-  при полном провале RSS; частичный добор сознательно отключён (стабильность
-  индекса); упавший источник не ломает остальные.
+- `server-feeds.mjs`: фиксированный канонический состав — только официальные
+  RSS-ленты напрямую: UN News (`news.un.org/feed/subscribe/ru/news/all/rss.xml`) и
+  BBC World (`feeds.bbci.co.uk/news/world/rss.xml`), без rss2json/AllOrigins/
+  Reddit и без условного добора; `parseRssXml` — чистый парсер RSS 2.0
+  (маскирует CDATA, чтобы теги внутри описания не перебивали поля item,
+  декодирует сущности, очищает CDATA-заголовок, без `pubDate` ставит
+  `publishedAt=null`/`precision=unknown`), `isRssFeedXml`; `fetchServerFeedEvents`
+  с таймаутом каждого запроса (`SERVER_FETCH_TIMEOUT_MS = 8с`), параллельным
+  опросом лент (`Promise.all`), статусами источников `ok`/`empty`/`failed` и
+  `complete = true` только если все канонические ленты дали события;
+  `sourceKeys` — ключи лент со статусом `ok`, события нормализуются
+  `normalizeEvent`.
 - `shared-history-netlify.mjs`: `createBlobsHistoryAdapter(store)` (get/set,
   JSON-payload `{schemaVersion, modelVersion, updatedAt, snapshots}`),
   `createBlobsRegistryAdapter(store)` (ключ `doomsday-crisis-registry-v1`),
-  `runScheduledSharedHistory({ store, fetchImpl, now })` — плановый снимок и
-  реестр в Blobs.
+  `createBlobsAiCacheAdapter(store)` (ключ `doomsday-ai-cache-v1`),
+  `runScheduledSharedHistory({ store, fetchImpl, now, ai })` — плановый снимок,
+  реестр и серверный ИИ-скорер (`server-ai.mjs`) в Blobs; при включённом ИИ
+  оценённые события идут в реестр, в результат/снимок добавляется `aiScored`.
 
 - `netlify/functions/history-snapshot.mjs` + `package.json`: Scheduled Function
-  (`*/30 * * * *`, store `doomsday-history`, `@netlify/blobs`); обёртка не
-  импортируется тестами (пакет не установлен локально), логика покрыта через
-  `shared-history-netlify.mjs`.
+  (`*/30 * * * *`, store `doomsday-history`, `@netlify/blobs`); передаёт в
+  `runScheduledSharedHistory` AI-конфиг из окружения (`AI_API_KEY`, `AI_API_URL`,
+  `AI_MODEL`), логирует/возвращает сводку: счётчики, `sources`,
+  `sourcesComplete`, `aiScored`, `aiRequests`, `registryCounts`.
 - Scheduled Function `history-snapshot.mjs` пишет снимок в Blobs; отдельная
   read-only функция `history.mjs` отдаёт публичный JSON для клиента
   (`SHARED_HISTORY_URL` после деплоя = `https://<site>.netlify.app/.netlify/functions/history`).
 - Клиент (`index.html`): `SHARED_HISTORY_URL` указывает на
-  `https://doomsday-clock-ai.netlify.app/.netlify/functions/history`
-  (до деплоя функции запрос молча падает в fallback), только чтение
-  `fetchSharedHistory(url)`, `viewHistoryList()` (локальная + общая история
-  текущей `MODEL_VERSION`), `refreshSharedHistoryView()`; при ошибке сети/URL
-  молча остаётся локальная история; график и тренд используют объединённый вид.
+  `https://doomsday-clock-ai.netlify.app/.netlify/functions/history`, только
+  чтение `fetchSharedHistory(url)`; `refreshSharedHistoryView()` вызывается при
+  загрузке, в фоновом таймере (5 мин, пока вкладка видима) и на
+  `visibilitychange`; при ошибке сети/URL молча остаётся прежняя общая или
+  локальная история. `viewHistoryList()` выбирает общую историю текущей
+  `MODEL_VERSION`, локальную — только как fallback (не смешивает); подпись
+  графика — «общая (сервер)» / «локальная».
+- Единый канон на клиенте: `displayReading()`/`latestSharedSnapshot()` — основное
+  показание UI (секунды, индекс, DEFCON, тренд, кризисы, векторы) берётся из
+  последнего серверного снимка общей истории; локальный расчёт — fallback при
+  отсутствии общей истории и в сценарном режиме (вымышленные события не
+  подменяются реальным снимком). Подпись у телеметрии —
+  «Серверный расчёт (общий) · время» / «Локальный расчёт · время»; при
+  `sourcesComplete === false` добавляется «данные неполные». `updateUI` не
+  перерисовывает ничего, если DOM недоступен (vm-харнес); `recomputeClock({
+  recordHistory: false })` используется при ручном удалении новости, чтобы оно не
+  писало снимок в локальную историю.
 
-Деплой S1+ выполнен 18.12.2026 (после явного «да»): бэкенд на
-`doomsday-clock-ai` — `history`, `history-snapshot`, `score`; Blobs store
-`doomsday-history` (`doomsday-history-v1` + `doomsday-crisis-registry-v1`);
-`GET /.netlify/functions/history` → 200 JSON, `score OPTIONS` → 204. Первый
-снимок создан тем же кодом (`index=62.4`, 20 новостей/4 значимых). Плановый
-`history-snapshot` — каждые 30 минут (первый автоматический запуск ещё
-наблюдается). Статический фронтенд на GitHub Pages ещё не опубликован —
-push/релиз только по отдельному «да».
+Деплой: S1+ выполнен 18.12.2026, релиз v1.5.2 — 20.12.2026 (после явных «да»)
+на `doomsday-clock-ai` — `history`, `history-snapshot`, `score`; Blobs store
+`doomsday-history` (`doomsday-history-v1`, `doomsday-crisis-registry-v1`).
+Изменения v1.6 (блоки 1–6: фиксированные источники, серверный ИИ-скоринг,
+единый канон на клиенте, усиленный посредник, язык причин, хвосты QA) на
+20.12.2026 закоммичены локально и **не задеплоены/не выпущены** — push, деплой
+Netlify и релиз только после отдельного «да» пользователя.
 
 ## Проверка модели
 
@@ -469,7 +541,7 @@ node calibration.mjs
 `model-harness.mjs` сначала исполняет `model.js`, затем inline-скрипт
 `index.html` в том же vm-контексте. `require('./model.js')` из Node возвращает
 чистые функции/константы без браузера и DOM. `sw.js` кэширует `model.js`
-(`CACHE_NAME = doomsday-clock-v16`).
+(`CACHE_NAME = doomsday-clock-v17`).
 
 Харнес вытаскивает inline-скрипт из `index.html` в изолированный `vm`-контекст
 с минимальными заглушками браузера и проверяет инварианты:
@@ -480,10 +552,13 @@ node calibration.mjs
   округление в `computeClock`);
 - `computeClock` не двигает часы на пустой/нейтральной ленте, не меняет
   показания от добавления нейтральной новости, не считает дубликат дважды
-  (id, URL с разными схемами/`www`/query, `clusterId`, длинный заголовок), не
+  (id, URL с разными схемами/`www`/query, `clusterId`, длинный заголовок — в
+  пределах окна ±1 сутки, одинаковые заголовки разных дней не склеиваются), не
   склеивает короткие одинаковые заголовки, выбирает представителя кластера
   независимо от порядка ленты, остаётся чистым и детерминированным при явном
-  `asOf`, а результат не содержит ссылок на входные объекты;
+  `asOf` (невалидный дата-штамп `asOf` — `TypeError`, а не тихая подмена текущим
+  временем; отсутствующий `asOf` по-прежнему означает «сейчас» на границе
+  вызова), а результат не содержит ссылок на входные объекты;
 - `mergeNewsItems` и `fetchLiveNews` при пустой/недоступной сети не меняют
   список, показания и историю, отсекают дубли и цепочки дублей;
 - схема события v1: `normalizeEventTime` (exact/date/unknown, UTC для ленты),
@@ -505,17 +580,30 @@ node calibration.mjs
   спокойствием, индекс растёт при эскалации и падает при разрядке, сырьё
   симметрично (`RANGE_TOWARD = RANGE_AWAY = 60`);
 - `shared-history`/`shared-history-service`: снимок для всех (schema/modelVersion,
-  index/status/crisisCounts), слияние локальной и общей истории, цикл
-  load→fetch→build→save с инъекцией зависимостей;
-- `server-feeds` + `shared-history-netlify` + Netlify wrapper: парсеры
-  RSS/Reddit, fallback источников, Blobs-адаптер, плановый прогон снимка и
-  клиентское чтение общей истории с fallback;
+  index/status/crisisCounts/vectors), метаданные `sources`/`sourcesComplete`/
+  `aiScored` и их санитизация, дедуп по показанию освежает метаданные последнего
+  снимка без сдвига `asOf` и без новой точки, `schemaVersion` возвращаемого
+  снимка, слияние локальной и общей истории, цикл load→fetch→build→save с
+  инъекцией зависимостей;
+- `server-feeds` + `shared-history-netlify` + Netlify wrapper: прямой
+  XML-парсер RSS 2.0 (`parseRssXml`, CDATA-маскирование, теги в описании не
+  перебивают поля item, CDATA-заголовок чистится, лента без `pubDate` не
+  подменяется датой сбора), канон только UN News + BBC World (никаких
+  rss2json/AllOrigins/Reddit), статусы источников `ok/empty/failed` и `complete`,
+  параллельность и таймаут, Blobs-адаптеры истории/реестра/кэша ИИ, плановый
+  прогон снимка, клиентское чтение общей истории с fallback;
+- `server-ai` (`scoreEventsWithAi`): батчи по 12, кэш в хранилище по хэшу+языку,
+  попадание в кэш без сети, истёкший и будущий `t` игнорируются, тихий откат при
+  ошибке/таймауте upstream, без ключа — словарный режим без сети, применение
+  результата к событию как на клиенте, интеграция в плановый снимок
+  (`aiScored`), битый кэш не ломает; `ai-contract.cjs`: язык причины в промпте
+  (ru/en/zh), нормализация языка, общий контракт с посредником;
 - `eventKey` в дедупликации (пересказы с общим ключом), `resolves` (явное
   закрытие кризиса разрядкой) и ИИ-контракт `aiScore/aiCategory` →
   direction/severity/category, confidence null при неизвестности;
 - `event-layer.mjs`: хранимые записи событий, источники, обновления, отсутствие
   новостей не закрывает событие; будущее исключается по всем штампам, resolved
-  обнуляет direction (итого тесты 98/98);
+  обнуляет direction (итого тесты 108/108);
 - P2 `crisis-registry.mjs`: персистентный реестр кризисов, `resolves`/переоткрытие,
   `registryToClockItems`, сохранение в Netlify Blobs (`doomsday-crisis-registry-v1`)
   и питание снимка общей истории из реестра;
@@ -528,13 +616,27 @@ node calibration.mjs
   знаком direction), клиент применяет поля к новости; `aiConfidence` учитывается
   в `normalizeEvent`; при `aiScore` направление берётся из его знака, `resolves`
   только у разрядки, TTL кэша 7 дней, null/id-less ответы пропускаются;
+- HTTP-обработчик посредника (`createScoreHandler`, инъекция `env`/`fetchImpl`/
+  `getStore`/`now`): POST/OPTIONS без разрешённого Origin → 403 без CORS;
+  валидация тела/размера/элементов (400/413), обрезка до 12, `lang` в промпте;
+  happy path 200; лимиты IP/global (429); два параллельных запроса при лимите 1
+  → ровно один 200 и счётчик 1 (конфликт условной записи и повтор); недоступное
+  хранилище лимитов → fail-closed 503 без вызова upstream; таймаут upstream →
+  504; ошибки upstream/нет результатов/нет ключа/метод → 502/500/405;
+- клиент: серверный снимок как основное показание UI (`displayReading`: секунды,
+  индекс, DEFCON, тренд, кризисы, векторы; подпись сервера/времени, «данные
+  неполные»; подпись источника истории), локальный fallback без общей истории и
+  в сценариях, фоновое обновление общего снимка (таймер и `visibilitychange`),
+  язык причины ИИ в запросе и ключе кэша (смена языка переоценивает, в пределах
+  языка — кэш), ручное удаление новости не пишет снимок в историю;
 - безопасность клиента: удаление новости без inline-onclick, экранирование
   ключевых слов, внешние ссылки только `http(s)`; сетевые каналы клиента
   (общая история, RSS/AllOrigins/Reddit, переводчики) с таймаутом
   (`fetchWithTimeout`);
-- мутационное тестирование: `mutation-test.mjs` — 29 мутантов по 6 модулям
-  (`model.js`, `shared-history-service`, `score.js`, `event-layer`,
-  `server-feeds`, `crisis-registry`), 29/29 убито;
+- мутационное тестирование: `mutation-test.mjs` — 33 мутанта по 8 модулям
+  (`model.js`, `shared-history-service`, `ai-contract.cjs`, `server-ai.mjs`,
+  `ai-proxy/netlify/functions/score.js`, `event-layer`, `server-feeds`,
+  `crisis-registry`), 33/33 убито;
 - `calibration/cases.json` + `calibration/historical.json` + `calibration.mjs`:
   20/20 синтетика и 30/30 исторические направления, сторона индекса 50/50,
   нейтральные не дают индекса, вложенные слова угрозы внутри фразы разрядки
@@ -577,13 +679,16 @@ shared-history.mjs контракт общей истории: buildSharedSnapsh
                 mergeSharedHistory, appendSharedSnapshot
 shared-history-service.mjs оркестрация снимка: refreshSharedHistory (с инъекцией
                 load/save/fetchItems) и buildSharedHistoryPayload
-server-feeds.mjs серверные парсеры лент (rss2json/Reddit) и fetchServerFeedEvents
-shared-history-netlify.mjs адаптер Netlify Blobs (get/set) и runScheduledSharedHistory
+server-feeds.mjs фиксированный канон RSS (UN News, BBC World): parseRssXml,
+                isRssFeedXml, fetchServerFeedEvents со статусами источников и complete
+ai-contract.cjs общий ИИ-контракт: промпт (язык причины), нормализация ответа, категории
+server-ai.mjs   серверный ИИ-скорер планового снимка: батчи, кэш в Blobs, тихий откат
+shared-history-netlify.mjs адаптеры Netlify Blobs (история, реестр, кэш ИИ) и runScheduledSharedHistory
 event-layer.mjs  слой хранимых событий: normalizeEventRecord, applyEventRecord, buildEventRecords
 crisis-registry.mjs P2-реестр кризисов: applyEventsToRegistry, registryCrisisStates,
                 registryToClockItems, registrySummary, sanitizeRegistry
 benchmark.mjs   бенчмарк модели и наивных баз на метках калибровки
-mutation-test.mjs мини-мутатор model.js (18 смысловых мутантов, отчёт killed/survived/timeout)
+mutation-test.mjs мини-мутатор (33 смысловых мутанта, отчёт killed/survived/timeout)
 heldout.mjs     прогон отложенного набора (heldout-v1/v2; --fixture=...)
 netlify.toml    единый деплой из корня: functions=netlify/functions, publish=ai-proxy/public
 netlify/functions/score.js обёртка на ai-proxy/netlify/functions/score.js для общего деплоя
@@ -604,17 +709,22 @@ README.md       описание для пользователя (русский
 README.en.md    описание для пользователя (английский)
 DEVELOPMENT.md  этот файл
 LICENSE         лицензия MIT
-ai-proxy/       посредник ИИ-анализа (Netlify Function), разворачивается отдельно
+ai-proxy/       посредник ИИ-анализа (Netlify Function); разворачивается из корня по DEPLOY.md
 ```
 
 Сборки нет: файлы лежат в корне и публикуются через GitHub Pages.
 
 ## Внешние сервисы
 
-- Новости: `api.rss2json.com`, `api.allorigins.win`, `reddit.com`.
+- Серверный канонический расчёт: напрямую RSS `news.un.org` и `feeds.bbci.co.uk`
+  (без сторонних шлюзов); хранилище Netlify Blobs (история, реестр, кэш ИИ).
+- Клиентская лента новостей (список/локальный fallback): `api.rss2json.com`,
+  `api.allorigins.win`, `reddit.com` — эти шлюзы получают только публичные
+  заголовки, канонический серверный снимок их не использует.
 - Перевод: `translate.googleapis.com` (основной), `api.mymemory.translated.net`
   (резерв), кэш в `localStorage`.
-- ИИ: OpenAI-совместимый API языковой модели через посредник.
+- ИИ: OpenAI-совместимый API языковой модели через посредника (клиент) и
+  напрямую с сервера (плановый снимок; ключ только в окружении Netlify).
 
 ## Ограничения реализации
 
@@ -626,5 +736,9 @@ ai-proxy/       посредник ИИ-анализа (Netlify Function), ра�
   (наборы ключей во всех языках должны совпадать).
 - В словарном режиме направление выводится из слов-подсказок; без подсказки знак
   может быть неверным.
+- Серверный канон опирается на две официальные ленты (UN News, BBC World);
+  частичный отказ ленты помечается `sourcesComplete=false`, а не добирается другим
+  источником. Локальный расчёт клиента и ИИ-оценки клиента не заменяют серверный
+  снимок, пока он доступен.
 
 Технические подробности релизов (все версии) — в `RELEASE-HISTORY.md`.

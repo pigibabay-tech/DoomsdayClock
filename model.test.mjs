@@ -1073,7 +1073,7 @@ test('деплой: netlify.toml, обёртка score и URL общей ист�
   assert.equal(manifest.version, '1.5.2');
   assert.equal(pkg.version, '1.5.2');
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v16'"));
+  assert.ok(sw.includes("CACHE_NAME = 'doomsday-clock-v17'"));
   assert.ok(fs.existsSync(path.join(ROOT, 'RELEASE-NOTES.md')));
 });
 
@@ -1756,7 +1756,7 @@ test('событие без даты использует availableAt для з�
 test('дедупликация: свежий источник важнее старого более весомого', () => {
   const title = 'Испытание ядерной ракеты на полигоне';
   const oldUn = escalationItem({
-    id: 'rep-old', title, summary: '', date: '2026-11-02',
+    id: 'rep-old', title, summary: '', date: '2026-12-17',
     sourceKey: 'feed.label.un', link: 'https://example.test/rep-old'
   });
   const freshBbc = escalationItem({
@@ -2351,6 +2351,38 @@ test('computeClock: одинаковые короткие заголовки н�
   const result = model.computeClock([first, second], 85, AS_OF);
   assert.equal(result.significantCount, 2);
   assert.equal(result.duplicateCount, 0);
+});
+
+test('дедупликация: длинный заголовок склеивается только в пределах окна ±сутки', () => {
+  const title = 'Испытание ядерной ракеты: одинаковый длинный заголовок для проверки окна';
+  const a = escalationItem({ id: 'win-a', title, date: '2026-12-15', link: 'https://example.test/win-a' });
+  const b = escalationItem({ id: 'win-b', title, date: '2026-12-19', link: 'https://example.test/win-b' });
+  const sameDayB = escalationItem({ id: 'win-b2', title, date: '2026-12-15', link: 'https://example.test/win-b2' });
+  const nearB = escalationItem({ id: 'win-near', title, date: '2026-12-16', link: 'https://example.test/win-near' });
+  const near = model.computeClock([a, nearB], 85, AS_OF);
+  assert.equal(near.significantCount, 1, 'в пределах окна ±сутки это одна перепечатка');
+  assert.equal(near.duplicateCount, 1);
+  const cross = model.computeClock([a, b], 85, AS_OF);
+  assert.equal(cross.significantCount, 2, 'одинаковый заголовок разных дней — разные события');
+  assert.equal(cross.duplicateCount, 0);
+  const same = model.computeClock([a, sameDayB], 85, AS_OF);
+  assert.equal(same.significantCount, 1, 'в один день это перепечатка');
+  assert.equal(same.duplicateCount, 1);
+  const merged = model.mergeNewsItems([a], [b]);
+  assert.equal(merged.addedItems.length, 1, 'лента тоже не склеивает разные дни');
+  const mergedSame = model.mergeNewsItems([a], [sameDayB]);
+  assert.equal(mergedSame.addedItems.length, 0);
+});
+
+test('normalizeAsOf: невалидный явный asOf — ошибка, а не текущее время', () => {
+  const isTypeError = (err) => !!err && err.name === 'TypeError';
+  assert.throws(() => model.computeClock([escalationItem()], 85, 'not-a-date'), isTypeError);
+  assert.throws(() => model.computeClock([escalationItem()], 85, NaN), isTypeError);
+  assert.throws(() => model.buildCrisisStates([escalationItem()], new Date('bad')), isTypeError);
+  assert.throws(() => model.computeThreatAssessment([escalationItem()], {}), isTypeError);
+  // Валидные формы по-прежнему принимаются (Date, timestamp, строка).
+  assert.equal(model.computeClock([escalationItem()], 85, Date.parse(AS_OF)).asOf, AS_OF);
+  assert.equal(model.computeClock([escalationItem()], 85, new Date(AS_OF)).asOf, AS_OF);
 });
 
 test('computeClock: выбор представителя кластера не зависит от порядка ленты', () => {
@@ -3328,6 +3360,43 @@ test('recomputeClock: старый локальный снимок v2 не бл�
   assert.equal(out.current[0].asOf, '2026-12-20T10:15:00.000Z');
   assert.equal(out.view.length, 1);
   assert.equal(out.view[0].modelVersion, C.MODEL_VERSION);
+});
+
+test('recomputeClock: ручное удаление новости не пишет снимок в историю', () => {
+  const fresh = loadModel();
+  const out = plain(fresh.evaluate(`(() => {
+    updateUI = function () {};
+    showToast = function () {};
+    const RealDate = Date;
+    const now = '2026-12-20T10:15:00.000Z';
+    Date = class extends RealDate {
+      constructor(...args) { if (args.length === 0) super(now); else super(...args); }
+      static now() { return RealDate.parse(now); }
+    };
+    state.feedStatus = { kind: 'sources' };
+    state.history = [];
+    state.sharedHistory = [];
+    state.activeScenario = null;
+    saveHistory(state.history);
+    state.newsList = normalizeEvents([
+      { id: 'del-1', title: 'Испытание ядерной ракеты', summary: '', date: '2026-12-20', sourceKey: 'feed.label.un', link: 'https://example.test/del-1' },
+      { id: 'del-2', title: 'Военная блокада и обстрелы', summary: '', date: '2026-12-20', sourceKey: 'feed.label.un', link: 'https://example.test/del-2' }
+    ]);
+    recomputeClock();
+    const before = state.history.length;
+    const beforeSeconds = state.currentSeconds;
+    removeNewsItem('del-1');
+    return {
+      before: before, afterRemove: state.history.length, stored: loadHistory().length,
+      newsLeft: state.newsList.length, beforeSeconds: beforeSeconds,
+      afterSeconds: state.currentSeconds
+    };
+  })()`));
+  assert.equal(out.before, 1);
+  assert.equal(out.afterRemove, 1, 'ручное удаление не добавляет снимок');
+  assert.equal(out.stored, 1);
+  assert.equal(out.newsLeft, 1);
+  assert.notEqual(out.afterSeconds, out.beforeSeconds, 'пересчёт при этом выполняется');
 });
 
 test('renderHistoryChart: рисует точки и линию, обновляет метаданные и пустое состояние', () => {

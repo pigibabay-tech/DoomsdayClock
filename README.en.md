@@ -19,13 +19,17 @@ scoring and (once deployed) shared reading history.
   scale is shown for reference from the Bulletin mark.
 - A dial and a threat-level indicator (DEFCON).
 - Five threat vectors: nuclear threat, conflicts, climate, technology, biology.
+- The main clock reading is the shared server calculation over a fixed set of
+  sources (refreshed in the background); if the server is unavailable, a local
+  calculation from the loaded news is shown. Under the dial you always see whose
+  calculation it is, its time and whether the data is complete.
 - A world-news feed (UN, BBC, Reddit) refreshed every 5 minutes.
 - News scoring by a language model; a keyword dictionary as a fallback.
-- Interface and news in Russian, English and Chinese.
+- Interface, news and AI scoring reasons in Russian, English and Chinese.
 - A "Text analyzer" for checking a single phrase against the model.
-- Reading history and a mini-chart of changes: local browser history is the
-  fallback; when the read-only shared server history is available, the merged
-  history of the current model version is shown.
+- Reading history and a mini-chart of changes: when the shared server history is
+  available it is shown (labelled "shared (server)"); local browser history is the
+  fallback.
 - PWA installation, offline mode.
 
 ## How to use it
@@ -40,6 +44,11 @@ calculation still work.
 - **Threat index** — the model's main output: 0–100, where 50 is the neutral
   centre, above is escalation, below is de-escalation, plus its direction. With
   too little significant data it says “not enough data”, not “calm”.
+- **Reading source** — the label next to the telemetry: “Server calculation
+  (shared) · time” means the shared server snapshot, the same for every visitor;
+  “Local calculation · time” is the fallback when the shared history is not
+  loaded yet or is unavailable. If the server missed some sources, the label adds
+  “data incomplete”.
 - **Dial and digital time** — a conditional scale from the Bulletin reference
   mark: seconds remaining until midnight (for example, `70 seconds to midnight`
   → `23:58:20`). Not the official Clock and not a probability.
@@ -47,19 +56,22 @@ calculation still work.
 - **Five threat vectors** — bars per category; each one shows how many seconds it
   moved the hand.
 - **Reading history** — a mini-chart of the threat index: each point is a saved
-  index value, the latest one is highlighted in red. Local history is stored in
-  this browser and cleared with site data; when the read-only shared server
-  history is available it is merged with local history, and on network failure
-  the local history is used. Snapshots from an older model version are not mixed
-  with the current one. Fictional scenarios are not added to the history.
+  index value, the latest one is highlighted in red. The main source is the
+  shared server history (labelled “shared (server)”); it is the same on every
+  device. If the server is unavailable, the local history from this browser is
+  shown (labelled “local”). The two are never merged; snapshots from an older
+  model version are not shown. Fictional scenarios are not written to the
+  history, and removing a news item by hand does not add a point to the chart.
 - **News list** — the events currently taken into account.
 
 ### Interface language
 
 The switcher is in the header, next to the "Sound" button (a globe icon and the
 language name). On first load the language is detected from the browser; the choice
-is remembered. Both the interface and the news are translated. The clock does not
-depend on the language: the analysis always runs on the original text.
+is remembered. The interface, the news and AI scoring reasons are translated; when
+the language changes, the reasons are requested again in the selected language.
+The clock does not depend on the language: the analysis always runs on the original
+text.
 
 ### News list
 
@@ -108,8 +120,14 @@ The overall position is computed as follows:
 - in the baseline policy escalation and de-escalation are equal; asymmetry is a
   separate calibration parameter, not a hidden multiplier;
 - "confidence" under the dial is a measure of how much data there is, not a
-  probability of catastrophe; "updated" is the time of the latest recalculation
-  from the current news list.
+  probability of catastrophe; the source label shows the time of the latest
+  server snapshot (or local recalculation).
+
+The main clock reading is the shared server snapshot: every 30 minutes the server
+fetches fresh feeds, scores the news and stores the result for everyone. The page
+shows that snapshot and refreshes it in the background while the tab is open. If
+the server is unavailable, the local calculation from the loaded news remains —
+it is labelled separately so the sources are not confused.
 
 The Bulletin reference mark is 85 seconds to midnight (the value for January
 2026; updated once a year). It is used only for the conditional seconds scale;
@@ -125,9 +143,9 @@ dictionary — only the item's score changes.
 
 If the service is unavailable or the quota is exhausted, the app falls back to the
 dictionary and shows a warning under the dial. Items scored by the model show a
-short reason in the card (for example, "troops withdrawn — de-escalation"); the full
-reason is in the news window. Technical details are in
-[DEVELOPMENT.md](DEVELOPMENT.md).
+short reason in the card (for example, "troops withdrawn — de-escalation") in the
+interface language; the full reason is in the news window. Technical details are
+in [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ### DEFCON and threat level
 
@@ -154,6 +172,9 @@ reason is in the news window. Technical details are in
 - Machine translation is imperfect: wording and proper names can be inaccurate.
 - The analysis works best on Russian and English text.
 - The scenario simulator is temporarily hidden from the interface until the model is revisited.
+- The server calculation relies on a fixed set of sources (UN News in Russian and
+  BBC World in English); if some of them are unavailable, the snapshot is marked
+  “data incomplete”.
 - The starter list is a snapshot of 11–12 December 2026; it goes stale over time.
 
 ## For developers

@@ -2916,7 +2916,8 @@
       if (changed) renderHistoryChart();
     }
 
-    function recomputeClock() {
+    function recomputeClock(options) {
+      const markHistory = !(options && options.recordHistory === false);
       const asOf = new Date().toISOString();
       const result = computeClock(state.newsList, state.baseSeconds, asOf);
 
@@ -2931,7 +2932,7 @@
       state.asOf = result.asOf;
       state.updatedAt = result.asOf;
 
-      if (!state.activeScenario) {
+      if (!state.activeScenario && markHistory) {
         const snapshot = snapshotFromClockResult(result, state.baseSeconds);
         const local = state.history || [];
         // Троттлинг считаем только по снимкам текущей версии модели: старый
@@ -3461,7 +3462,9 @@
     function removeNewsItem(id) {
       state.newsList = state.newsList.filter(n => n.id !== id);
       showToast(t('news.removed'));
-      recomputeClock();
+      // Ручное удаление новости — действие пользователя, а не новое показание:
+      // локальная история при этом не пополняется (иначе график врал бы).
+      recomputeClock({ recordHistory: false });
     }
 
     function openNewsModal(id) {

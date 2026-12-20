@@ -150,6 +150,7 @@
     const CONFIDENCE_ITEMS = 4;      // сколько значимых новостей дают «уверенность» 50%
     const SIGNIFICANT_DELTA = 0.2;   // порог значимости вклада новости, секунды
     const TITLE_DEDUP_MIN_LENGTH = 20; // короткие заголовки не склеиваем по названию
+    const TITLE_DEDUP_DAY_RADIUS = 1;  // окно дедупа по заголовку: ±1 сутки вокруг даты события
 
     // Схема события v1 (расширяет поля новости, старые поля сохраняются).
     const EVENT_SCHEMA_VERSION = 1;
@@ -363,13 +364,25 @@
       };
     }
     function normalizeAsOf(asOf) {
-      if (asOf instanceof Date && !isNaN(asOf.getTime())) return asOf.toISOString();
-      if (typeof asOf === 'number' && Number.isFinite(asOf)) return new Date(asOf).toISOString();
+      // asOf не передан — удобство вызова на границе (текущее время). А вот
+      // явно переданное невалидное значение — ошибка, а не тихая подмена
+      // текущим временем (иначе результат перестаёт быть детерминированным).
+      if (Object.prototype.toString.call(asOf) === '[object Date]') {
+        const ms = asOf.getTime();
+        if (Number.isFinite(ms)) return new Date(ms).toISOString();
+        throw new TypeError('invalid asOf');
+      }
+      if (typeof asOf === 'number') {
+        if (Number.isFinite(asOf)) return new Date(asOf).toISOString();
+        throw new TypeError('invalid asOf');
+      }
       if (typeof asOf === 'string') {
         const parsed = Date.parse(asOf);
         if (!isNaN(parsed)) return new Date(parsed).toISOString();
+        throw new TypeError('invalid asOf');
       }
-      return new Date().toISOString();
+      if (asOf === undefined || asOf === null) return new Date().toISOString();
+      throw new TypeError('invalid asOf');
     }
     function timestampValueMs(value) {
       if (value === null || value === undefined || value === '') return null;
@@ -458,6 +471,24 @@
     function normalizeTitleKey(title) {
       return normalizeText(title).replace(/[^\p{L}\p{N}]+/gu, '');
     }
+    // Ключи окна дедупликации по длинному заголовку: событие получает номера
+    // соседних суток (±TITLE_DEDUP_DAY_RADIUS), поэтому одно и то же событие
+    // рядом с полуночью или перепечатка в пределах окна склеиваются, а
+    // одинаковые заголовки разных дней — разные события. Без даты — 'undated'.
+    function identityDayKeys(item) {
+      if (!item || typeof item !== 'object') return ['undated'];
+      const stamps = [item.date, item.publishedAt, item.occurredAt, item.availableAt];
+      for (let i = 0; i < stamps.length; i++) {
+        const ms = timestampValueMs(stamps[i]);
+        if (ms !== null) {
+          const day = Math.floor(ms / 86400000);
+          const out = [];
+          for (let d = -TITLE_DEDUP_DAY_RADIUS; d <= TITLE_DEDUP_DAY_RADIUS; d++) out.push(String(day + d));
+          return out;
+        }
+      }
+      return ['undated'];
+    }
     function newsIdentityKeys(item) {
       if (!item || typeof item !== 'object') return [];
       const keys = [];
@@ -474,7 +505,11 @@
       const title = normalizeTitleKey(item.title);
       // Очень короткие заголовки («Война», «Обзор») слишком легко совпадают
       // у разных событий — по названию склеиваем только достаточно длинные.
-      if (title.length >= TITLE_DEDUP_MIN_LENGTH) keys.push('title:' + title);
+      if (title.length >= TITLE_DEDUP_MIN_LENGTH) {
+        identityDayKeys(item).forEach((dayKey) => {
+          keys.push('title:' + title + '@' + dayKey);
+        });
+      }
       return keys;
     }
     function newsClusterKeys(item) {
