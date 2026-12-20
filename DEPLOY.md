@@ -1,21 +1,36 @@
 # Деплой общей истории и серверного расчёта (S1+) на Netlify
 
-**Статус на 20.12.2026 (после блока 6 плана v1.6).** На проде — релиз `v1.5.2`
-(20.12.2026, после явного «да» пользователя): бэкенд на `doomsday-clock-ai`
-(`https://doomsday-clock-ai.netlify.app`) — 3 функции (`history`,
-`history-snapshot`, `score`), Blobs store `doomsday-history`;
-`GET /.netlify/functions/history` → 200 JSON с `modelVersion = 3`; плановый тик
-`history-snapshot` пишет снимки v3 (старые v2 отфильтрованы). GitHub Pages
-отдаёт `MODEL_VERSION = 3` и SW `v16`.
+**Статус на 20.12.2026: v1.6.0 задеплоена и проверена вживую** (после
+условного «да» пользователя на деплой после ревью/QA). Бэкенд на
+`doomsday-clock-ai` (`https://doomsday-clock-ai.netlify.app`) — 3 функции
+(`history`, `history-snapshot`, `score`), Blobs store `doomsday-history`
+(`doomsday-history-v1`, `doomsday-crisis-registry-v1`, `doomsday-ai-cache-v1`).
+Живые проверки после деплоя (20.12.2026):
+- `GET /.netlify/functions/history` → 200 JSON (`modelVersion = 3`); плановый тик
+  `08:00:57Z` создал снимок `index=71.6`, `seconds=74`, `sources` = UN News
+  (`ok`, 30) + BBC World (`ok`, 22), `sourcesComplete=true`, `aiScored=52`,
+  `vectors` и `crisisCounts` на месте; старые вкладки/снимки без метаданных
+  нормализуются с `schemaVersion=1`.
+- `POST /.netlify/functions/score` с `Origin: https://pigibabay-tech.github.io` и
+  `lang=en` → 200, `model=gemini-3.5-flash-lite`, причина на английском;
+  без/чужой Origin → 403 `origin_not_allowed` (без CORS); `OPTIONS` → 204.
+- GitHub Pages: `index.html` содержит `displayReading`/`sourcesComplete`,
+  `sw.js` — `doomsday-clock-v17`, `manifest.json` — `version 1.6.0`.
+- Живой браузер (in-app Chromium): страница открылась, подпись
+  «Серверный расчёт (общий) · 20.12, 13:00», индекс `71.6 / 100 · растёт`,
+  `DEFCON 2`, 74 секунды до полуночи, график — «общая (сервер)», 8 снимков;
+  ошибок приложения в консоли нет (только предсуществующий 404 `favicon.ico`).
+- Найденная при живом деплое особенность: CJS-обработчик `exports.handler`
+  (Lambda-совместимый) не получает контекст Netlify Blobs автоматически —
+  `getStore()` бросал «environment has not been configured», из-за чего
+  fail-closed отдавал 503. Исправлено в `a8db1b6`: перед `getStore` вызывается
+  `connectLambda(event)`, консистентность Blobs — по умолчанию (в Lambda-контексте
+  нет `uncachedEdgeURL` для `strong`), атомарность держится на условных записях
+  `onlyIfNew`/`onlyIfMatch`. Старая версия маскировала это fail-open'ом.
+- Тег `v1.6.0`, GitHub Release и локальный снимок `_archive` на момент записи
+  ещё не выпущены — по отдельному «да».
 
-**Изменения v1.6 (блоки 1–6) пока только в локальных коммитах и не
-задеплоены/не выпущены:** фиксированный канон RSS (UN News + BBC World напрямую,
-без rss2json/AllOrigins/Reddit), серверный ИИ-скорер с кэшем в Blobs
-(`doomsday-ai-cache-v1`), единый канон на клиенте (основное показание — общий
-серверный снимок), усиленный ИИ-посредник (обязательный Origin, fail-closed
-лимиты, атомарные условные записи, таймаут upstream), язык причин ИИ (RU/EN/ZH),
-хвосты QA, SW `v17`. Push, деплой Netlify и релиз — только после отдельного
-«да» пользователя.
+Ниже — инструкция для повторного деплоя/отката.
 
 Ниже — инструкция для деплоя/повторного деплоя/отката.
 
