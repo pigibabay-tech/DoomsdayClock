@@ -1883,6 +1883,193 @@ test('ИИ-прокси: контракт direction/magnitude/confidence/eventKe
   assert.equal(d.mag, 0);
 });
 
+test('ИИ-прокси: HTTP-обработчик — Origin, валидация, таймаут, лимиты fail-closed и без гонок', async () => {
+  const proxyPath = path.join(ROOT, 'ai-proxy', 'netlify', 'functions', 'score.js');
+  const { createScoreHandler } = requireFromHere(proxyPath);
+  const makeStore = () => {
+    const values = new Map();
+    const etags = new Map();
+    let seq = 0;
+    let conflicts = 0;
+    return {
+      values: values,
+      get conflicts() { return conflicts; },
+      get: async (k) => (values.has(k) ? values.get(k) : null),
+      getWithMetadata: async (k) => {
+        if (!values.has(k)) return null;
+        return { data: values.get(k), etag: etags.get(k), metadata: {} };
+      },
+      set: async (k, v, opts) => {
+        if (opts && opts.onlyIfNew && values.has(k)) {
+          conflicts++;
+          return { modified: false };
+        }
+        if (opts && opts.onlyIfMatch && (!values.has(k) || etags.get(k) !== opts.onlyIfMatch)) {
+          conflicts++;
+          return { modified: false };
+        }
+        values.set(k, String(v));
+        seq++;
+        etags.set(k, 'e' + seq);
+        return { modified: true, etag: 'e' + seq };
+      }
+    };
+  };
+  const fetchCalls = [];
+  const okFetch = async (url, opts) => {
+    fetchCalls.push({ url: url, opts: opts, body: JSON.parse(opts.body) });
+    const items = JSON.parse(JSON.parse(opts.body).messages[1].content).items;
+    const results = items.map((it) => ({
+      id: it.id, score: 3, direction: 1, magnitude: 0.5, confidence: 0.8,
+      category: 'nuclear', reason: 'тест'
+    }));
+    return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ results }) } }] }) };
+  };
+  const baseEnv = {
+    AI_API_KEY: 'secret', ALLOWED_ORIGINS: 'https://site.test,https://other.test',
+    PER_IP_DAILY: '3', GLOBAL_DAILY: '10'
+  };
+  const makeHandler = (overrides = {}) => createScoreHandler(Object.assign({
+    env: baseEnv, fetchImpl: okFetch, getStore: () => makeStore(),
+    now: () => new Date('2026-12-20T12:00:00.000Z')
+  }, overrides));
+  const event = (overrides = {}) => Object.assign({
+    httpMethod: 'POST',
+    headers: { origin: 'https://site.test', 'x-nf-client-connection-ip': '1.2.3.4' },
+    body: JSON.stringify({ items: [{ id: 't1', title: 'Испытание ядерной ракеты', summary: '' }] })
+  }, overrides);
+  const parse = (res) => ({ status: res.statusCode, body: JSON.parse(res.body || 'null'), headers: res.headers });
+
+  // OPTIONS: разрешённый Origin — 204 с CORS; без/чужой Origin — 403 без CORS.
+  const h = makeHandler();
+  let r = parse(await h({ httpMethod: 'OPTIONS', headers: { origin: 'https://site.test' } }));
+  assert.equal(r.status, 204);
+  assert.equal(r.headers['Access-Control-Allow-Origin'], 'https://site.test');
+  r = parse(await h({ httpMethod: 'OPTIONS', headers: {} }));
+  assert.equal(r.status, 403);
+  assert.equal('Access-Control-Allow-Origin' in r.headers, false);
+  r = parse(await h({ httpMethod: 'OPTIONS', headers: { origin: 'https://evil.test' } }));
+  assert.equal(r.status, 403);
+
+  // POST: обязательный разрешённый Origin; иначе 403 и upstream не зовётся.
+  r = parse(await h({ httpMethod: 'POST', headers: {}, body: event().body }));
+  assert.equal(r.status, 403);
+  assert.equal(r.body.error, 'origin_not_allowed');
+  assert.equal('Access-Control-Allow-Origin' in r.headers, false);
+  r = parse(await h({ httpMethod: 'POST', headers: { origin: 'https://evil.test' }, body: event().body }));
+  assert.equal(r.status, 403);
+  assert.equal(fetchCalls.length, 0);
+
+  // Валидация входа.
+  r = parse(await h(event({ body: '{bad' })));
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, 'bad_json');
+  r = parse(await h(event({ body: JSON.stringify({ items: [] }) })));
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, 'no_items');
+  r = parse(await h(event({ body: JSON.stringify({ items: [{ id: '', title: 'x' }, { id: 'a', title: '' }, null] }) })));
+  assert.equal(r.status, 400);
+  assert.equal(r.body.error, 'bad_items');
+  r = parse(await h(event({ body: JSON.stringify({ items: [{ id: 'a', title: 'x' }], pad: 'x'.repeat(70000) }) })));
+  assert.equal(r.status, 413);
+  assert.equal(r.body.error, 'payload_too_large');
+
+  // Happy path: 200, промпт на языке запроса, батч обрезан до 12, ответ нормализован.
+  fetchCalls.length = 0;
+  const many = Array.from({ length: 20 }, (_, i) => ({ id: 'i' + i, title: 'Заголовок ' + i, summary: 's' }));
+  r = parse(await h(event({ body: JSON.stringify({ items: many, lang: 'en' }) })));
+  assert.equal(r.status, 200);
+  assert.equal(r.body.results.length, 12);
+  assert.equal(r.body.model, 'gemini-3.5-flash-lite');
+  assert.equal(r.body.results[0].s, 3);
+  assert.equal(r.body.results[0].dir, 1);
+  assert.equal(r.body.results[0].mag, 0.5);
+  assert.equal(r.body.results[0].conf, 0.8);
+  assert.equal(fetchCalls.length, 1);
+  assert.equal(fetchCalls[0].opts.headers.Authorization, 'Bearer secret');
+  assert.equal(fetchCalls[0].body.model, 'gemini-3.5-flash-lite');
+  assert.equal(fetchCalls[0].body.temperature, 0);
+  assert.match(fetchCalls[0].body.messages[0].content, /на английском языке/);
+  assert.equal(JSON.parse(fetchCalls[0].body.messages[1].content).items.length, 12);
+
+  // Лимиты: IP и глобальный (429).
+  const limitStore = makeStore();
+  const limitHandler = makeHandler({
+    env: { ...baseEnv, PER_IP_DAILY: '1', GLOBAL_DAILY: '5' },
+    getStore: () => limitStore
+  });
+  r = parse(await limitHandler(event()));
+  assert.equal(r.status, 200);
+  r = parse(await limitHandler(event()));
+  assert.equal(r.status, 429);
+  assert.equal(r.body.reason, 'ip_limit');
+  r = parse(await limitHandler(event({ headers: { origin: 'https://site.test', 'x-nf-client-connection-ip': '5.6.7.8' } })));
+  assert.equal(r.status, 200);
+  const globalStore = makeStore();
+  const globalHandler = makeHandler({
+    env: { ...baseEnv, PER_IP_DAILY: '5', GLOBAL_DAILY: '1' },
+    getStore: () => globalStore
+  });
+  r = parse(await globalHandler(event()));
+  assert.equal(r.status, 200);
+  r = parse(await globalHandler(event({ headers: { origin: 'https://site.test', 'x-nf-client-connection-ip': '9.9.9.9' } })));
+  assert.equal(r.status, 429);
+  assert.equal(r.body.reason, 'global_limit');
+
+  // Хранилище недоступно → fail-closed 503, upstream не вызывается.
+  const brokenStore = {
+    get: async () => { throw new Error('blobs down'); },
+    getWithMetadata: async () => { throw new Error('blobs down'); },
+    set: async () => { throw new Error('blobs down'); }
+  };
+  const beforeFail = fetchCalls.length;
+  r = parse(await makeHandler({ getStore: () => brokenStore })(event()));
+  assert.equal(r.status, 503);
+  assert.equal(r.body.error, 'rate_limit_unavailable');
+  assert.equal(fetchCalls.length, beforeFail, 'при недоступных лимитах upstream не вызывается');
+  r = parse(await makeHandler({ getStore: () => { throw new Error('no store'); } })(event()));
+  assert.equal(r.status, 503);
+
+  // Гонка: два параллельных запроса при лимите 1 — ровно один успешен, счётчик=1,
+  // проигравший обнаружил конфликт условной записи и повторил чтение.
+  const raceStore = makeStore();
+  const raceHandler = makeHandler({
+    env: { ...baseEnv, PER_IP_DAILY: '1', GLOBAL_DAILY: '5' },
+    getStore: () => raceStore
+  });
+  const raceResults = await Promise.all([raceHandler(event()), raceHandler(event())]);
+  const raceStatuses = raceResults.map((x) => x.statusCode).sort();
+  assert.deepEqual(raceStatuses, [200, 429]);
+  assert.equal(raceStore.values.get('2026-12-20:1.2.3.4'), '1');
+  assert.ok(raceStore.conflicts >= 1, 'условная запись обнаружила гонку и повторила попытку');
+
+  // Таймаут upstream и ошибки upstream.
+  const hangFetch = (url, opts) => new Promise((resolve, reject) => {
+    opts.signal.addEventListener('abort', () => reject(new Error('aborted')));
+  });
+  const timeoutHandler = makeHandler({
+    env: { ...baseEnv, UPSTREAM_TIMEOUT_MS: '15' },
+    fetchImpl: hangFetch
+  });
+  r = parse(await timeoutHandler(event()));
+  assert.equal(r.status, 504);
+  assert.equal(r.body.error, 'upstream_timeout');
+  r = parse(await makeHandler({ fetchImpl: async () => ({ ok: false, status: 500, text: async () => 'boom' }) })(event()));
+  assert.equal(r.status, 502);
+  assert.equal(r.body.error, 'upstream_error');
+  assert.equal(r.body.status, 500);
+  r = parse(await makeHandler({
+    fetchImpl: async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: 'not json' } }] }) })
+  })(event()));
+  assert.equal(r.status, 502);
+  assert.equal(r.body.error, 'no_results');
+  r = parse(await makeHandler({ env: { ...baseEnv, AI_API_KEY: '' } })(event()));
+  assert.equal(r.status, 500);
+  assert.equal(r.body.error, 'server_not_configured');
+  r = parse(await makeHandler()({ httpMethod: 'GET', headers: { origin: 'https://site.test' } }));
+  assert.equal(r.status, 405);
+}, { timeout: 5000 });
+
 test('ИИ-контракт: противоречивый aiScore/direction не закрывает кризис', () => {
   const target = crisisEvent({
     id: 'ai-target', clusterId: 'ai-crisis', direction: 1, severity: 0.7,

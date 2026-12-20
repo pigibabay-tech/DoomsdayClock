@@ -5,160 +5,271 @@
  * наружу не выходит. Сайт зовёт только эту функцию.
  *
  * Что даёт посредник помимо ключа:
- *   - ограничение по домену (CORS): отвечаем только нашему сайту;
- *   - лимит на посетителя (IP) в сутки — выжечь квоту не получится;
- *   - запрос к модели идёт «из-за бугра», поэтому движок может быть любым,
- *     включая сервисы, недоступные из России напрямую.
+ *   - разрешённые источники (Origin): POST без разрешённого Origin отклоняется;
+ *   - лимит на посетителя (IP) в сутки и общий суточный потолок через
+ *     атомарные условные записи Netlify Blobs; при недоступности хранилища —
+ *     fail-closed (503), сайт тихо переходит на словарь;
+ *   - таймаут запроса к модели (AbortController), чтобы не висеть до лимита
+ *     функции;
+ *   - запрос к модели идёт «из-за бугра», поэтому движок может быть любым.
  *
  * Переменные окружения (Netlify → Site settings → Environment variables):
- *   AI_API_KEY      — ключ модели (обязательно)
- *   AI_API_URL      — адрес OpenAI-совместимого chat/completions
- *                     (по умолчанию Gemini: https://generativelanguage.googleapis.com/v1beta/openai/chat/completions)
- *   AI_MODEL        — имя модели (по умолчанию gemini-3.5-flash-lite)
- *   ALLOWED_ORIGINS — через запятую, по умолчанию наш GitHub Pages
- *   PER_IP_DAILY    — лимит запросов с одного IP в сутки (по умолчанию 60)
+ *   AI_API_KEY           — ключ модели (обязательно)
+ *   AI_API_URL           — адрес OpenAI-совместимого chat/completions
+ *                          (по умолчанию Gemini)
+ *   AI_MODEL             — имя модели (по умолчанию gemini-3.5-flash-lite)
+ *   ALLOWED_ORIGINS      — через запятую, по умолчанию наш GitHub Pages
+ *   PER_IP_DAILY         — лимит запросов с одного IP в сутки (по умолчанию 60)
+ *   GLOBAL_DAILY         — общий суточный потолок (по умолчанию 200)
+ *   UPSTREAM_TIMEOUT_MS  — таймаут запроса к модели, мс (по умолчанию 8000)
  */
 
 const contract = require('../../../ai-contract.cjs');
 
-const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || 'https://pigibabay-tech.github.io')
-  .split(',')
-  .map((s) => s.trim())
-  .filter(Boolean);
+const RATE_LIMIT_STORE = 'ai-ratelimit';
+const MAX_BODY_BYTES = 64 * 1024;
+const DEFAULT_UPSTREAM_TIMEOUT_MS = 8000;
+const LIMIT_RETRIES = 6;
 
-const API_URL = process.env.AI_API_URL || contract.DEFAULT_AI_API_URL;
-const API_KEY = process.env.AI_API_KEY || '';
-const MODEL = process.env.AI_MODEL || contract.DEFAULT_AI_MODEL;
-const PER_IP_DAILY = parseInt(process.env.PER_IP_DAILY || '60', 10);
-const GLOBAL_DAILY = parseInt(process.env.GLOBAL_DAILY || '200', 10);
-const MAX_ITEMS = contract.MAX_ITEMS;
+function parseIntEnv(raw, fallback, min) {
+  const n = parseInt(String(raw === undefined || raw === null ? '' : raw), 10);
+  return Number.isFinite(n) && n >= min ? n : fallback;
+}
 
-const SYSTEM_PROMPT = contract.buildSystemPrompt('ru');
-
-function corsHeaders(origin) {
-  const allow = ALLOWED_ORIGINS.indexOf(origin) >= 0 ? origin : ALLOWED_ORIGINS[0];
+function readConfig(env) {
+  const e = env || {};
+  const allowedOrigins = String(e.ALLOWED_ORIGINS || 'https://pigibabay-tech.github.io')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
   return {
-    'Access-Control-Allow-Origin': allow,
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Max-Age': '86400',
-    'Vary': 'Origin'
+    allowedOrigins: allowedOrigins,
+    apiUrl: e.AI_API_URL || contract.DEFAULT_AI_API_URL,
+    apiKey: e.AI_API_KEY || '',
+    model: e.AI_MODEL || contract.DEFAULT_AI_MODEL,
+    perIpDaily: parseIntEnv(e.PER_IP_DAILY, 60, 1),
+    globalDaily: parseIntEnv(e.GLOBAL_DAILY, 200, 1),
+    upstreamTimeoutMs: parseIntEnv(e.UPSTREAM_TIMEOUT_MS, DEFAULT_UPSTREAM_TIMEOUT_MS, 1)
   };
 }
 
-function reply(statusCode, body, origin) {
+function isOriginAllowed(origin, config) {
+  return typeof origin === 'string' && origin !== '' && config.allowedOrigins.indexOf(origin) >= 0;
+}
+
+function corsHeaders(origin, config) {
+  const headers = { 'Vary': 'Origin' };
+  if (isOriginAllowed(origin, config)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+    headers['Access-Control-Allow-Methods'] = 'POST, OPTIONS';
+    headers['Access-Control-Allow-Headers'] = 'Content-Type';
+    headers['Access-Control-Max-Age'] = '86400';
+  }
+  return headers;
+}
+
+function reply(statusCode, body, origin, config) {
   return {
     statusCode: statusCode,
-    headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, corsHeaders(origin || '')),
+    headers: Object.assign({ 'Content-Type': 'application/json; charset=utf-8' }, corsHeaders(origin, config)),
     body: JSON.stringify(body)
   };
 }
 
-// Лимиты: общий суточный (защищает квоту движка от толпы посетителей)
-// и отдельный на IP. Если хранилище недоступно — не блокируем.
-async function checkLimits(ip) {
+function headerValue(headers, name) {
+  if (!headers || typeof headers !== 'object') return '';
+  const lower = String(name).toLowerCase();
+  const key = Object.keys(headers).find((k) => String(k).toLowerCase() === lower);
+  if (!key) return '';
+  const value = headers[key];
+  return value === null || value === undefined ? '' : String(value);
+}
+
+// Одно чтение счётчика: с ETag (условная запись) или простым get (совместимость).
+async function readCounter(store, key) {
+  if (typeof store.getWithMetadata === 'function') {
+    const entry = await store.getWithMetadata(key, { type: 'text', consistency: 'strong' });
+    if (!entry) return { value: 0, etag: null, conditional: true };
+    const parsed = parseInt(String(entry.data === undefined || entry.data === null ? '0' : entry.data), 10);
+    const value = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+    return { value: value, etag: entry.etag || null, conditional: true };
+  }
+  const raw = await store.get(key);
+  const parsed = parseInt(String(raw === undefined || raw === null ? '0' : raw), 10);
+  const value = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  return { value: value, etag: null, conditional: false };
+}
+
+async function tryWriteCounter(store, key, next, current) {
+  if (current.conditional && typeof store.set === 'function') {
+    const opts = current.etag ? { onlyIfMatch: current.etag } : { onlyIfNew: true };
+    const res = await store.set(key, String(next), opts);
+    if (res && typeof res === 'object' && Object.prototype.hasOwnProperty.call(res, 'modified')) {
+      return res.modified === true;
+    }
+    return true;
+  }
+  await store.set(key, String(next));
+  return true;
+}
+
+// Атомарный инкремент счётчика: оптимистичная блокировка по ETag и повтор
+// при проигранной гонке. Исчерпан лимит → { ok: false, reason: 'limit' }.
+async function bumpCounter(store, key, limit) {
+  for (let attempt = 0; attempt < LIMIT_RETRIES; attempt++) {
+    const current = await readCounter(store, key);
+    if (current.value >= limit) return { ok: false, reason: 'limit' };
+    const written = await tryWriteCounter(store, key, current.value + 1, current);
+    if (written) return { ok: true, value: current.value + 1 };
+  }
+  const contention = new Error('limit_contention');
+  contention.code = 'contention';
+  throw contention;
+}
+
+// Лимиты: отдельный на IP и общий суточный (по UTC-дате). Любая ошибка
+// хранилища → unavailable (fail-closed), а не пропуск запроса.
+async function enforceLimits(store, ip, day, config) {
   try {
-    const { getStore } = require('@netlify/blobs');
-    const store = getStore('ai-ratelimit');
-    const day = new Date().toISOString().slice(0, 10);
-
-    const gKey = 'global:' + day;
-    const gCur = parseInt((await store.get(gKey)) || '0', 10);
-    if (gCur >= GLOBAL_DAILY) return { ok: false, reason: 'global_limit' };
-
-    const iKey = day + ':' + ip;
-    const iCur = parseInt((await store.get(iKey)) || '0', 10);
-    if (iCur >= PER_IP_DAILY) return { ok: false, reason: 'ip_limit' };
-
-    await store.set(gKey, String(gCur + 1));
-    await store.set(iKey, String(iCur + 1));
+    const ipResult = await bumpCounter(store, day + ':' + ip, config.perIpDaily);
+    if (!ipResult.ok) return { ok: false, reason: 'ip_limit' };
+    const globalResult = await bumpCounter(store, 'global:' + day, config.globalDaily);
+    if (!globalResult.ok) return { ok: false, reason: 'global_limit' };
     return { ok: true };
   } catch (e) {
-    return { ok: true };
+    return { ok: false, unavailable: true, reason: 'rate_limit_unavailable' };
   }
 }
 
-// Промпт, разбор JSON и нормализация ответа — общий контракт ai-contract.cjs
-// (тот же использует серверный скорер планового снимка).
+// Нормализация ответа ИИ — общий контракт ai-contract.cjs.
 const extractJson = contract.extractJson;
 const normalizeAiResults = contract.normalizeAiResults;
 exports._normalizeAiResults = contract.normalizeAiResults;
 
-exports.handler = async (event) => {
-  const origin = (event.headers && (event.headers.origin || event.headers.Origin)) || '';
+function createScoreHandler(options) {
+  const opts = options || {};
+  const config = readConfig(opts.env || process.env);
+  const fetchImpl = opts.fetchImpl || ((url, init) => fetch(url, init));
+  const getStore = opts.getStore || (() => require('@netlify/blobs').getStore(RATE_LIMIT_STORE));
+  const now = opts.now || (() => new Date());
+  const handler = async (event) => {
+    const ev = event || {};
+    const headers = ev.headers || {};
+    const origin = headerValue(headers, 'origin');
+    const method = String(ev.httpMethod || '').toUpperCase();
+    const originAllowed = isOriginAllowed(origin, config);
 
-  if (event.httpMethod === 'OPTIONS') {
-    return { statusCode: 204, headers: corsHeaders(origin), body: '' };
-  }
-  if (event.httpMethod !== 'POST') {
-    return reply(405, { error: 'method_not_allowed' }, origin);
-  }
-  // Отвечаем только разрешённым источникам.
-  if (origin && ALLOWED_ORIGINS.indexOf(origin) < 0) {
-    return reply(403, { error: 'origin_not_allowed' }, origin);
-  }
-  if (!API_KEY) {
-    return reply(500, { error: 'server_not_configured' }, origin);
-  }
+    if (method === 'OPTIONS') {
+      if (!originAllowed) return reply(403, { error: 'origin_not_allowed' }, origin, config);
+      return { statusCode: 204, headers: corsHeaders(origin, config), body: '' };
+    }
+    if (method !== 'POST') return reply(405, { error: 'method_not_allowed' }, origin, config);
+    // POST принимаем только с разрешённого Origin (CORS-заголовков чужим не даём).
+    if (!originAllowed) return reply(403, { error: 'origin_not_allowed' }, origin, config);
+    if (!config.apiKey) return reply(500, { error: 'server_not_configured' }, origin, config);
 
-  let payload;
-  try { payload = JSON.parse(event.body || '{}'); }
-  catch (e) { return reply(400, { error: 'bad_json' }, origin); }
+    const rawBody = typeof ev.body === 'string' ? ev.body : '';
+    if (rawBody.length > MAX_BODY_BYTES) {
+      return reply(413, { error: 'payload_too_large' }, origin, config);
+    }
+    let payload;
+    try { payload = JSON.parse(rawBody || '{}'); }
+    catch (e) { return reply(400, { error: 'bad_json' }, origin, config); }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return reply(400, { error: 'bad_json' }, origin, config);
+    }
 
-  const items = Array.isArray(payload.items) ? payload.items.slice(0, MAX_ITEMS) : [];
-  if (items.length === 0) return reply(400, { error: 'no_items' }, origin);
-
-  const ip = (event.headers && (event.headers['x-nf-client-connection-ip'] || event.headers['x-forwarded-for'])) || 'unknown';
-  const limit = await checkLimits(String(ip).split(',')[0].trim());
-  if (!limit.ok) {
-    return reply(429, { error: 'rate_limited', reason: limit.reason }, origin);
-  }
-
-  const userPayload = items.map((it) => ({
-    id: String(it.id),
-    title: String(it.title || '').slice(0, 300),
-    summary: String(it.summary || '').slice(0, 300)
-  }));
-
-  let modelResp;
-  try {
-    modelResp = await fetch(API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer ' + API_KEY
-      },
-      body: JSON.stringify({
-        model: MODEL,
-        temperature: 0,
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: JSON.stringify({ items: userPayload }) }
-        ]
-      })
+    const rawItems = Array.isArray(payload.items) ? payload.items.slice(0, contract.MAX_ITEMS) : [];
+    if (rawItems.length === 0) return reply(400, { error: 'no_items' }, origin, config);
+    const userPayload = [];
+    rawItems.forEach((it) => {
+      if (!it || typeof it !== 'object' || Array.isArray(it)) return;
+      const id = it.id === null || it.id === undefined ? '' : String(it.id).trim().slice(0, 80);
+      const title = typeof it.title === 'string' ? it.title.trim().slice(0, 300) : '';
+      if (!id || !title) return;
+      userPayload.push({
+        id: id,
+        title: title,
+        summary: typeof it.summary === 'string' ? it.summary.trim().slice(0, 300) : ''
+      });
     });
-  } catch (err) {
-    return reply(502, { error: 'upstream_unreachable' }, origin);
-  }
+    if (userPayload.length === 0) return reply(400, { error: 'bad_items' }, origin, config);
+    const lang = contract.sanitizeLang(payload.lang);
 
-  if (!modelResp.ok) {
-    const detail = await modelResp.text().catch(() => '');
-    return reply(502, { error: 'upstream_error', status: modelResp.status, detail: detail.slice(0, 200) }, origin);
-  }
+    const ipRaw = headerValue(headers, 'x-nf-client-connection-ip') ||
+      headerValue(headers, 'x-forwarded-for');
+    const ip = String(ipRaw || 'unknown').split(',')[0].trim() || 'unknown';
+    const dateRaw = now();
+    const date = dateRaw instanceof Date && !isNaN(dateRaw.getTime())
+      ? dateRaw : new Date(dateRaw || Date.now());
+    const day = date.toISOString().slice(0, 10);
 
-  let data;
-  try { data = await modelResp.json(); }
-  catch (e) { return reply(502, { error: 'upstream_bad_json' }, origin); }
+    let store = null;
+    try { store = getStore(); } catch (e) { store = null; }
+    if (!store || (typeof store.getWithMetadata !== 'function' && typeof store.get !== 'function') ||
+        typeof store.set !== 'function') {
+      return reply(503, { error: 'rate_limit_unavailable' }, origin, config);
+    }
+    const limit = await enforceLimits(store, ip, day, config);
+    if (!limit.ok) {
+      if (limit.unavailable) return reply(503, { error: 'rate_limit_unavailable' }, origin, config);
+      return reply(429, { error: 'rate_limited', reason: limit.reason }, origin, config);
+    }
 
-  const content = data && data.choices && data.choices[0] && data.choices[0].message
-    ? data.choices[0].message.content : '';
-  const parsed = extractJson(content);
-  const raw = parsed && Array.isArray(parsed.results) ? parsed.results : [];
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), config.upstreamTimeoutMs);
+    let modelResp;
+    let data;
+    try {
+      modelResp = await fetchImpl(config.apiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer ' + config.apiKey
+        },
+        signal: ctrl.signal,
+        body: JSON.stringify({
+          model: config.model,
+          temperature: 0,
+          messages: [
+            { role: 'system', content: contract.buildSystemPrompt(lang) },
+            { role: 'user', content: JSON.stringify({ items: userPayload }) }
+          ]
+        })
+      });
+      if (!modelResp || !modelResp.ok) {
+        const detail = modelResp && typeof modelResp.text === 'function'
+          ? await modelResp.text().catch(() => '') : '';
+        return reply(502, {
+          error: 'upstream_error',
+          status: modelResp ? modelResp.status : 0,
+          detail: String(detail).slice(0, 200)
+        }, origin, config);
+      }
+      try { data = await modelResp.json(); }
+      catch (e) { return reply(502, { error: 'upstream_bad_json' }, origin, config); }
+    } catch (err) {
+      if (ctrl.signal.aborted) return reply(504, { error: 'upstream_timeout' }, origin, config);
+      return reply(502, { error: 'upstream_unreachable' }, origin, config);
+    } finally {
+      clearTimeout(timer);
+    }
 
-  // Нормализуем: score -5..5, direction/magnitude/confidence, eventKey/resolves.
-  const results = normalizeAiResults(raw);
+    const content = data && data.choices && data.choices[0] && data.choices[0].message
+      ? data.choices[0].message.content : '';
+    const parsed = extractJson(content);
+    const raw = parsed && Array.isArray(parsed.results) ? parsed.results : [];
 
-  if (results.length === 0) return reply(502, { error: 'no_results' }, origin);
+    // Нормализуем: score -5..5, direction/magnitude/confidence, eventKey/resolves.
+    const results = normalizeAiResults(raw);
 
-  return reply(200, { results: results, model: MODEL }, origin);
-};
+    if (results.length === 0) return reply(502, { error: 'no_results' }, origin, config);
+
+    return reply(200, { results: results, model: config.model }, origin, config);
+  };
+  return handler;
+}
+
+const handler = createScoreHandler();
+exports.handler = handler;
+exports.createScoreHandler = createScoreHandler;

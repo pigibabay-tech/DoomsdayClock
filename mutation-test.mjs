@@ -197,6 +197,18 @@ export const MUTANTS = [
     description: 'ошибка upstream ИИ роняет плановый снимок вместо тихого отката',
     find: "    } catch (e) {\n      // Тихий откат к словарю: не роняем плановый снимок из-за ИИ.\n      break;\n    }",
     replace: "    } catch (e) {\n      throw e;\n    }"
+  },
+  {
+    id: 'M32', critical: true, file: 'ai-proxy/netlify/functions/score.js',
+    description: 'ИИ-посредник принимает POST без разрешённого Origin',
+    find: "    if (!originAllowed) return reply(403, { error: 'origin_not_allowed' }, origin, config);\n    if (!config.apiKey) return reply(500, { error: 'server_not_configured' }, origin, config);",
+    replace: "    if (false && !originAllowed) return reply(403, { error: 'origin_not_allowed' }, origin, config);\n    if (!config.apiKey) return reply(500, { error: 'server_not_configured' }, origin, config);"
+  },
+  {
+    id: 'M33', critical: true, file: 'ai-proxy/netlify/functions/score.js',
+    description: 'недоступное хранилище лимитов больше не даёт fail-closed 503',
+    find: "      if (limit.unavailable) return reply(503, { error: 'rate_limit_unavailable' }, origin, config);\n      return reply(429, { error: 'rate_limited', reason: limit.reason }, origin, config);",
+    replace: "      if (false && limit.unavailable) return reply(503, { error: 'rate_limit_unavailable' }, origin, config);\n      return reply(429, { error: 'rate_limited', reason: limit.reason }, origin, config);"
   }
 ];
 
