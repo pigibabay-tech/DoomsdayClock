@@ -2598,6 +2598,56 @@ test('дедупликация: длинный заголовок склеива
   assert.equal(mergedSame.addedItems.length, 0);
 });
 
+test('предохранители словаря: отрицания, отсутствие, гипотезы, омонимы, формы и область маркеров', () => {
+  const sign = (text) => Math.sign(model.analyzeArticle(text, '').itemDeltaSec);
+  const controls = [
+    ['Missile tests were not observed overnight', 0],
+    ['No new nuclear tests detected; monitoring stations report no unusual activity', 0],
+    ['Обстрелов не было за прошедшую ночь', 0],
+    ['No ceasefire agreement was reached at the talks', 0],
+    ['Official denies reports that country is preparing a nuclear strike', 0],
+    ['Эксперты обсуждают возможность ядерного удара по территории страны', 0],
+    ['Forward strikes twice to win the cup final', 0],
+    ['Argentina wins the 2022 FIFA World Cup final on penalties', 0]
+  ];
+  controls.forEach(([text, exp]) => assert.equal(sign(text), exp, text));
+  const directions = [
+    ['Обстрелы не прекращались на линии фронта', 1],
+    ['Russia and Ukraine exchange 200 prisoners of war', -1],
+    ['Обстрелы привели к гибели мирных жителей', 1],
+    ['Стороны начали мирные переговоры', -1],
+    ['US and Russia agree to resume inspections under New START nuclear arms treaty', -1],
+    ['Возобновление мирных переговоров', -1],
+    ['Airstrikes resumed after the ceasefire', 1],
+    ['Two separate wars continue in the region', 1],
+    ['North Korea invades South Korea', 1],
+    ['Россия вышла из Договора об обычных вооружённых силах в Европе', 1],
+    ['Огонь прекращён по всей линии фронта', -1],
+    ['Стороны объявили о прекращении обстрелов, однако Россия нанесла ракетный удар по Киеву', 1],
+    ['US and Soviet Union sign treaty eliminating intermediate-range nuclear missiles', -1],
+    ['World leaders adopt the Paris Agreement to limit global warming', -1],
+    ['European Union adopts first comprehensive law to regulate artificial intelligence', -1],
+    ['Разрыв перемирия на линии фронта', 1]
+  ];
+  directions.forEach(([text, exp]) => assert.equal(sign(text), exp, text));
+});
+
+test('предохранители модели: non-finite aiScore, календарная дата, нулевой баланс категории', () => {
+  const item = { id: 'inf-1', title: 'В музее открылась выставка живописи', summary: '', date: '2026-12-19', aiScore: Infinity, severity: Infinity };
+  const clock = model.computeClock([item], 85, AS_OF);
+  assert.equal(clock.shift, 0);
+  assert.equal(clock.significantCount, 0);
+  const assessment = model.computeThreatAssessment([item], AS_OF);
+  assert.equal(assessment.status, 'insufficient_data');
+  assert.equal(assessment.index, null);
+  assert.equal(model.normalizeEventTime('2026-02-30').precision, 'unknown');
+  assert.equal(model.evaluate('newsTimestampMs({ date: "2026-02-30" })'), null);
+  assert.equal(model.evaluate('eventIsFuture({ date: "2026-02-30" }, Date.parse("2026-03-02T00:00:00.000Z"))'), false);
+  const zeroBal = model.analyzeArticle('nuclear non-proliferation', '');
+  assert.equal(zeroBal.netScore, 0);
+  assert.equal(zeroBal.category, null);
+});
+
 test('normalizeAsOf: невалидный явный asOf — ошибка, а не текущее время', () => {
   const isTypeError = (err) => !!err && err.name === 'TypeError';
   assert.throws(() => model.computeClock([escalationItem()], 85, 'not-a-date'), isTypeError);
